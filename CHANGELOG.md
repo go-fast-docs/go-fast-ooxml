@@ -7,6 +7,8 @@ minor version may change the API.
 
 ## [Unreleased]
 
+- Tests only: `TestSpreadsheetMLReadsAsXlsx` no longer leaves out of its comparison a workbook whose only repair is to its metadata, a property date kept as written in `Metadata.Extra` (`input.repaired`, the messages of #175 alone); any other repair still does. With the corpus, after #175: 1,863 workbooks, 1,775 the same as SpreadsheetML 2003, 0 differ, 87 not comparable, as before #175. PhpSpreadsheet's `issue.2331c.xlsx`, left out with #175 (88 not comparable), is compared again and is the same. New `TestMetadataRepair`.
+
 - **With `Options.Cells`, a cell that shows nothing keeps what it holds (review finding approved by Andrew, 2026-12-11)** (README, "What a cell holds besides its text"). A formula whose result is the empty string, a formula stored without a result, and a number its format shows as nothing (a format that blanks zeros) gave no entry in `Table.Cells`: the formula, the type and the stored value were lost, in `.xlsx`, `.xlsb` and SpreadsheetML 2003. Now:
   - Each such cell has its entry: its formula, its type and the value stored (`0` for a zero a format blanks); a formula stored without a result has its formula and no type. Its text stays empty. A link on it is in the entry, as on any cell.
   - In a table, the entry is the table's, at the cell's place.
