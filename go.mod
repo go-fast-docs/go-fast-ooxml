@@ -2,4 +2,4 @@ module github.com/go-fast-docs/go-fast-ooxml
 
 go 1.26.0
 
-require github.com/go-fast-docs/go-fast-core v0.7.2
+require github.com/go-fast-docs/go-fast-core v0.8.0
