@@ -101,6 +101,7 @@ func (st *styles) get(id []byte) *style {
 // they give the text of a table is not taken into account.
 func readStyles(s *xmlscan.Scanner) *styles {
 	st := &styles{byID: map[string]*style{}, chars: map[string]*charStyle{}}
+	var tags langTags
 	for s.Next() != xmlscan.EOF {
 		if s.Kind() != xmlscan.Start || s.Depth() != 2 {
 			continue
@@ -110,7 +111,7 @@ func readStyles(s *xmlscan.Scanner) *styles {
 			for s.Next() != xmlscan.EOF && s.Depth() >= depth {
 				// w:docDefaults / w:rPrDefault / w:rPr
 				if s.Kind() == xmlscan.Start && s.Depth() == depth+2 && s.Is(ns.Word, "rPr") {
-					readRunProps(s, &st.defaults)
+					readRunProps(s, &st.defaults, &tags)
 				}
 			}
 			continue
@@ -130,7 +131,7 @@ func readStyles(s *xmlscan.Scanner) *styles {
 		rawID, _ := s.Attr(ns.Word, "styleId")
 		rawDef, _ := s.Attr(ns.Word, "default")
 		id, def := string(rawID), isOn(rawDef)
-		cur := readStyle(s, paragraph)
+		cur := readStyle(s, paragraph, &tags)
 		if len(id) == 0 {
 			continue
 		}
@@ -149,7 +150,7 @@ func readStyles(s *xmlscan.Scanner) *styles {
 // readStyle reads the children of w:style, whose Start is current: its
 // name, the style it is based on, its paragraph properties (of a
 // paragraph style) and its character formatting.
-func readStyle(s *xmlscan.Scanner, paragraph bool) *style {
+func readStyle(s *xmlscan.Scanner, paragraph bool, tags *langTags) *style {
 	cur := &style{outline: -1, numID: -1, ilvl: -1}
 	depth := s.Depth()
 	for s.Next() != xmlscan.EOF && s.Depth() >= depth {
@@ -168,7 +169,7 @@ func readStyle(s *xmlscan.Scanner, paragraph bool) *style {
 			readParaProps(s, &pp, nil)
 			cur.outline, cur.numID, cur.ilvl = pp.outline, pp.numID, pp.ilvl
 		case s.Depth() == depth+1 && s.Is(ns.Word, "rPr"):
-			readRunProps(s, &cur.inherited)
+			readRunProps(s, &cur.inherited, tags)
 		case s.Depth() == depth+1:
 			s.Skip()
 		}

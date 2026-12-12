@@ -483,6 +483,10 @@ type paraProps struct {
 	numID      int  // -1 not set, 0 none
 	ilvl       int8 // -1 not set
 	outline    int8 // -1 not set, 9 body text
+	// The language the paragraph mark's own formatting tags (w:pPr/w:rPr,
+	// w:lang) and the character style it names, for the label of a list
+	// item (labelLanguage).
+	markLang, markStyle string
 }
 
 // paraState is what the runs of the paragraph being read need to know.
@@ -850,6 +854,16 @@ func readParaProps(s *xmlscan.Scanner, pp *paraProps, p *parser) {
 		case "sectPr":
 			if p != nil {
 				p.section()
+			} else {
+				s.Skip()
+			}
+		case "rPr":
+			// The formatting of the paragraph mark, which Word gives the
+			// label of a list item too: its language is read.
+			if p != nil {
+				var mark runProps
+				readRunProps(s, &mark, &p.r.langs)
+				pp.markLang, pp.markStyle = mark.lang, mark.style
 			} else {
 				s.Skip()
 			}
@@ -1316,7 +1330,57 @@ func (p *parser) label(pp *paraProps, numID int, ilvl int8) (marker string, orde
 			level = 0
 		}
 	}
+	if p.r.numbering != nil {
+		p.r.numbering.Language = p.labelLanguage(pp, numID, level)
+	}
 	return p.r.num.Next(p.r.numbering, numID, level)
+}
+
+// labelLanguage returns the language of a list item's label, which
+// decides how the ordinal, cardinalText and ordinalText formats are
+// written ("of the run language", ECMA-376 Part 1, 17.18.59
+// ST_NumberFormat; numbering.Lists.Language). The label is a run the file
+// does not hold: the run properties of its numbering level (w:lvl/w:rPr)
+// are those the specification gives its text, and Word lays them on top
+// of the formatting of the paragraph mark (w:pPr/w:rPr), which has the
+// paragraph's styles and the document defaults under it. So the language
+// is the first stated, nearest first as in the style hierarchy (17.7.2),
+// of:
+//
+//  1. the numbering level's run properties, an override's level before
+//     the definition's;
+//  2. the paragraph mark's own run properties;
+//  3. the character style the paragraph mark names, with the styles it
+//     is based on;
+//  4. the paragraph's style, with the styles it is based on;
+//  5. the document defaults (w:docDefaults/w:rPrDefault).
+//
+// It is w:lang's w:val, as written ("fr-CA"); the East Asian and complex
+// script languages beside it (w:eastAsia, w:bidi) are not those of a
+// number's words. None stated is "", which is written in English, as
+// before. Nothing is guessed from the text, and the language of the
+// program's interface the file was last saved with (w:themeFontLang in
+// the settings) is not a language of the text. go-fast-msbin and
+// go-fast-rtf take the same sources in the same order.
+func (p *parser) labelLanguage(pp *paraProps, numID, level int) string {
+	if len(p.r.levelLang) > 0 {
+		if lang := p.r.levelLang[p.r.numbering.Level(numID, level)]; lang != "" {
+			return lang
+		}
+	}
+	if pp.markLang != "" {
+		return pp.markLang
+	}
+	if c := p.r.styles.char(pp.markStyle); c != nil && c.lang != "" {
+		return c.lang
+	}
+	if pp.style != nil {
+		return pp.style.run.lang // with what it inherits and the defaults
+	}
+	if p.r.styles != nil {
+		return p.r.styles.defaults.lang
+	}
+	return ""
 }
 
 // run reads w:r into the current paragraph's text. deleted says the run is
@@ -1355,7 +1419,7 @@ func (p *parser) run(deleted bool) {
 		}
 		switch string(s.Local()) {
 		case "rPr":
-			readRunProps(s, &p.runs[i].direct)
+			readRunProps(s, &p.runs[i].direct, nil)
 		case "t":
 			p.r.explicitPage = false // text since the page began
 			if deleted || p.inCode() {
