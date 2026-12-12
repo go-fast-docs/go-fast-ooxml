@@ -290,9 +290,12 @@ with warnings that say what could not.
   notes, a layout or master, a chart, a diagram, a Visio page,
   WordprocessingML 2003), elements nested deeper than 512 are read as
   any other, their end tags counted and not matched to their start tags,
-  and their number is in that warning ("57965 elements nested too deep
+  and their number is in that warning ("43474 elements nested too deep
   read without their end tags matched to their start tags"); their text
-  is read where the reader's own bounds do not cut it. The Word
+  is read where the reader's own bounds do not cut it. What is nested
+  too deep inside an element the reader passes over (the properties of
+  a table, a part of a sheet it does not read) is not counted, as none
+  of it is given and so nothing of it is cut (go-fast-core v0.8.0). The Word
   reader reads tables and text boxes inside one another as such to 64
   deep, rubies and alternate content to 64 and the elements of an
   equation inside 511 of its elements, and reads what is nested deeper
