@@ -251,3 +251,34 @@ func TestImagesNoneKeepsAlternativeTextExcel(t *testing.T) {
 		`  note C2 "A red square" attribute=Text type=attribute`,
 	)
 }
+
+// TestImagesNoneLayoutPicture: a picture a layout puts on its slides is a
+// picture of each slide, so a slide with nothing else is part.image_only
+// with ImagesNone as it is with pictures, whether the picture has
+// alternative text (a note on each slide) or none (no block). Before,
+// such a slide was part.no_text with ImagesNone.
+func TestImagesNoneLayoutPicture(t *testing.T) {
+	for _, alt := range []string{"", "The company's logo"} {
+		build := func() *ooxmltest.Package {
+			pkg := ooxmltest.Pptx(ooxmltest.Slide{}, ooxmltest.Slide{Shapes: box(9, 10, 10, 300, 40, "", ooxmltest.DrawPara("Text"))}).
+				Master("", testMaster(), "", testTxStyles).Layout("", picture(7, "rId9", alt, 600, 10, 100, 50, ""), "")
+			pkg.AddBytes("ppt/media/image1.png", "image/png", pngBytes(t, 4, 3))
+			pkg.RelID("ppt/slideLayouts/slideLayout1.xml", "rId9", ooxmltest.RelImage, "../media/image1.png")
+			return pkg
+		}
+		meta, none := powerpoint(t, build(), nil), powerpoint(t, build(), imagesNone)
+		if alt == "" {
+			sameButImages(t, meta, none)
+		} else {
+			sameButImages(t, meta, none, "descr", "descr")
+		}
+		if len(meta.Parts[0].Blocks) != 1 || meta.Parts[0].Blocks[0].Image == nil {
+			t.Fatalf("alt %q, with pictures: blocks %v", alt, renderSlides(meta, false))
+		}
+		for _, doc := range []*gofastcore.Document{meta, none} {
+			if !slideWarned(doc, 0, gofastcore.WarnPartImageOnly) || slideWarned(doc, 0, gofastcore.WarnPartNoText) || slideWarned(doc, 1, gofastcore.WarnPartImageOnly) {
+				t.Errorf("alt %q: warnings %v, %v", alt, doc.Parts[0].Warnings, doc.Parts[1].Warnings)
+			}
+		}
+	}
+}
