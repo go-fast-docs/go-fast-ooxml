@@ -679,6 +679,13 @@ func (pg *page) picture(v view, box dml.Rect, boxed bool) {
 	if !ns.IsRel(rel.Type, ns.RelImage) && !strings.HasPrefix(pg.d.pkg.ContentType(rel.Target), "image/") {
 		return // an embedded object, which is handed on as a child
 	}
+	if pg.d.opts.Images == gofastcore.ImagesNone {
+		// No image block. The reader reads no alternative text of a
+		// shape, so there is no note to keep of the picture; the page
+		// still knows it holds one (part.image_only).
+		pg.sawImage = true
+		return
+	}
 	img, err := pg.d.image(rel.Target)
 	if err != nil {
 		pg.fail(rel.Target, err)
