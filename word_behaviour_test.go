@@ -1144,12 +1144,11 @@ func TestWordSignatureLine(t *testing.T) {
 	expectBlocks(t, word(t, pkg, nil), want...)
 
 	// With no pictures asked for, the shape's alternative text is a note
-	// of its own where the picture stood, before the signature line's:
-	// with no display reason, as every attribute note, also in the
-	// drawing declared hidden.
-	alt := `note "Signature line" attribute=alt type=attribute`
-	none := append([]string{`paragraph "Sign here:"`, alt}, notes...)
-	none = append(none, `paragraph "Hidden:"`, alt)
+	// of its own where the picture stood, before the signature line's,
+	// with the display reason the image block has: hidden in the drawing
+	// declared hidden. The signature line's notes have none.
+	none := append([]string{`paragraph "Sign here:"`, `note "Signature line" attribute=alt type=attribute`}, notes...)
+	none = append(none, `paragraph "Hidden:"`, `note "Signature line" display=hidden attribute=alt type=attribute`)
 	none = append(none, notes...)
 	expectBlocks(t, word(t, pkg, &gofastcore.Options{Images: gofastcore.ImagesNone}), none...)
 }

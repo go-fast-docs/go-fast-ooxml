@@ -297,13 +297,23 @@ const (
 // with the format's own name for the text in Attrs["attribute"] (one of
 // the names above), as go-fast-core's README has it (The model, note
 // types; Options). The caller puts it where the image block would stand,
-// with the location the image block would have, and gives none for a
-// picture with no alternative text. As every attribute note, it has no
-// display reason.
+// with the location the image block would have and the display reasons
+// the image block would carry (a picture declared hidden, one in hidden
+// text), and gives none for a picture with no alternative text (HasAlt).
+// Nothing else of the picture is carried over: not where it links to,
+// its name or its size. It is the one attribute note that has a display
+// reason (Andrew's decision, 2026-12-12, the same in every library of
+// the series): it stands for the picture, and says of it what the image
+// block would say.
 func AltNote(alt, attribute string) gofastcore.Block {
 	return gofastcore.Block{Kind: gofastcore.KindNote, Text: alt,
 		Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, "attribute": attribute}}
 }
+
+// HasAlt reports whether a picture's alternative text is text to keep
+// with Options.ImagesNone: one that is empty or all white space gives no
+// note.
+func HasAlt(alt string) bool { return strings.TrimSpace(alt) != "" }
 
 // IsAltNote reports whether b is an AltNote. It stands for a picture: a
 // part that holds pictures and nothing else is part.image_only whatever

@@ -131,16 +131,20 @@ with warnings that say what could not.
   go-fast-core's README has it for every library: there is no image
   block, and the alternative text, text its author wrote, is a `note` of
   type `attribute` where the image block would stand, with the location
-  the image block would have and no display reason (as every attribute
-  note, also for a picture declared hidden). `Attrs["attribute"]` is the
+  the image block would have and the display reasons it would carry (a
+  picture declared hidden, or one in hidden text, gives a note with
+  `hidden`: the one attribute note that has a display reason, the same
+  in every library of the series). Nothing else of the picture is
+  carried over: not where it links to, its name or its size.
+  `Attrs["attribute"]` is the
   format's own name for the text, the attribute or value it was read
   from: `descr`, the description in a drawing's properties (`wp:docPr`
   in Word, `p:cNvPr` in PowerPoint, `xdr:cNvPr` in Excel); `title`,
   which Word's `wp:docPr` keeps beside it, read where there is no
   description; `alt`, a legacy (VML) picture's shape's, else `o:title`,
   its `v:imagedata`'s, in Word; `Text`, the key of the rich value of a
-  picture placed in an Excel cell. A picture with no alternative text
-  gives no note, and a picture a Word file holds twice, for new readers
+  picture placed in an Excel cell. A picture with no alternative text,
+  or with one that is empty or all white space, gives no note, and a picture a Word file holds twice, for new readers
   and for old (`mc:AlternateContent`), gives the note of the one read
   with pictures. A Visio picture gives none: the reader reads no
   alternative text of a Visio shape. The notes stand for their pictures:

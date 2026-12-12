@@ -224,7 +224,7 @@ type cellPicture struct {
 func (sh *sheet) cellPictureBlocks() (out []placed, saw bool) {
 	none := sh.wb.opts.Images == gofastcore.ImagesNone
 	for _, p := range sh.cellPictures {
-		if none && p.img.alt == "" {
+		if none && !media.HasAlt(p.img.alt) {
 			continue // no image block, and no alternative text to keep
 		}
 		if !sh.room.Take(gofastcore.BlockCost + len(p.img.alt)) {

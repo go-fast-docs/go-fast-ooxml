@@ -257,7 +257,7 @@ func (pg *page) pic(g *group) {
 			// block would stand (media.AltNote); a picture with none
 			// gives nothing.
 			pg.sawImage = true
-			if sh.alt != "" {
+			if media.HasAlt(sh.alt) {
 				if !pg.said(gofastcore.BlockCost + len(sh.alt)) {
 					return
 				}
@@ -283,10 +283,10 @@ func (pg *page) pic(g *group) {
 		}
 		if len(pg.blocks) > first {
 			b := &pg.blocks[first]
+			// The note that stands for the picture with ImagesNone has
+			// the picture's place and its display reasons.
 			b.Loc.BBox = bbox(&sh)
-			if b.Kind == gofastcore.KindImage {
-				b.Display = sh.reasons // an attribute note has no display reason
-			}
+			b.Display = sh.reasons
 		}
 	}
 	if pg.role == roleSlide {

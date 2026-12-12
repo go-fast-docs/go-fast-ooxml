@@ -1510,7 +1510,9 @@ func (p *parser) run(deleted bool) {
 	// The run hides the reference, not the note.
 	if rs.hidden&gofastcore.DisplayHidden != 0 {
 		for i := hung; i < len(p.after); i++ {
-			if b := &p.after[i]; b.Kind != gofastcore.KindNote && b.Kind != gofastcore.KindFootnote {
+			// The note that stands for a picture with ImagesNone
+			// (media.AltNote) is hidden as the picture is.
+			if b := &p.after[i]; (b.Kind != gofastcore.KindNote || media.IsAltNote(b)) && b.Kind != gofastcore.KindFootnote {
 				b.SetDisplayWhole(gofastcore.DisplayHidden)
 			}
 		}
@@ -2136,8 +2138,8 @@ func (p *parser) drawing(deleted bool) {
 	}
 	if unseen {
 		for i := boxes; i < len(p.after); i++ {
-			if !isAttrNote(&p.after[i]) {
-				p.after[i].SetDisplayWhole(gofastcore.DisplayHidden)
+			if b := &p.after[i]; !isAttrNote(b) || media.IsAltNote(b) {
+				b.SetDisplayWhole(gofastcore.DisplayHidden)
 			}
 		}
 		picUnseen, lineUnseen = true, true
@@ -2159,14 +2161,19 @@ func (p *parser) drawing(deleted bool) {
 		// stand, with the name of the attribute that holds it
 		// (media.AltNote). A picture with none gives nothing.
 		p.r.sawImage = true
-		if alt == "" {
+		if !media.HasAlt(alt) {
 			return
 		}
 		if !p.r.text.Take(gofastcore.BlockCost + len(alt)) {
 			p.s.Abort(warn.ErrText)
 			return
 		}
-		p.picture(picAt, media.AltNote(alt, altName))
+		// It carries the display reason the image block would carry.
+		b := media.AltNote(alt, altName)
+		if picUnseen {
+			b.SetDisplayWhole(gofastcore.DisplayHidden)
+		}
+		p.picture(picAt, b)
 		return
 	}
 	// Where the picture links to (media.Links): its own link, else the
@@ -2244,9 +2251,9 @@ var signatureAttrs = [...]string{"suggestedsigner", "suggestedsigner2", "suggest
 // signature line Word draws as a picture of the shape that holds it.
 // Each of its values that holds text is a note of type attribute,
 // Attrs["attribute"] naming the attribute, after the picture, as
-// go-fast-odf gives LibreOffice's loext:signatureline. As every
-// attribute note, it has no display reason, and it is given whatever
-// Options.Images says.
+// go-fast-odf gives LibreOffice's loext:signatureline. It has no display
+// reason, as an attribute note has none (but the one that stands for a
+// picture, media.AltNote), and it is given whatever Options.Images says.
 func (p *parser) signatureLine() {
 	s := &p.s
 	for _, name := range signatureAttrs {
@@ -2277,7 +2284,8 @@ func (p *parser) signatureLine() {
 const attrAttribute = "attribute"
 
 // isAttrNote reports whether b is a note of type attribute, which has no
-// display reason.
+// display reason, but for the one that stands for a picture with
+// ImagesNone (media.AltNote).
 func isAttrNote(b *gofastcore.Block) bool {
 	return b.Kind == gofastcore.KindNote && b.Attrs[gofastcore.AttrNoteType] == gofastcore.NoteAttribute
 }

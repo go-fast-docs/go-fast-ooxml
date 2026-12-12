@@ -36,7 +36,7 @@ func altLines(t *testing.T, doc *gofastcore.Document, none bool, names []string)
 			switch {
 			case b.Image != nil && none:
 				t.Errorf("an image block with ImagesNone: %q", b.Text)
-			case b.Image != nil && b.Text == "":
+			case b.Image != nil && strings.TrimSpace(b.Text) == "":
 				continue
 			case b.Image != nil:
 				if len(names) == 0 {
@@ -47,12 +47,13 @@ func altLines(t *testing.T, doc *gofastcore.Document, none bool, names []string)
 			default:
 				if b.Attrs[gofastcore.AttrNoteType] == gofastcore.NoteAttribute {
 					attrs = " attribute=" + b.Attrs["attribute"] + " type=attribute"
-					if b.Display != 0 || len(b.Spans) != 0 {
-						t.Errorf("the attribute note %q has a display reason or spans", b.Text)
+					if len(b.Spans) != 0 || b.Image != nil || len(b.Attrs) != 2 {
+						t.Errorf("the attribute note %q has spans, an image or other attributes: %v", b.Text, b.Attrs)
 					}
 				}
 			}
-			out = append(out, fmt.Sprintf("  %s %q%s at %+v", kind, b.Text, attrs, b.Loc))
+			// The note has the display reasons of the image block.
+			out = append(out, fmt.Sprintf("  %s %q%s display=%q at %+v", kind, b.Text, attrs, b.Display.String(), b.Loc))
 		}
 	}
 	if !none && len(names) != 0 {
@@ -104,12 +105,14 @@ func TestImagesNoneKeepsAlternativeTextWord(t *testing.T) {
 	body := para(run(text("A description:"))+run(drawing(` descr="Revenue by region" title="Chart"`))) +
 		para(run(text("A title alone:"))+run(drawing(` title="Only a title"`))) +
 		para(run(text("An empty description:"))+run(drawing(` descr=""`))) +
+		para(run(text("White space alone:"))+run(drawing(` descr="  &#9; "`))+run(vml(` alt=" "`, ` o:title="&#160;"`))) +
 		para(run(text("None:"))+run(drawing(``))) +
 		para(run(text("A legacy shape:"))+run(vml(` alt="Legacy picture"`, ` o:title="scan"`))) +
 		para(run(text("A legacy picture's title:"))+run(vml(``, ` o:title="Scanned page"`))) +
 		para(run(text("Twice in the file:"))+run(both(` descr="For new readers"`, ` alt="For old readers"`))) +
 		para(run(text("Twice, the first with none:"))+run(both(``, ` alt="For old readers"`))) +
 		para(run(text("Declared hidden:"))+run(drawing(` descr="Not shown" hidden="1"`))) +
+		para(run(text("In hidden text:"))+`<w:r><w:rPr><w:vanish/></w:rPr>`+drawing(` descr="In a hidden run"`)+`</w:r>`) +
 		`<w:tbl><w:tr><w:tc>` + para(run(text("In a cell:"))+run(drawing(` descr="In a table"`))) + `</w:tc></w:tr></w:tbl>` +
 		para(run(text("After."))+run(drawing(` descr="Two in"`))+run(drawing(` descr="one paragraph"`)))
 	build := func() *ooxmltest.Package {
@@ -119,13 +122,14 @@ func TestImagesNoneKeepsAlternativeTextWord(t *testing.T) {
 		return pkg
 	}
 	meta, none := word(t, build(), nil), word(t, build(), imagesNone)
-	sameButImages(t, meta, none, "descr", "title", "alt", "o:title", "descr", "descr", "descr", "descr", "descr")
+	sameButImages(t, meta, none, "descr", "title", "alt", "o:title", "descr", "descr", "descr", "descr", "descr", "descr")
 	expectBlocks(t, none,
 		`paragraph "A description:"`,
 		`note "Revenue by region" attribute=descr type=attribute`,
 		`paragraph "A title alone:"`,
 		`note "Only a title" attribute=title type=attribute`,
 		`paragraph "An empty description:"`,
+		`paragraph "White space alone:"`,
 		`paragraph "None:"`,
 		`paragraph "A legacy shape:"`,
 		`note "Legacy picture" attribute=alt type=attribute`,
@@ -135,7 +139,9 @@ func TestImagesNoneKeepsAlternativeTextWord(t *testing.T) {
 		`note "For new readers" attribute=descr type=attribute`,
 		`paragraph "Twice, the first with none:"`,
 		`paragraph "Declared hidden:"`,
-		`note "Not shown" attribute=descr type=attribute`,
+		`note "Not shown" display=hidden attribute=descr type=attribute`,
+		`paragraph "In hidden text:"`,
+		`note "In a hidden run" display=hidden attribute=descr type=attribute`,
 		`table header=0 [["In a cell:"]]`,
 		`note "In a table" attribute=descr type=attribute`,
 		`paragraph "After."`,
@@ -159,9 +165,9 @@ func TestImagesNoneKeepsAlternativeTextWord(t *testing.T) {
 }
 
 // TestImagesNoneKeepsAlternativeTextPowerPoint: a picture's description
-// (p:cNvPr's descr) is a note at the picture's place on the slide, also
-// for a picture declared hidden, with no display reason; a picture with
-// no description gives nothing. Before, ImagesNone gave none of them.
+// (p:cNvPr's descr) is a note at the picture's place on the slide, with
+// the display reason of the image block: hidden for a picture declared
+// hidden; a picture with no description gives nothing. Before, ImagesNone gave none of them.
 func TestImagesNoneKeepsAlternativeTextPowerPoint(t *testing.T) {
 	hidden := strings.Replace(picture(4, "rId5", "Not shown", 10, 300, 50, 50, ""), `descr=`, `hidden="1" descr=`, 1)
 	build := func() *ooxmltest.Package {
@@ -184,7 +190,7 @@ func TestImagesNoneKeepsAlternativeTextPowerPoint(t *testing.T) {
 		`slide 1 ""`,
 		`  paragraph "Text first" @10,10,310,50`,
 		`  note "A chart of sales" attribute=descr type=attribute @100,100,300,250`,
-		`  note "Not shown" attribute=descr type=attribute @10,300,60,350`,
+		`  note "Not shown" display=hidden attribute=descr type=attribute @10,300,60,350`,
 		`slide 2 ""`,
 		`  note "A scanned page" attribute=descr type=attribute @0,0,720,540`,
 		`slide 3 ""`,
@@ -234,7 +240,7 @@ func TestImagesNoneKeepsAlternativeTextExcel(t *testing.T) {
 		`sheet 1 "S"`,
 		`  table A1:A1 inferred [["cell"]]`,
 		`  note B5 "A chart of sales" attribute=descr type=attribute`,
-		`  note B15 "Not shown" attribute=descr type=attribute`,
+		`  note B15 "Not shown" display=hidden attribute=descr type=attribute`,
 		`sheet 2 "Scan"`,
 		`  note B1 "A scanned page" attribute=descr type=attribute`,
 	)
