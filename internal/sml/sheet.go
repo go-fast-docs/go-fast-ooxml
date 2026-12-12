@@ -103,6 +103,7 @@ type sheet struct {
 	// What cells hold besides their text (details.go).
 	details         []detail // in the order of the cells, once sortDetails has run
 	detailsUnsorted bool
+	blanks          int // of the details, those of cells that show nothing (keepBlankDetail)
 	shared          map[int]sharedFormula
 	formulasAt      map[pos]binFormula // the shared formulas of a binary sheet, by their first cell
 	pend            *pendingFormula    // a binary sheet's cell waiting for its shared formula
@@ -597,15 +598,25 @@ func (sh *sheet) readRow(row int32, preserve bool) (textBytes int64) {
 		}
 		if !value || len(raw) == 0 {
 			// A formula of text whose result is the empty string has a
-			// result; any other with none is stored without one.
+			// result; any other with none is stored without one. Either
+			// shows nothing; with Options.Cells, its formula is kept.
 			if formula && !(value && typ == 't') {
 				sh.noValue++
+				typ = 0
+			}
+			if formula && sh.wb.opts.Cells {
+				sh.keepBlankDetail(row, col, typ, raw, f, false)
 			}
 			continue
 		}
 		sh.isDate = false
 		text, hidden := sh.value(typ, style, raw)
 		if text == "" {
+			// A cell that shows nothing: with Options.Cells, a number a
+			// format shows as nothing keeps its type and value.
+			if sh.wb.opts.Cells {
+				sh.keepBlankDetail(row, col, typ, raw, f, sh.isDate)
+			}
 			continue
 		}
 		if col <= kept {

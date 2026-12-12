@@ -27,6 +27,12 @@ type detail struct {
 	at             pos
 	formula, value string
 	typ            gofastcore.CellType
+	// blank marks the detail of a cell that shows nothing (a formula
+	// whose result is the empty string or that has none, a number its
+	// format shows as nothing): no cell has it. The table whose
+	// rectangle takes in its place gives its entry, with no text; placed
+	// says one has.
+	blank, placed bool
 }
 
 // sharedFormula is the first cell of a shared formula: its formula, and
@@ -150,6 +156,11 @@ func (sh *sheet) keepDetail(c *cell, typ byte, raw []byte, f string, date bool) 
 		d.typ = gofastcore.CellBool
 	case 'e':
 		d.typ = gofastcore.CellError
+	case 0:
+		// A formula stored without a result: no value, so no type.
+		if f == "" {
+			return
+		}
 	default:
 		if f == "" {
 			return // text, as shown
@@ -165,6 +176,43 @@ func (sh *sheet) keepDetail(c *cell, typ byte, raw []byte, f string, date bool) 
 	// shared by many cells is a new string for each, and reading stops
 	// once there could be no room for them (rowDone).
 	sh.pending += int64(len(d.formula) + len(d.value))
+}
+
+// keepBlankDetail records, with Options.Cells, what a cell that shows
+// nothing holds: its formula, and the type and value of what it stores;
+// typ is 0 for a formula stored without a result. The cell is not among
+// the cells (blankDetails).
+func (sh *sheet) keepBlankDetail(row, col int32, typ byte, raw []byte, f string, date bool) {
+	n := len(sh.details)
+	sh.keepDetail(&cell{row: row, col: col}, typ, raw, f, date)
+	if len(sh.details) > n {
+		sh.details[n].blank = true
+		sh.blanks++
+	}
+}
+
+// blankDetails appends to dst the entries of the cells that show nothing
+// in the rows and columns of r that no table has yet, in order, placed
+// from r's first cell, and returns what they take from the text budget.
+// place marks them as in a table. The details are sorted.
+func (sh *sheet) blankDetails(dst []gofastcore.CellDetail, r rect, place bool) ([]gofastcore.CellDetail, int64) {
+	if sh.blanks == 0 {
+		return dst, 0
+	}
+	var bytes int64
+	from := pos{r.r0, r.c0}
+	i := sort.Search(len(sh.details), func(i int) bool { return !before(sh.details[i].at, from) })
+	for ; i < len(sh.details) && sh.details[i].at.row <= r.r1; i++ {
+		d := &sh.details[i]
+		if !d.blank || d.placed || d.at.col < r.c0 || d.at.col > r.c1 {
+			continue
+		}
+		d.placed = place
+		e, _ := sh.cellDetail(&cell{row: d.at.row, col: d.at.col}, int(d.at.row-r.r0), int(d.at.col-r.c0)) // with its link
+		dst = append(dst, e)
+		bytes += int64(len(e.Href) + len(e.Formula) + len(e.Value))
+	}
+	return dst, bytes
 }
 
 func before(a, b pos) bool { return a.row < b.row || a.row == b.row && a.col < b.col }

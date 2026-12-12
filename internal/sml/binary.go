@@ -485,11 +485,12 @@ type binFormula struct {
 // pendingFormula is a cell whose formula is the shared formula that the
 // next record gives.
 type pendingFormula struct {
-	at   cell
-	typ  byte
-	raw  []byte
-	date bool
-	base pos
+	at    cell
+	typ   byte
+	raw   []byte
+	date  bool
+	base  pos
+	blank bool // the cell shows nothing (keepBlankDetail)
 }
 
 // readBin reads a binary worksheet part: readData's rows and cells, and
@@ -701,22 +702,39 @@ func (sh *sheet) binCell(id int, f *xlsb.Fields, row int32, col *int32) bool {
 	if !f.Short && *col >= maxCols && len(raw) > 0 {
 		sh.lost.Add(warn.CapSheetCols, 1)
 	}
-	if f.Short || *col < 0 || *col >= maxCols || len(raw) == 0 {
+	if f.Short || *col < 0 || *col >= maxCols {
 		// A record cut short in a damaged file, whose value may be part
-		// of one; a cell off the sheet; or a formula whose result is an
-		// empty string.
+		// of one; or a cell off the sheet.
 		return false
 	}
 	sh.isDate = false
-	text, hidden := sh.value(typ, style, raw)
-	if text == "" {
-		return false
+	var text string
+	var hidden gofastcore.Display
+	if len(raw) > 0 { // else an empty string, or a formula's empty result
+		text, hidden = sh.value(typ, style, raw)
 	}
 	c := cell{text: text, row: row, col: *col, hidden: hidden}
-	sh.cells = append(sh.cells, c)
-	if !sh.wb.opts.Cells {
-		return true
+	if text == "" {
+		// A cell that shows nothing keeps, with Options.Cells, what it
+		// holds.
+		if sh.wb.opts.Cells {
+			sh.binDetail(f, formula, &c, typ, raw, true)
+		}
+		return false
 	}
+	sh.cells = append(sh.cells, c)
+	if sh.wb.opts.Cells {
+		sh.binDetail(f, formula, &c, typ, raw, false)
+	}
+	return true
+}
+
+// binDetail keeps the detail of cell c, with the formula the rest of
+// record f holds if it is a formula's: keepDetail, or keepBlankDetail for
+// a cell that shows nothing (blank). A cell whose formula is a shared one
+// that the next record gives waits for it (sh.pend).
+func (sh *sheet) binDetail(f *xlsb.Fields, formula bool, c *cell, typ byte, raw []byte, blank bool) {
+	row := c.row
 	ftext := ""
 	if formula {
 		f.U16() // flags
@@ -724,21 +742,30 @@ func (sh *sheet) binCell(id int, f *xlsb.Fields, row int32, col *int32) bool {
 		if exp, ok := xlsb.ExpOf(rgce, extra); ok {
 			base := pos{exp.Row, exp.Col}
 			if s, found := sh.formulasAt[base]; found {
-				ftext = sh.sharedText(s, base, c)
-			} else if base == (pos{row, *col}) {
+				ftext = sh.sharedText(s, base, *c)
+			} else if base == (pos{row, c.col}) {
 				// The first cell of a shared formula, which the next
 				// record gives.
-				sh.pend = &pendingFormula{at: c, typ: typ, raw: bytes.Clone(raw), date: sh.isDate, base: base}
-				return true
+				sh.pend = &pendingFormula{at: *c, typ: typ, raw: bytes.Clone(raw), date: sh.isDate, base: base, blank: blank}
+				return
 			} else {
 				sh.unread[unreadFormula]++
 			}
 		} else {
-			ftext = sh.formulaAt(rgce, extra, row, *col)
+			ftext = sh.formulaAt(rgce, extra, row, c.col)
 		}
 	}
-	sh.keepDetail(&c, typ, raw, ftext, sh.isDate)
-	return true
+	sh.keepCellDetail(c, typ, raw, ftext, sh.isDate, blank)
+}
+
+// keepCellDetail is keepDetail, or for a cell that shows nothing
+// keepBlankDetail.
+func (sh *sheet) keepCellDetail(c *cell, typ byte, raw []byte, f string, date, blank bool) {
+	if blank {
+		sh.keepBlankDetail(c.row, c.col, typ, raw, f, date)
+	} else {
+		sh.keepDetail(c, typ, raw, f, date)
+	}
 }
 
 // formulaAt reads a cell's formula, counting one that cannot be read
@@ -801,7 +828,7 @@ func (sh *sheet) settle(s *binFormula) {
 	} else {
 		sh.unread[unreadFormula]++
 	}
-	sh.keepDetail(&p.at, p.typ, p.raw, f, p.date)
+	sh.keepCellDetail(&p.at, p.typ, p.raw, f, p.date, p.blank)
 }
 
 // appendNumber writes a number as an XML part holds it: the shortest

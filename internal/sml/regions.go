@@ -67,11 +67,12 @@ type placed struct {
 type builder struct {
 	sh    *sheet
 	out   []placed
-	owner []int32 // for each cell, the table it went into plus one; kept only if the sheet has merged cells
-	rects []rect  // the rectangle of each table
-	occ   []bool  // scratch: which columns of a piece are occupied
-	ids   []int32 // scratch: the column group of each column
-	full  bool    // the text budget ran out: no more tables are written
+	owner []int32                 // for each cell, the table it went into plus one; kept only if the sheet has merged cells
+	rects []rect                  // the rectangle of each table
+	occ   []bool                  // scratch: which columns of a piece are occupied
+	ids   []int32                 // scratch: the column group of each column
+	full  bool                    // the text budget ran out: no more tables are written
+	blank []gofastcore.CellDetail // scratch: entries of cells that show nothing
 }
 
 // regions returns the sheet's cells as table blocks.
@@ -129,11 +130,19 @@ func (sh *sheet) regions(declared []declaredTable) []placed {
 		}
 	}
 
+	b.infer(rest)
+	b.merges()
+	b.alone()
+	return b.out
+}
+
+// infer cuts the cells of g into tables, along empty rows and columns.
+func (b *builder) infer(g group) {
 	type item struct {
 		g     group
 		depth int
 	}
-	work := []item{{rest, 0}}
+	work := []item{{g, 0}}
 	var pieces []group
 	for len(work) > 0 {
 		it := work[len(work)-1]
@@ -151,8 +160,34 @@ func (sh *sheet) regions(declared []declaredTable) []placed {
 			}
 		}
 	}
-	b.merges()
-	return b.out
+}
+
+// alone gives the cells that show nothing but have an entry (with
+// Options.Cells: a formula whose result is empty or that has none, a
+// number its format shows as nothing) and lie outside every table as
+// tables of their own, found among themselves as the tables of the cells
+// that show something are: cut along empty rows and columns. Their text
+// is empty; each has its entry. What the cells hold is not lost, and the
+// tables of cells that show something keep their shape.
+func (b *builder) alone() {
+	if b.sh.blanks == 0 || b.full {
+		return
+	}
+	var cells []cell
+	for i := range b.sh.details {
+		if d := &b.sh.details[i]; d.blank && !d.placed {
+			d.placed = true
+			cells = append(cells, cell{row: d.at.row, col: d.at.col})
+		}
+	}
+	if len(cells) == 0 {
+		return
+	}
+	// The details are in the order of their places: so are these cells.
+	shown, owner := b.sh.cells, b.owner
+	b.sh.cells, b.owner = cells, nil
+	b.infer(group{lo: 0, hi: len(cells)})
+	b.sh.cells, b.owner = shown, owner
 }
 
 // cut divides a group along its empty rows, and each piece along its
@@ -274,6 +309,13 @@ func (b *builder) table(g group, at *rect, headerRows int, name, role string) bo
 					}
 				}
 			}
+			if b.sh.blanks > 0 {
+				// The entries of the row's cells that show nothing.
+				var n int64
+				b.blank, n = b.sh.blankDetails(b.blank[:0], rect{r0: row, r1: row, c0: r.c0, c1: r.c1}, false)
+				cost += n
+				details += len(b.blank)
+			}
 			if !b.sh.room.Take(int(min(cost, math.MaxInt32))) {
 				break
 			}
@@ -324,6 +366,17 @@ func (b *builder) table(g group, at *rect, headerRows int, name, role string) bo
 		}
 		if c.hidden != 0 {
 			marks.add(t, int(c.row-part.r0), int(c.col-part.c0), c.hidden)
+		}
+	}
+	if n := len(t.Cells); b.sh.blanks > 0 {
+		// The cells that show nothing among those of the table: each
+		// has its entry, its text empty.
+		t.Cells, _ = b.sh.blankDetails(t.Cells, part, true)
+		if len(t.Cells) > n && n > 0 {
+			sort.Slice(t.Cells, func(i, j int) bool {
+				a, c := t.Cells[i], t.Cells[j]
+				return a.Row < c.Row || a.Row == c.Row && a.Col < c.Col
+			})
 		}
 	}
 	block := gofastcore.Block{Kind: gofastcore.KindTable, Table: t}

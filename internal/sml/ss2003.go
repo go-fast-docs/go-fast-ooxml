@@ -696,6 +696,9 @@ func (sh *sheet) readSSRow(row int32, rowStyle *cellStyle, styleOf func(int32) *
 			if formula && typ == 0 {
 				sh.noValue++
 			}
+			if formula && sh.wb.opts.Cells {
+				sh.keepBlankDetail(row, this, 0, raw, f, false) // no value
+			}
 			continue
 		}
 		sh.isDate = false
@@ -716,6 +719,11 @@ func (sh *sheet) readSSRow(row int32, rowStyle *cellStyle, styleOf func(int32) *
 		}
 		text, hidden = sh.value(typ, style, raw)
 		if text == "" {
+			// A cell that shows nothing keeps, with Options.Cells, what
+			// it holds.
+			if sh.wb.opts.Cells {
+				sh.keepBlankDetail(row, this, typ, raw, f, sh.isDate)
+			}
 			continue
 		}
 		if this <= kept {
