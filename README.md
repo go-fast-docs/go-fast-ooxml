@@ -127,6 +127,25 @@ with warnings that say what could not.
 - **Pictures are blocks.** Every picture is an `image` block with its
   place, its size and its alternative text, unless `Options.Images` is
   `ImagesNone`; `ImagesData` adds the bytes.
+- **With `ImagesNone` a picture's alternative text is kept**, as
+  go-fast-core's README has it for every library: there is no image
+  block, and the alternative text, text its author wrote, is a `note` of
+  type `attribute` where the image block would stand, with the location
+  the image block would have and no display reason (as every attribute
+  note, also for a picture declared hidden). `Attrs["attribute"]` is the
+  format's own name for the text, the attribute or value it was read
+  from: `descr`, the description in a drawing's properties (`wp:docPr`
+  in Word, `p:cNvPr` in PowerPoint, `xdr:cNvPr` in Excel); `title`,
+  which Word's `wp:docPr` keeps beside it, read where there is no
+  description; `alt`, a legacy (VML) picture's shape's, else `o:title`,
+  its `v:imagedata`'s, in Word; `Text`, the key of the rich value of a
+  picture placed in an Excel cell. A picture with no alternative text
+  gives no note, and a picture a Word file holds twice, for new readers
+  and for old (`mc:AlternateContent`), gives the note of the one read
+  with pictures. A Visio picture gives none: the reader reads no
+  alternative text of a Visio shape. The notes stand for their pictures:
+  a part that holds pictures and no text is `part.image_only` whatever
+  `Options.Images` is.
 - **Word forms give their names and choices**, as go-fast-rtf and
   go-fast-odf give theirs: a drop-down list or combo box (a content
   control's `w:dropDownList` or `w:comboBox`, a legacy `FORMDROPDOWN`
@@ -503,7 +522,7 @@ with each embedded file after it.
 | `-format json\|markdown\|text` | What to print. JSON is the shared document; with several inputs, or with `-children=separate`, each document is one line |
 | `-o file` | Write there instead of standard output |
 | `-parts 3`, `-parts 2-5` | Only those parts: sheets, slides or pages by number |
-| `-images meta\|data\|none` | Pictures: a block for each, with its place, size and alternative text (the default); their bytes too; or not at all |
+| `-images meta\|data\|none` | Pictures: a block for each, with its place, size and alternative text (the default); their bytes too; or no blocks for them, their alternative text kept as notes |
 | `-spans` | Bold, italic and the like, and links, as spans |
 | `-unused-masters` | In a presentation, also read the layouts and masters no slide uses, into the stored part as `master` (see [PowerPoint](#powerpoint-presentations)); `Options.UnusedMasters`. Off by default |
 | `-exclude-display`, `-exclude-display=hidden` | In Markdown and text, leave out text the file declares not shown or drawn with no ink: all of it (also `=true`, `=all`), or what has the reasons named (`hidden`, `no_ink`, joined by `,` or `+`); `=false` or `=` leaves nothing out. JSON always has everything |
@@ -872,7 +891,8 @@ sheet.
 
 A picture placed in a cell (Excel 365's rich values: the cell's `vm`,
 `xl/metadata.xml`, `xl/richData`) is an `image` block at that cell, with
-the alternative text the rich value has; the cell keeps the value it
+the alternative text the rich value has (with `ImagesNone`, that text as
+a note at the cell, `attribute` `Text`); the cell keeps the value it
 holds for older programs (`#VALUE!`).
 
 A sheet's page headers and footers (`headerFooter`: odd, even and first
@@ -1028,7 +1048,7 @@ placeholder it takes after, on the layout or the master.
 | Subtitle | `heading` level 2 |
 | Body text and text boxes | `list_item` where the paragraph has a bullet or a number, with its level, and the bullet or the number as shown in `Marker` (`•`, `3.`, `b)`, `IV.`); `paragraph` where it has none |
 | Table | `table`, with merged cells, the first row as header where the table says it is one, and `Attrs["name"]` the name of its frame (`p:cNvPr`, "Table 3"), as go-fast-odf names a table in a frame |
-| Picture | `image`, with its description as text, unless `Options.Images` asks for none |
+| Picture | `image`, with its description as text, unless `Options.Images` asks for none: then its description is a `note` of type `attribute` (`descr`) at the picture's place |
 | Date, footer and slide-number placeholders | `footer`. A slide-number field shows the slide's number |
 | Text the layout or the master has of its own | `header` if it is in the upper half of the slide, `footer` if in the lower; on every slide that uses it, once where layout and master repeat each other in the same place; with the reason `hidden` on a slide that switches it off (below). A slide-number field shows the slide's number |
 | Speaker's notes | The text of every shape of the slide's notes page, placeholders and text boxes alike: `note` blocks of type `speaker`, one for each paragraph, with its formatting and links (`Options.Spans`), in the order the shapes of a slide are read in (a placeholder that has no place of its own takes the notes master's). A table is a `table` block with the name of its frame, as on a slide. A slide-number field shows the slide's number. The frame of the picture of the slide, and the date and the page number, which PowerPoint fills in when it prints, are not read. go-fast-msbin reads the notes of a `.ppt` file the same way |

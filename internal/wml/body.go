@@ -1905,6 +1905,9 @@ func (p *parser) deletion() {
 func (p *parser) drawing(deleted bool) {
 	s := &p.s
 	var alt, target, name string
+	// altName is the name of the attribute alt was read from: with
+	// ImagesNone the alternative text is a note that names it.
+	altName := ""
 	oleTarget := "" // the member an embedded object is (o:OLEObject)
 	var nameOver int64
 	var external, line bool
@@ -1999,9 +2002,9 @@ func (p *parser) drawing(deleted bool) {
 				name, nameOver = clean.Name(string(v)), warn.Over(string(v))
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "descr"); ok && len(v) > 0 {
-				alt = p.clean(v, clean.Prose)
+				alt, altName = p.clean(v, clean.Prose), media.AltDescr
 			} else if v, ok := s.Attr(xmlscan.NoSpace, "title"); ok && alt == "" {
-				alt = p.clean(v, clean.Prose)
+				alt, altName = p.clean(v, clean.Prose), media.AltTitle
 			}
 		case s.Is(ns.Draw, "hlinkClick"), s.Is(ns.Draw, "hlinkHover"):
 			// What clicking the drawing opens. An action that starts a
@@ -2060,7 +2063,7 @@ func (p *parser) drawing(deleted bool) {
 				}
 			}
 			if v, ok := s.Attr(ns.Office, "title"); ok && alt == "" {
-				alt = p.clean(v, clean.Prose)
+				alt, altName = p.clean(v, clean.Prose), media.AltVMLTitle
 			}
 		case s.Is(ns.Office, "OLEObject"), s.Is(ns.Word, "objectLink"):
 			// An embedded object, which a LINK field's result may be.
@@ -2096,7 +2099,7 @@ func (p *parser) drawing(deleted bool) {
 			}
 		case s.Is(ns.VML, "shape"), s.Is(ns.VML, "rect"), s.Is(ns.VML, "roundrect"), s.Is(ns.VML, "oval"):
 			if v, ok := s.Attr(xmlscan.NoSpace, "alt"); ok && alt == "" {
-				alt = p.clean(v, clean.Prose)
+				alt, altName = p.clean(v, clean.Prose), media.AltVML
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "style"); ok && vmlHidden(v) {
 				hide(s.Depth())
@@ -2143,13 +2146,29 @@ func (p *parser) drawing(deleted bool) {
 		p.horizontalLine(deleted, lineUnseen)
 		return
 	}
-	if target == "" || p.r.opts.Images == gofastcore.ImagesNone {
-		if target != "" {
-			p.r.sawImage = true
-		}
+	if target == "" {
 		return
 	}
+	// The picture is what this branch of alternate content gives,
+	// whether or not pictures are asked for: the other branch, the same
+	// picture for older readers, is not read after it.
 	p.produced++
+	if p.r.opts.Images == gofastcore.ImagesNone {
+		// No image block. The picture's alternative text is text its
+		// author wrote: it is kept as a note where the image block would
+		// stand, with the name of the attribute that holds it
+		// (media.AltNote). A picture with none gives nothing.
+		p.r.sawImage = true
+		if alt == "" {
+			return
+		}
+		if !p.r.text.Take(gofastcore.BlockCost + len(alt)) {
+			p.s.Abort(warn.ErrText)
+			return
+		}
+		p.picture(picAt, media.AltNote(alt, altName))
+		return
+	}
 	// Where the picture links to (media.Links): its own link, else the
 	// hyperlink or the HYPERLINK field whose result it is in.
 	href := own

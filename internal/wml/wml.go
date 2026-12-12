@@ -701,6 +701,9 @@ func (r *reader) finish() {
 		switch b := &part.Blocks[i]; {
 		case b.Kind == gofastcore.KindImage:
 			hasImage = true
+		case media.IsAltNote(b):
+			// A picture's alternative text with ImagesNone: it stands for
+			// the picture (r.sawImage), not for text of the document.
 		case b.Text != "" || b.Table != nil:
 			hasText = true
 		}

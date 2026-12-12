@@ -13,6 +13,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/theme"
@@ -257,9 +258,11 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 	}
 	hasText, hasImage := false, sawImage
 	for i := range part.Blocks {
-		if part.Blocks[i].Kind == gofastcore.KindImage {
+		// A picture's alternative text kept with ImagesNone stands for
+		// the picture, which was seen: it is not text of the part.
+		if b := &part.Blocks[i]; b.Kind == gofastcore.KindImage {
 			hasImage = true
-		} else {
+		} else if !media.IsAltNote(b) {
 			hasText = true
 		}
 	}
