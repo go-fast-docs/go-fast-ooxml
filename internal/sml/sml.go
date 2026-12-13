@@ -574,7 +574,10 @@ func (sh *sheet) content() (sawImage bool) {
 	tables := len(blocks)
 	blocks = append(blocks, sh.comments()...)
 	blocks = append(blocks, sh.choices()...)
-	follow(blocks[:tables], blocks[tables:])
+	// The notes follow the tables of the cells that show something, as
+	// without Options.Cells: a table of cells that show nothing is added
+	// at its place and moves nothing else.
+	follow(blocks[:sh.shown], blocks[tables:])
 	for _, target := range sh.drawings {
 		var saw bool
 		blocks, saw = sh.drawing(target, blocks)
@@ -622,6 +625,7 @@ func (sh *sheet) chartContent() (sawImage bool) {
 func (sh *sheet) tablesOf(declared []declaredTable) []placed {
 	sh.order()
 	sh.sortDetails()
+	sh.blanksApart()
 	return sh.regions(declared)
 }
 

@@ -872,7 +872,14 @@ empty. In a table, the entry is the table's. The cells outside every
 table make tables among themselves, found as the others are (cut along
 empty rows and columns), with no text and an entry for each cell, at
 their place on the sheet. The tables of the cells that show something
-keep their shape, and without `Options.Cells` such a cell gives nothing.
+keep their shape, the blocks the sheet has without `Options.Cells` stand
+in the same order with it (a note stays where it is without it), and
+without `Options.Cells` such a cell gives nothing. Such a cell counts as
+a cell: for `Extractor.MaxCells` and the text budget, so a sheet cut off
+by a limit holds fewer of its other cells with `Options.Cells` than
+without, and for a hidden row or column, which declares it `hidden`.
+Where a file gives a cell twice, once showing something, that one is
+read and the other gives no entry.
 
 Markdown writes the links of cells; formulas and values are only in the
 document, since a formula can hold text nobody sees on the sheet.

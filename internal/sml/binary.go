@@ -512,34 +512,7 @@ func (sh *sheet) readBin(r *xlsb.Reader) {
 		if !ordered {
 			sh.unsorted = true
 		}
-		n := len(sh.cells) - first
-		if n == 0 {
-			return true
-		}
-		if rowHidden {
-			sh.hiddenRows = append(sh.hiddenRows, row)
-		}
-		if sh.band > 0 {
-			if sh.inBand++; sh.inBand >= sh.band {
-				sh.inBand = 0
-				if !sh.emit() {
-					sh.cut = "stopped"
-					return false
-				}
-			}
-			return true
-		}
-		if sh.wb.cells.Add(-int64(n)) < 0 {
-			sh.cells = sh.cells[:first]
-			sh.cut = "the limit on the number of cells was reached"
-			return false
-		}
-		if sh.pending += textBytes + gofastcore.CellCost*int64(n); sh.pending > sh.room.Left() {
-			sh.cells = sh.cells[:first]
-			sh.cut = gofastcore.TextLimitMessage("")
-			return false
-		}
-		return true
+		return sh.rowDone(first, row, rowHidden, textBytes)
 	}
 	defer sh.settle(nil)
 	var buf []byte
@@ -649,6 +622,7 @@ func (sh *sheet) readBin(r *xlsb.Reader) {
 	// A part that ends inside its data: the row read so far is kept, as
 	// the XML reader keeps the rows before where a part breaks off.
 	if inData && sh.pass != passAround {
+		sh.settle(nil) // a cell still waiting for its formula is of this row
 		endRow()
 	}
 }
