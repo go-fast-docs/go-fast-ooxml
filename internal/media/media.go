@@ -268,3 +268,66 @@ var cfbSignature = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
 // readers of all four formats ask here, so that the rule is decided in
 // this one place: to give it only with Spans, return opts.Spans.
 func Links(opts *gofastcore.Options) bool { return true }
+
+// The names the formats give a picture's alternative text, which an
+// AltNote carries in Attrs["attribute"]: the format's own name of the
+// attribute, or of the value, the text was read from.
+const (
+	// AltDescr is descr, the alternative text of a drawing's properties:
+	// wp:docPr in a Word document, p:cNvPr on a slide, xdr:cNvPr in a
+	// sheet's drawing.
+	AltDescr = "descr"
+	// AltTitle is title, the title Word keeps beside the description in
+	// wp:docPr, read where there is no description.
+	AltTitle = "title"
+	// AltVML is alt, the alternative text of a VML shape (v:shape and
+	// its like), and AltVMLTitle o:title, that of its picture
+	// (v:imagedata), in the drawings Word wrote before 2007 and still
+	// writes for older readers.
+	AltVML      = "alt"
+	AltVMLTitle = "o:title"
+	// AltRichValue is Text, the key of the value that holds the
+	// alternative text of a picture placed in a cell of a sheet, among
+	// the keys of its rich value (xl/richData).
+	AltRichValue = "Text"
+)
+
+// AltNote returns what is kept of a picture with Options.ImagesNone: its
+// alternative text, text its author wrote, as a note of type attribute
+// with the format's own name for the text in Attrs["attribute"] (one of
+// the names above), as go-fast-core's README has it (The model, note
+// types; Options). The caller puts it where the image block would stand,
+// with the location the image block would have and the display reasons
+// the image block would carry (a picture declared hidden, one in hidden
+// text), and gives none for a picture with no alternative text (HasAlt).
+// Nothing else of the picture is carried over: not where it links to,
+// its name or its size. It is the one attribute note that has a display
+// reason (Andrew's decision, 2026-12-12, the same in every library of
+// the series): it stands for the picture, and says of it what the image
+// block would say.
+func AltNote(alt, attribute string) gofastcore.Block {
+	return gofastcore.Block{Kind: gofastcore.KindNote, Text: alt,
+		Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, "attribute": attribute}}
+}
+
+// HasAlt reports whether a picture's alternative text is text to keep
+// with Options.ImagesNone: one that is empty or all white space gives no
+// note.
+func HasAlt(alt string) bool { return strings.TrimSpace(alt) != "" }
+
+// IsAltNote reports whether b is an AltNote. It stands for a picture: a
+// part that holds pictures and nothing else is part.image_only whatever
+// Options.Images is, so the readers do not count it as the part's text.
+// No other attribute note of the library has one of these names (a
+// signature line's are o:suggestedsigner and its like, a validation's
+// prompt, error and their titles).
+func IsAltNote(b *gofastcore.Block) bool {
+	if b.Kind != gofastcore.KindNote || b.Attrs[gofastcore.AttrNoteType] != gofastcore.NoteAttribute {
+		return false
+	}
+	switch b.Attrs["attribute"] {
+	case AltDescr, AltTitle, AltVML, AltVMLTitle, AltRichValue:
+		return true
+	}
+	return false
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/theme"
@@ -155,6 +156,9 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 				marks += l.master.marks
 			}
 			bytes += marks * (len(pg.number) - len(notesNumber))
+			// A picture of the layout or master is a picture of the
+			// slide, with ImagesNone too, where it gives no block.
+			sawImage = sawImage || l.sawImage || (above != nil && l.master.sawImage)
 			switch n := int64(len(above) + len(l.static)); {
 			case n == 0:
 			case p.repeated.Add(-n) < 0:
@@ -257,9 +261,11 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 	}
 	hasText, hasImage := false, sawImage
 	for i := range part.Blocks {
-		if part.Blocks[i].Kind == gofastcore.KindImage {
+		// A picture's alternative text kept with ImagesNone stands for
+		// the picture, which was seen: it is not text of the part.
+		if b := &part.Blocks[i]; b.Kind == gofastcore.KindImage {
 			hasImage = true
-		} else {
+		} else if !media.IsAltNote(b) {
 			hasText = true
 		}
 	}
@@ -342,6 +348,7 @@ func (pg *page) sheet(l *layout, rels []opc.Rel, master bool) {
 	l.acts = append([]gofastcore.Block(nil), pg.acts...)
 	// Its own text, from the top down.
 	l.static = append([]gofastcore.Block(nil), pg.blocks...)
+	l.sawImage = pg.sawImage
 	sort.SliceStable(l.static, func(i, j int) bool {
 		a, b := l.static[i].Loc.BBox, l.static[j].Loc.BBox
 		if a.Y0 != b.Y0 {

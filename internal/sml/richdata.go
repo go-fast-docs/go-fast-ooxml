@@ -6,6 +6,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
@@ -221,9 +222,10 @@ type cellPicture struct {
 // cellPictureBlocks returns the pictures placed in the sheet's cells as
 // image blocks at their cells.
 func (sh *sheet) cellPictureBlocks() (out []placed, saw bool) {
+	none := sh.wb.opts.Images == gofastcore.ImagesNone
 	for _, p := range sh.cellPictures {
-		if sh.wb.opts.Images == gofastcore.ImagesNone {
-			return nil, true
+		if none && !media.HasAlt(p.img.alt) {
+			continue // no image block, and no alternative text to keep
 		}
 		if !sh.room.Take(gofastcore.BlockCost + len(p.img.alt)) {
 			if sh.cut == "" {
@@ -231,10 +233,18 @@ func (sh *sheet) cellPictureBlocks() (out []placed, saw bool) {
 			}
 			break
 		}
-		b, err := sh.wb.image(p.img.target, p.img.alt)
-		sh.noteErr(p.img.target, err)
+		var b gofastcore.Block
+		if none {
+			// The picture's alternative text, the rich value's Text, is
+			// kept as a note at the cell (media.AltNote).
+			b = media.AltNote(p.img.alt, media.AltRichValue)
+		} else {
+			var err error
+			b, err = sh.wb.image(p.img.target, p.img.alt)
+			sh.noteErr(p.img.target, err)
+		}
 		b.Loc.Range = cellName(p.row, p.col)
 		out = append(out, placed{row: p.row, col: p.col, block: b})
 	}
-	return out, false
+	return out, none && len(sh.cellPictures) > 0
 }

@@ -51,6 +51,39 @@ type runProps struct {
 	// symbol.None for an ordinary font.
 	font    symbol.Font
 	fontSet bool
+	// lang is the language the layer tags its text with (w:lang, its
+	// w:val: "fr-FR"), read only where a list's label may need it: in the
+	// styles, the document defaults, a paragraph mark and a numbering
+	// level, not in the runs of the text (readRunProps).
+	lang string
+}
+
+// langTags gives one string for each language tag met, so that the tag
+// of a paragraph mark, which Word writes on most paragraphs, is not
+// allocated again for each.
+type langTags struct {
+	m map[string]string
+}
+
+// maxLangTag and maxLangTags bound the table: a tag longer, or one more
+// than the table holds, is a string of its own.
+const (
+	maxLangTag  = 64
+	maxLangTags = 256
+)
+
+func (t *langTags) tag(v []byte) string {
+	if tag, ok := t.m[string(v)]; ok {
+		return tag
+	}
+	tag := string(v)
+	if len(tag) <= maxLangTag && len(t.m) < maxLangTags {
+		if t.m == nil {
+			t.m = map[string]string{}
+		}
+		t.m[tag] = tag
+	}
+	return tag
 }
 
 // under fills what p leaves unset from parent.
@@ -63,6 +96,9 @@ func (p *runProps) under(parent *runProps) {
 	}
 	if !p.fontSet {
 		p.font, p.fontSet = parent.font, parent.fontSet
+	}
+	if p.lang == "" {
+		p.lang = parent.lang
 	}
 }
 
@@ -79,7 +115,7 @@ func (p *runProps) setFlag(prop uint8, on bool) {
 
 // empty reports whether the layer sets nothing.
 func (p *runProps) empty() bool {
-	return p.has == 0 && p.vert == vertUnset && p.style == "" && !p.fontSet
+	return p.has == 0 && p.vert == vertUnset && p.style == "" && !p.fontSet && p.lang == ""
 }
 
 // onOff reads the value of an on/off element: present without a value, or
@@ -89,8 +125,12 @@ func onOff(s *xmlscan.Scanner) bool {
 	return !has || isOn(v)
 }
 
-// readRunProps reads w:rPr into a layer.
-func readRunProps(s *xmlscan.Scanner, rp *runProps) {
+// readRunProps reads w:rPr into a layer. The language (w:lang) is read
+// where tags is given: the language of a list's label is that of its
+// numbering level, its paragraph mark, the styles or the document
+// defaults (parser.labelLanguage), never that of a run of the text, whose
+// w:lang is passed over.
+func readRunProps(s *xmlscan.Scanner, rp *runProps, tags *langTags) {
 	depth := s.Depth()
 	for s.Next() != xmlscan.EOF && s.Depth() >= depth {
 		if s.Kind() != xmlscan.Start || s.Depth() != depth+1 {
@@ -164,6 +204,13 @@ func readRunProps(s *xmlscan.Scanner, rp *runProps) {
 		case "rStyle":
 			v, _ := s.Attr(ns.Word, "val")
 			rp.style = string(v)
+		case "lang":
+			// w:val is the language of the text in Latin and every other
+			// script that is neither East Asian (w:eastAsia) nor complex
+			// (w:bidi); an element with no w:val states none.
+			if v, ok := s.Attr(ns.Word, "val"); ok && len(v) > 0 && tags != nil {
+				rp.lang = tags.tag(v)
+			}
 		default:
 			// Everything else, including rPrChange, which holds the
 			// formatting the run had before a tracked change.

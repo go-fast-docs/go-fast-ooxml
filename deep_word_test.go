@@ -120,7 +120,9 @@ func TestWordDeepTables(t *testing.T) {
 	}
 	msgs := limitMessages(doc)
 	tables := fmt.Sprintf("tables nested more than 64 deep in tables and text boxes were not read as tables: each paragraph in them was read as a line of the cell around them, or in a text box as a paragraph of its own (%d tables)", n-64)
-	scanner := deepNamedMessage(deeperThan(t, pkg.Bytes(), "word/document.xml", 512))
+	// The properties of tables, rows and cells are passed over: what is
+	// nested too deep inside them is not counted (deeperThan).
+	scanner := deepNamedMessage(deeperThan(t, pkg.Bytes(), "word/document.xml", 512, "tblPr", "tcPr", "trPr"))
 	if strings.Join(msgs, "|") != scanner+"|"+tables || !doc.Parts[0].Has(gofastcore.WarnLimitExceeded) {
 		t.Errorf("limit.exceeded %q, want %q", msgs, []string{scanner, tables})
 	}
@@ -186,7 +188,9 @@ func TestWordDeepTextBoxes(t *testing.T) {
 		}
 	}
 	boxes := fmt.Sprintf("text boxes nested more than 64 deep in tables and text boxes were read as plain text, a paragraph for each of theirs, without their formatting, field codes, links, notes, pictures or what they declare hidden (%d text boxes)", n-64)
-	scanner := deepNamedMessage(deeperThan(t, pkg.Bytes(), "word/document.xml", 512))
+	// The deletion past the bound is passed over, with its run and its
+	// text: they are not counted (deeperThan).
+	scanner := deepNamedMessage(deeperThan(t, pkg.Bytes(), "word/document.xml", 512, "del"))
 	if msgs := limitMessages(doc); strings.Join(msgs, "|") != scanner+"|"+boxes {
 		t.Errorf("limit.exceeded %q, want %q", msgs, []string{scanner, boxes})
 	}

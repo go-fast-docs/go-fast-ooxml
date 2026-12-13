@@ -453,7 +453,26 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 					continue
 				}
 				if sh.wb.opts.Images == gofastcore.ImagesNone {
+					// No image block. The picture's alternative text
+					// (descr) is text its author wrote: it is kept as a
+					// note where the image block would stand
+					// (media.AltNote); a picture with none gives nothing.
 					sawImage = true
+					if !media.HasAlt(alt) {
+						continue
+					}
+					if !sh.room.Take(gofastcore.BlockCost + len(alt)) {
+						s.Abort(warn.ErrText)
+						continue
+					}
+					// It carries the display reason the image block
+					// would carry.
+					b := media.AltNote(alt, media.AltDescr)
+					if unseen {
+						b.SetDisplayWhole(gofastcore.DisplayHidden)
+					}
+					b.Loc.Range = cellName(row, col)
+					out = append(out, placed{row: row, col: col, block: b})
 					continue
 				}
 				// What a picture says counts as text does: its
