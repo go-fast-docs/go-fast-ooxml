@@ -2,6 +2,7 @@ package gofastooxml_test
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 
@@ -87,6 +88,49 @@ func TestExcelValidationMessages(t *testing.T) {
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("blocks:\n %s\nwant:\n %s", strings.Join(got, "\n "), strings.Join(want, "\n "))
+	}
+}
+
+// A validation's messages carry what the file declares for the cells
+// they are for, as the validation's drop-down list does: hidden where
+// those cells are all in hidden rows or columns (not where only some
+// are), and on a hidden sheet as every block of it. Before, a message of
+// cells in hidden rows or columns had no display reason.
+func TestExcelValidationMessagesDisplay(t *testing.T) {
+	validation := func(sqref, prompt string) string {
+		return `<dataValidation type="list" allowBlank="1" showInputMessage="1" promptTitle="Title of ` + prompt + `" prompt="` + prompt + `" sqref="` + sqref + `"><formula1>"a,b"</formula1></dataValidation>`
+	}
+	validations := `<dataValidations count="5">` + validation("A1", "shown") + validation("B2", "hidden row") + validation("C1 C3", "hidden column") +
+		validation("A2:A3", "half hidden") + validation("B2 C3", "hidden row and column") + `</dataValidations>`
+	data := xlRow(1, xlStr("A1", "a"), xlStr("B1", "b"), xlStr("C1", "c")) + `<row r="2" hidden="1">` + xlStr("A2", "a") + xlStr("B2", "b") + `</row>` + xlRow(3, xlStr("A3", "a"), xlStr("C3", "c"))
+	pkg := ooxmltest.Xlsx(
+		ooxmltest.Sheet{Name: "S", Before: `<cols><col min="3" max="3" hidden="1"/></cols>`, Data: data, Extra: validations},
+		ooxmltest.Sheet{Name: "Hidden", State: "hidden", Data: xlRow(1, xlStr("A1", "a")), Extra: `<dataValidations count="1">` + validation("A1", "hidden sheet") + `</dataValidations>`})
+	doc := excel(t, pkg, nil)
+	var got []string
+	for p := range doc.Parts {
+		for _, b := range doc.Parts[p].Blocks {
+			if b.Kind == gofastcore.KindNote {
+				got = append(got, fmt.Sprintf("%d %s %q %s%s display=%q", p+1, b.Loc.Range, b.Text, b.Attrs[gofastcore.AttrNoteType], b.Attrs["attribute"], b.Display.String()))
+			}
+		}
+	}
+	var want []string
+	for _, c := range []struct{ part, where, prompt, display string }{
+		{"1", "A1", "shown", ""}, {"1", "A2:A3", "half hidden", ""}, {"1", "B2", "hidden row", "hidden"},
+		{"1", "B2 C3", "hidden row and column", "hidden"}, {"1", "C1 C3", "hidden column", "hidden"}, {"2", "A1", "hidden sheet", "hidden"},
+	} {
+		// The list, its title and its text: one reason for the three.
+		want = append(want,
+			fmt.Sprintf("%s %s %q choices display=%q", c.part, c.where, "a\nb", c.display),
+			fmt.Sprintf("%s %s %q attributepromptTitle display=%q", c.part, c.where, "Title of "+c.prompt, c.display),
+			fmt.Sprintf("%s %s %q attributeprompt display=%q", c.part, c.where, c.prompt, c.display))
+	}
+	// By their cells: the order of the notes is not what is tested.
+	sort.Strings(got)
+	sort.Strings(want)
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("notes:\n %s\nwant:\n %s", strings.Join(got, "\n "), strings.Join(want, "\n "))
 	}
 }
 
