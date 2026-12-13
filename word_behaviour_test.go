@@ -509,13 +509,26 @@ func TestWordImages(t *testing.T) {
 	if got := render(word(t, build(body), nil))[1]; got != `image "Revenue by region" image(word/media/image1.png image/png 40x20 0 bytes)` {
 		t.Errorf("by default: %s", got)
 	}
-	// Asked for none, a document that is only pictures still says so.
+	// Asked for none, there is no image block; each picture's
+	// alternative text is kept as a note where its block stood, with the
+	// name of the attribute that holds it (TestImagesNoneKeepsAlternativeText).
+	// A document that is only pictures still says so: the notes stand for
+	// its pictures and are not text of its own.
 	noImages := &gofastcore.Options{Images: gofastcore.ImagesNone}
 	none := word(t, build(body), noImages)
-	expectBlocks(t, none, `paragraph "A chart follows."`)
+	expectBlocks(t, none, `paragraph "A chart follows."`,
+		`note "Revenue by region" attribute=descr type=attribute`,
+		`note "The same picture again" attribute=descr type=attribute`,
+		`note "Legacy picture" attribute=alt type=attribute`,
+		`note "A picture that is not in the file" attribute=descr type=attribute`)
 	only := word(t, build(para(picture("rId1", "Scanned page"))), noImages)
-	if len(only.Parts[0].Blocks) != 0 || !partWarned(only, gofastcore.WarnPartImageOnly) || partWarned(only, gofastcore.WarnPartNoText) {
-		t.Errorf("picture-only document: blocks %v, warnings %+v", render(only), only.Parts[0].Warnings)
+	expectBlocks(t, only, `note "Scanned page" attribute=descr type=attribute`)
+	if !partWarned(only, gofastcore.WarnPartImageOnly) || partWarned(only, gofastcore.WarnPartNoText) {
+		t.Errorf("picture-only document: warnings %+v", only.Parts[0].Warnings)
+	}
+	bare := word(t, build(para(picture("rId1", ""))), noImages)
+	if len(bare.Parts[0].Blocks) != 0 || !partWarned(bare, gofastcore.WarnPartImageOnly) || partWarned(bare, gofastcore.WarnPartNoText) {
+		t.Errorf("picture-only document, no alternative text: blocks %v, warnings %+v", render(bare), bare.Parts[0].Warnings)
 	}
 	empty := word(t, ooxmltest.Docx(""), nil)
 	if !partWarned(empty, gofastcore.WarnPartNoText) || partWarned(empty, gofastcore.WarnPartImageOnly) {
@@ -1106,8 +1119,10 @@ func TestWordPictureBeforeText(t *testing.T) {
 // A signature line (o:signatureline in the VML shape whose picture Word
 // draws as the line) gives the suggested signer's name, title and e-mail
 // and the instructions to the signer as notes of type attribute after
-// the picture, as go-fast-odf gives LibreOffice's: with no display
-// reason, also in a hidden drawing, and also with no pictures asked for.
+// the picture, as go-fast-odf gives LibreOffice's, also with no pictures
+// asked for. They carry the display reasons the file declares for the
+// shape, as its picture does: hidden in a shape declared hidden and in a
+// hidden run (before, they had none there, and read as shown).
 func TestWordSignatureLine(t *testing.T) {
 	line := func(style string) string {
 		return run(`<w:pict><v:shape id="Signature" type="#_x0000_t75" alt="Signature line" style="width:192pt;height:96pt` + style + `">` +
@@ -1116,7 +1131,8 @@ func TestWordSignatureLine(t *testing.T) {
 			`o:suggestedsigner="John Doe" o:suggestedsigner2="Farmer" o:suggestedsigneremail="john@thefarmers.com" o:signinginstructions="Check the machines!" ` +
 			`allowcomments="t" signinginstructionsset="t" issignatureline="t"/></v:shape></w:pict>`)
 	}
-	pkg := ooxmltest.Docx(para(run(text("Sign here:"))+line("")) + para(run(text("Hidden:"))+line(";visibility:hidden")))
+	pkg := ooxmltest.Docx(para(run(text("Sign here:"))+line("")) + para(run(text("Hidden:"))+line(";visibility:hidden")) +
+		para(run(text("In hidden text:"))+strings.Replace(line(""), `<w:r>`, `<w:r><w:rPr><w:vanish/></w:rPr>`, 1)))
 	for pkg.ExternalRel("word/document.xml", ooxmltest.RelImage, "https://example.org/p.png") != "rId9" {
 	}
 	notes := []string{
@@ -1126,13 +1142,26 @@ func TestWordSignatureLine(t *testing.T) {
 		`note "Check the machines!" attribute=o:signinginstructions type=attribute`,
 	}
 	want := append([]string{`paragraph "Sign here:"`, `image "Signature line" href=https://example.org/p.png image(  0x0 0 bytes)`}, notes...)
-	want = append(want, `paragraph "Hidden:"`, `image "Signature line" display=hidden href=https://example.org/p.png image(  0x0 0 bytes)`)
-	want = append(want, notes...)
+	hidden := make([]string, len(notes))
+	for i, n := range notes {
+		hidden[i] = strings.Replace(n, ` attribute=`, ` display=hidden attribute=`, 1)
+	}
+	for _, where := range []string{"Hidden:", "In hidden text:"} {
+		want = append(want, `paragraph "`+where+`"`, `image "Signature line" display=hidden href=https://example.org/p.png image(  0x0 0 bytes)`)
+		want = append(want, hidden...)
+	}
 	expectBlocks(t, word(t, pkg, nil), want...)
 
-	none := append([]string{`paragraph "Sign here:"`}, notes...)
-	none = append(none, `paragraph "Hidden:"`)
-	none = append(none, notes...)
+	// With no pictures asked for, the shape's alternative text is a note
+	// of its own where the picture stood, before the signature line's,
+	// with the display reason the image block has: hidden in the drawing
+	// declared hidden and in the hidden run, as the signature line's
+	// notes are.
+	none := append([]string{`paragraph "Sign here:"`, `note "Signature line" attribute=alt type=attribute`}, notes...)
+	for _, where := range []string{"Hidden:", "In hidden text:"} {
+		none = append(none, `paragraph "`+where+`"`, `note "Signature line" display=hidden attribute=alt type=attribute`)
+		none = append(none, hidden...)
+	}
 	expectBlocks(t, word(t, pkg, &gofastcore.Options{Images: gofastcore.ImagesNone}), none...)
 }
 

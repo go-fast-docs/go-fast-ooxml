@@ -9,12 +9,12 @@ and Office 2003's XML formats, WordprocessingML 2003 and SpreadsheetML
 library and go-fast modules only.
 
 **Status: v0.15.0 (2026-12-10), on go-fast-core v0.6.4 (schema 0.4).** What changed in each release is in
-[`CHANGELOG.md`](CHANGELOG.md).
+[`CHANGELOG.md`](CHANGELOG.md). Changes not yet released are in [`changelog.d`](changelog.d), one file for each.
 What it promises about files from strangers is in [`SECURITY.md`](SECURITY.md).
 
 | Format | State |
 |---|---|
-| Word | Text and structure are extracted: headings, list items with their computed labels (counted by go-fast-core's `numbering`, the engine go-fast-msbin and go-fast-rtf use, so a document numbers its lists the same in .docx, .doc and .rtf; a numbered paragraph with no text gives no block but counts in its list; in a table cell its label is the cell's text, a numbered column's "1.", "2.", as go-fast-rtf gives it; a paragraph in a cell merged into the cell above it, `w:vMerge` continue, is neither numbered nor counted, as Word shows the column and go-fast-msbin gives it), tables with merged cells, footnotes and endnotes with the numbers the document's settings and sections give them, comments, tracked changes, headers and footers, text boxes, pictures, embedded files, the data of charts and the text of SmartArt diagrams. What a drawing holds follows the paragraph it is anchored in, shape by shape: a shape that shows a picture and holds text (a VML shape with `v:imagedata` and a text box, a shape filled with a picture with a text box) gives the picture first, then the text, as go-fast-odf gives a frame's and as an Excel or Visio shape gives them here. A signature line (`o:signatureline`, in the shape whose picture is the line) gives, after that picture, a `note` of type `attribute` for each of the suggested signer's name, title and e-mail and the instructions to the signer, `Attrs["attribute"]` naming the attribute (`o:suggestedsigner`, `o:suggestedsigner2`, `o:suggestedsigneremail`, `o:signinginstructions`), with no display reason and whatever `Options.Images` says, as go-fast-odf gives LibreOffice's. Word's Horizontal Line, a shape the file marks as one, is a `thematic_break` in the body (not in a table, text box, header or note); a paragraph that only has a border is not one, and section, page and column breaks are layout and give no block. What the file declares about the display of text is kept (see below). With `Options.Spans`, bold, italic, underline, strike-through, superscript, subscript and links are reported as spans. **Every block records its location**: the bytes of its element in its member (`Loc.Offset`/`Length`), the body's member named by `Part.Path` (`word/document.xml`) and a block from another member by `Loc.Path`, each named as the archive writes it, with its own capitals, so that a reader can open it by that name (a footnote, endnote or comment by its element in `word/footnotes.xml` and the like, a header's paragraph in `word/header1.xml`); a paragraph is its `w:p`, a table its `w:tbl` and each row its `w:tr` (`Table.RowLocs`), a picture its `w:drawing`, `w:pict` or `w:object`, a field's code note its field from begin to end mark (or its `w:fldSimple`), text a tracked change removed its `w:del`; Word's paragraph id is `Loc.Anchor` where the file has one. In a Flat OPC file the places are in the file itself (no path), but a part it holds in base64, whose place is in the part, named; a WordprocessingML 2003 file, translated into parts in memory, gives no byte place. `Loc.Page` is the page Word last laid the block out on (from its `w:lastRenderedPageBreak` marks and explicit page breaks), given only where those marks agree with the page count Word stored (`docProps/app.xml`): Word writes no mark where a page breaks between a table's rows, so a document whose marks fall short gets no page at all rather than wrong ones |
+| Word | Text and structure are extracted: headings, list items with their computed labels (counted by go-fast-core's `numbering`, the engine go-fast-msbin and go-fast-rtf use, so a document numbers its lists the same in .docx, .doc and .rtf; the labels made of a language's words and suffixes, Word's `ordinal`, `cardinalText` and `ordinalText` formats, are written in the language the file states for the label, in French for a French tag of any region (`fr`, `fr-CA`: `1er`, `Un`, `Premier`) and in English for every other language and for none (`1st`, `One`, `First`): the language is `w:lang`'s `w:val` in the run properties of the numbering level, else in those of the paragraph mark (`w:pPr/w:rPr`), else in the character style the mark names, else in the paragraph's style, else in the document defaults, each style with those it is based on; it is never guessed from the text, and the language of a run of the text is not the label's; a numbered paragraph with no text gives no block but counts in its list; in a table cell its label is the cell's text, a numbered column's "1.", "2.", as go-fast-rtf gives it; a paragraph in a cell merged into the cell above it, `w:vMerge` continue, is neither numbered nor counted, as Word shows the column and go-fast-msbin gives it), tables with merged cells, footnotes and endnotes with the numbers the document's settings and sections give them, comments, tracked changes, headers and footers, text boxes, pictures, embedded files, the data of charts and the text of SmartArt diagrams. What a drawing holds follows the paragraph it is anchored in, shape by shape: a shape that shows a picture and holds text (a VML shape with `v:imagedata` and a text box, a shape filled with a picture with a text box) gives the picture first, then the text, as go-fast-odf gives a frame's and as an Excel or Visio shape gives them here. A signature line (`o:signatureline`, in the shape whose picture is the line) gives, after that picture, a `note` of type `attribute` for each of the suggested signer's name, title and e-mail and the instructions to the signer, `Attrs["attribute"]` naming the attribute (`o:suggestedsigner`, `o:suggestedsigner2`, `o:suggestedsigneremail`, `o:signinginstructions`), whatever `Options.Images` says, as go-fast-odf gives LibreOffice's; the notes carry the display reasons the file declares for the shape, those its picture has (`hidden` for a shape declared hidden or one in hidden text). Word's Horizontal Line, a shape the file marks as one, is a `thematic_break` in the body (not in a table, text box, header or note); a paragraph that only has a border is not one, and section, page and column breaks are layout and give no block. What the file declares about the display of text is kept (see below). With `Options.Spans`, bold, italic, underline, strike-through, superscript, subscript and links are reported as spans. **Every block records its location**: the bytes of its element in its member (`Loc.Offset`/`Length`), the body's member named by `Part.Path` (`word/document.xml`) and a block from another member by `Loc.Path`, each named as the archive writes it, with its own capitals, so that a reader can open it by that name (a footnote, endnote or comment by its element in `word/footnotes.xml` and the like, a header's paragraph in `word/header1.xml`); a paragraph is its `w:p`, a table its `w:tbl` and each row its `w:tr` (`Table.RowLocs`), a picture its `w:drawing`, `w:pict` or `w:object`, a field's code note its field from begin to end mark (or its `w:fldSimple`), text a tracked change removed its `w:del`; Word's paragraph id is `Loc.Anchor` where the file has one. In a Flat OPC file the places are in the file itself (no path), but a part it holds in base64, whose place is in the part, named; a WordprocessingML 2003 file, translated into parts in memory, gives no byte place. `Loc.Page` is the page Word last laid the block out on (from its `w:lastRenderedPageBreak` marks and explicit page breaks), given only where those marks agree with the page count Word stored (`docProps/app.xml`): Word writes no mark where a page breaks between a table's rows, so a document whose marks fall short gets no page at all rather than wrong ones |
 | Excel | Every sheet is a part; its cells are tables, with what each cell displays: numbers through their number formats, dates in ISO 8601, formulas as their stored results. Declared tables, pivot tables, merged cells, comments, drop-down lists, text in shapes, pictures, charts, chart sheets, SmartArt and embedded files are read. What the file declares about the display of text is kept (see below). Sheets are read in parallel. A binary workbook (`.xlsb`) gives what the same workbook as `.xlsx` gives, its formulas read back from their compiled form |
 | Visio | Every page is a part, with the size of the page. Each shape's text is paragraphs or list items, at its place on the page, in reading order; a shape that is an instance of a master takes its text and its fields' values as Visio shows them. Pictures, comments, links and the text of background pages are read, and each shape's data is a stored table after its text. A stencil's masters are parts after its pages; the data recordsets a drawing keeps are tables in the stored part. What the file declares about the display of text is kept (see below). Pages are read in parallel |
 | PowerPoint | Every slide is a part, with the size of the slide. Its title is a heading and the slide's name; body text is list items with their bullets or numbers, or paragraphs; tables keep their merged cells; pictures, charts, SmartArt, speaker's notes and comments are read, and so is what the layout and master put on every slide. Every block records its location on the slide, and one from a layout or master its place there too. What the file declares about the display of text is kept (see below). Slides are read in parallel |
@@ -127,6 +127,31 @@ with warnings that say what could not.
 - **Pictures are blocks.** Every picture is an `image` block with its
   place, its size and its alternative text, unless `Options.Images` is
   `ImagesNone`; `ImagesData` adds the bytes.
+- **With `ImagesNone` a picture's alternative text is kept**, as
+  go-fast-core's README has it for every library: there is no image
+  block, and the alternative text, text its author wrote, is a `note` of
+  type `attribute` where the image block would stand, with the location
+  the image block would have and the display reasons it would carry (a
+  picture declared hidden, or one in hidden text, gives a note with
+  `hidden`: an attribute note has no display reason of its own and
+  carries those the file declares for the element its attribute is on,
+  the same in every library of the series). Nothing else of the picture is
+  carried over: not where it links to, its name or its size.
+  `Attrs["attribute"]` is the
+  format's own name for the text, the attribute or value it was read
+  from: `descr`, the description in a drawing's properties (`wp:docPr`
+  in Word, `p:cNvPr` in PowerPoint, `xdr:cNvPr` in Excel); `title`,
+  which Word's `wp:docPr` keeps beside it, read where there is no
+  description; `alt`, a legacy (VML) picture's shape's, else `o:title`,
+  its `v:imagedata`'s, in Word; `Text`, the key of the rich value of a
+  picture placed in an Excel cell. A picture with no alternative text,
+  or with one that is empty or all white space, gives no note, and a picture a Word file holds twice, for new readers
+  and for old (`mc:AlternateContent`), gives the note of the one read
+  with pictures. A Visio picture gives none: the reader reads no
+  alternative text of a Visio shape. The notes stand for their pictures:
+  a picture's alternative text is the picture's, not text of the part,
+  so a part of pictures alone is `part.image_only` whether they have
+  alternative text or not, and whatever `Options.Images` is.
 - **Word forms give their names and choices**, as go-fast-rtf and
   go-fast-odf give theirs: a drop-down list or combo box (a content
   control's `w:dropDownList` or `w:comboBox`, a legacy `FORMDROPDOWN`
@@ -271,9 +296,12 @@ with warnings that say what could not.
   notes, a layout or master, a chart, a diagram, a Visio page,
   WordprocessingML 2003), elements nested deeper than 512 are read as
   any other, their end tags counted and not matched to their start tags,
-  and their number is in that warning ("57965 elements nested too deep
+  and their number is in that warning ("43474 elements nested too deep
   read without their end tags matched to their start tags"); their text
-  is read where the reader's own bounds do not cut it. The Word
+  is read where the reader's own bounds do not cut it. What is nested
+  too deep inside an element the reader passes over (the properties of
+  a table, a part of a sheet it does not read) is not counted, as none
+  of it is given and so nothing of it is cut (go-fast-core v0.8.0). The Word
   reader reads tables and text boxes inside one another as such to 64
   deep, rubies and alternate content to 64 and the elements of an
   equation inside 511 of its elements, and reads what is nested deeper
@@ -503,7 +531,7 @@ with each embedded file after it.
 | `-format json\|markdown\|text` | What to print. JSON is the shared document; with several inputs, or with `-children=separate`, each document is one line |
 | `-o file` | Write there instead of standard output |
 | `-parts 3`, `-parts 2-5` | Only those parts: sheets, slides or pages by number |
-| `-images meta\|data\|none` | Pictures: a block for each, with its place, size and alternative text (the default); their bytes too; or not at all |
+| `-images meta\|data\|none` | Pictures: a block for each, with its place, size and alternative text (the default); their bytes too; or no blocks for them, their alternative text kept as notes |
 | `-spans` | Bold, italic and the like, and links, as spans |
 | `-unused-masters` | In a presentation, also read the layouts and masters no slide uses, into the stored part as `master` (see [PowerPoint](#powerpoint-presentations)); `Options.UnusedMasters`. Off by default |
 | `-exclude-display`, `-exclude-display=hidden` | In Markdown and text, leave out text the file declares not shown or drawn with no ink: all of it (also `=true`, `=all`), or what has the reasons named (`hidden`, `no_ink`, joined by `,` or `+`); `=false` or `=` leaves nothing out. JSON always has everything |
@@ -882,7 +910,8 @@ sheet.
 
 A picture placed in a cell (Excel 365's rich values: the cell's `vm`,
 `xl/metadata.xml`, `xl/richData`) is an `image` block at that cell, with
-the alternative text the rich value has; the cell keeps the value it
+the alternative text the rich value has (with `ImagesNone`, that text as
+a note at the cell, `attribute` `Text`); the cell keeps the value it
 holds for older programs (`#VALUE!`).
 
 A sheet's page headers and footers (`headerFooter`: odd, even and first
@@ -901,7 +930,10 @@ The messages of a data validation (any kind, a list or a number range
 or another) are `attribute` notes at the cells it is for: a note for each
 of its input message's title and text and its error message's title and
 text, the attribute's name (`promptTitle`, `prompt`, `errorTitle`,
-`error`) in `attribute`, as go-fast-msbin gives a `.xls` file's.
+`error`) in `attribute`, as go-fast-msbin gives a `.xls` file's. The
+notes carry what the file declares for those cells: `hidden` where they
+are all in hidden rows or columns, as the validation's drop-down list
+is, and on a hidden sheet as every block of it.
 
 A comment, a drop-down list or a validation's message on a cell of a table follows that table
 directly instead, as a note in a cell follows its table in go-fast-core's
@@ -1038,7 +1070,7 @@ placeholder it takes after, on the layout or the master.
 | Subtitle | `heading` level 2 |
 | Body text and text boxes | `list_item` where the paragraph has a bullet or a number, with its level, and the bullet or the number as shown in `Marker` (`•`, `3.`, `b)`, `IV.`); `paragraph` where it has none |
 | Table | `table`, with merged cells, the first row as header where the table says it is one, and `Attrs["name"]` the name of its frame (`p:cNvPr`, "Table 3"), as go-fast-odf names a table in a frame |
-| Picture | `image`, with its description as text, unless `Options.Images` asks for none |
+| Picture | `image`, with its description as text, unless `Options.Images` asks for none: then its description is a `note` of type `attribute` (`descr`) at the picture's place |
 | Date, footer and slide-number placeholders | `footer`. A slide-number field shows the slide's number |
 | Text the layout or the master has of its own | `header` if it is in the upper half of the slide, `footer` if in the lower; on every slide that uses it, once where layout and master repeat each other in the same place; with the reason `hidden` on a slide that switches it off (below). A slide-number field shows the slide's number |
 | Speaker's notes | The text of every shape of the slide's notes page, placeholders and text boxes alike: `note` blocks of type `speaker`, one for each paragraph, with its formatting and links (`Options.Spans`), in the order the shapes of a slide are read in (a placeholder that has no place of its own takes the notes master's). A table is a `table` block with the name of its frame, as on a slide. A slide-number field shows the slide's number. The frame of the picture of the slide, and the date and the page number, which PowerPoint fills in when it prints, are not read. go-fast-msbin reads the notes of a `.ppt` file the same way |

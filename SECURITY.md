@@ -186,9 +186,9 @@ that feeds a model decides what to do with each.
   equations, shared formulas moved to other cells, the encryption
   information, the Office formats saved as XML (Flat OPC,
   WordprocessingML and SpreadsheetML 2003) and formulas in R1C1 notation;
-  all run in CI on every pull request. The XML reader, the compound-file
-  container and the number-format engine are go-fast-core's now, and
-  fuzzed there.
+  all run in CI on every pull request that changes code. The XML
+  reader, the compound-file container and the number-format engine are
+  go-fast-core's now, and fuzzed there.
   Before the first release, all nineteen targets ran
   for five to forty-five minutes each. The five findings, none a crash, a
   hang or a way past a limit, are fixed and kept as seeds.
@@ -201,8 +201,8 @@ that feeds a model decides what to do with each.
   by their headers in every form a member's length is written in.
 - Worst-case tests for each format: bombs, deep nesting, huge counts,
   quadratic shapes of input, each held to a time and a memory ceiling.
-- `go test -race` on Linux and Windows, and on macOS for each pull
-  request and every night on main, in a check of its own that does not
-  hold a merge back.
+- `go test -race` on Linux and Windows for each pull request that
+  changes code, and on macOS weekly on main, in a check of its own that
+  does not hold a merge back.
 - The only dependency is `go-fast-core`; both use the standard library and
   nothing else, and CI fails if that changes.

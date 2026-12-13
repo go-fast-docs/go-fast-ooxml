@@ -62,7 +62,7 @@ func CheckDocument(t testing.TB, doc *gofastcore.Document) {
 		}
 		for j := range p.Blocks {
 			b := &p.Blocks[j]
-			if b.Kind != gofastcore.KindImage && (b.Text != "" || b.Table != nil) {
+			if b.Kind != gofastcore.KindImage && !altNote(b) && (b.Text != "" || b.Table != nil) {
 				hasText = true
 				break
 			}
@@ -80,4 +80,21 @@ func CheckDocument(t testing.TB, doc *gofastcore.Document) {
 			t.Errorf("part %d has no text and %d of part.failed, part.no_text, part.image_only; want exactly one", p.Number, n)
 		}
 	}
+}
+
+// altNote reports whether b is the note Options.ImagesNone keeps of a
+// picture: its alternative text, a note of type attribute named after
+// the attribute or value that holds it (media.AltNote; the names are
+// written out here, as this package checks the library from outside).
+// It stands for the picture: a part of pictures alone is part.image_only
+// whatever Options.Images is, with these notes or without.
+func altNote(b *gofastcore.Block) bool {
+	if b.Kind != gofastcore.KindNote || b.Attrs[gofastcore.AttrNoteType] != gofastcore.NoteAttribute {
+		return false
+	}
+	switch b.Attrs["attribute"] {
+	case "descr", "title", "alt", "o:title", "Text":
+		return true
+	}
+	return false
 }

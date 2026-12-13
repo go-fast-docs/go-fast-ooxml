@@ -25,7 +25,7 @@ func ExampleExtractFile() {
 	// # Agenda
 	//
 	// - Status
-	//     - Milestones reached
+	//   - Milestones reached
 	// - Risks
 	//
 	// Remember to mention the budget.

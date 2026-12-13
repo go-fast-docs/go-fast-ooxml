@@ -6,6 +6,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/outside"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
@@ -251,7 +252,17 @@ func (pg *page) pic(g *group) {
 	if rel, found := pg.rels[sh.blip]; sh.hasBlip && found && shown {
 		switch {
 		case pg.p.opts.Images == gofastcore.ImagesNone:
+			// No image block. The picture's alternative text (descr) is
+			// text its author wrote: it is kept as a note where the image
+			// block would stand (media.AltNote); a picture with none
+			// gives nothing.
 			pg.sawImage = true
+			if media.HasAlt(sh.alt) {
+				if !pg.said(gofastcore.BlockCost + len(sh.alt)) {
+					return
+				}
+				pg.blocks = append(pg.blocks, media.AltNote(sh.alt, media.AltDescr))
+			}
 		case !pg.said(gofastcore.BlockCost + len(sh.alt) + len(sh.href)):
 			// Where the picture links to counts as a link's address does.
 			return
@@ -272,7 +283,10 @@ func (pg *page) pic(g *group) {
 		}
 		if len(pg.blocks) > first {
 			b := &pg.blocks[first]
-			b.Display, b.Loc.BBox = sh.reasons, bbox(&sh)
+			// The note that stands for the picture with ImagesNone has
+			// the picture's place and its display reasons.
+			b.Loc.BBox = bbox(&sh)
+			b.Display = sh.reasons
 		}
 	}
 	if pg.role == roleSlide {

@@ -120,7 +120,27 @@ func FuzzDocx(f *testing.F) {
 	}
 	f.Add([]byte(`<w:document`+ooxmltest.WordNS+`><w:background w:color="000000"><v:background><v:fill type="gradient"/></v:background></w:background><w:body>`+
 		ooxmltest.Para("x")+`<w:sectPr><w:headerReference w:type="first" r:id="rId5"/><w:titlePg/></w:sectPr></w:body></w:document>`), formatted, numbering, []byte(ooxmltest.Para("note")))
+	// The language of a list's labels (the numbering level's, the
+	// paragraph mark's, its character style's, the paragraph style's, the
+	// defaults'), and pictures with alternative text in each attribute
+	// that holds one, once and twice in the file (rId1 is a part of the
+	// package, which is all a picture needs to be here).
+	french := []byte(`<w:styles` + ooxmltest.WordNS + `><w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="fr-FR" w:eastAsia="ja-JP" w:bidi="ar-SA"/></w:rPr></w:rPrDefault></w:docDefaults>` +
+		`<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:lang w:val="en-GB"/></w:rPr></w:style>` +
+		`<w:style w:type="paragraph" w:styleId="Item"><w:basedOn w:val="Item"/><w:rPr><w:lang w:val=""/></w:rPr></w:style>` +
+		`<w:style w:type="character" w:styleId="Fr"><w:basedOn w:val="Fr2"/></w:style><w:style w:type="character" w:styleId="Fr2"><w:basedOn w:val="Fr"/><w:rPr><w:lang w:val="fr-CA"/></w:rPr></w:style></w:styles>`)
+	worded := []byte(`<w:numbering` + ooxmltest.WordNS + `>` + langList(wLang("fr-CH")) +
+		`<w:num w:numId="2"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="1"><w:lvl w:ilvl="1"><w:numFmt w:val="ordinalText"/><w:lvlText w:val="%1 %2"/><w:rPr><w:lang/></w:rPr></w:lvl></w:lvlOverride></w:num></w:numbering>`)
+	drawn := `<w:drawing><wp:inline><wp:docPr id="1" descr="described" title="titled"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rId1"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`
+	legacy := `<w:pict><v:shape alt="legacy"><v:imagedata r:id="rId1" o:title="scan"/></v:shape></w:pict>`
+	f.Add(wrap(langItem(0, "Item", wLang("fr-BE")+`<w:rStyle w:val="Fr"/>`, wLang("de-DE"), "a")+langItem(1, "", `<w:rStyle w:val="Fr"/>`, "", "b")+
+		strings.Replace(langItem(1, "Normal", `<w:lang w:bidi="he-IL"/>`, "", "c"), `<w:numId w:val="1"/>`, `<w:numId w:val="2"/>`, 1)+
+		`<w:p><w:r>`+drawn+legacy+`<mc:AlternateContent><mc:Choice Requires="wps">`+drawn+`</mc:Choice><mc:Fallback>`+legacy+`</mc:Fallback></mc:AlternateContent></w:r></w:p>`),
+		french, worded, []byte(`<w:p><w:r>`+drawn+`</w:r></w:p>`))
 	opts := &gofastcore.Options{Limits: gofastcore.Limits{MaxDecodedBytes: 4 << 20}, Images: gofastcore.ImagesMeta, Spans: true}
+	// With no pictures asked for, their alternative text is kept as
+	// notes: read again so, whatever the input.
+	noImages := &gofastcore.Options{Limits: gofastcore.Limits{MaxDecodedBytes: 4 << 20}, Images: gofastcore.ImagesNone, Spans: true}
 	f.Fuzz(func(t *testing.T, body, styles, numbering, note []byte) {
 		pkg := ooxmltest.Docx("")
 		pkg.AddBytes("word/document.xml", ooxmltest.CTDocument, body)
@@ -132,6 +152,17 @@ func FuzzDocx(f *testing.F) {
 		pkg.WordPart("comments.xml", ooxmltest.CTComments, ooxmltest.RelComments, "comments", `<w:comment w:id="0" w:author="a">`+string(note)+`</w:comment>`)
 		pkg.WordPart("header1.xml", ooxmltest.CTHeader, ooxmltest.RelHeader, "hdr", string(note))
 		data := pkg.Bytes()
+		none, err := gofastooxml.Extract(context.Background(), bytes.NewReader(data), int64(len(data)), noImages)
+		checkOutcome(t, "fuzz input, no pictures", none, err)
+		if err == nil {
+			for _, p := range none.Parts {
+				for _, b := range p.Blocks {
+					if b.Image != nil {
+						t.Fatalf("an image block with ImagesNone: %q", b.Text)
+					}
+				}
+			}
+		}
 		doc, err := gofastooxml.Extract(context.Background(), bytes.NewReader(data), int64(len(data)), opts)
 		checkOutcome(t, "fuzz input", doc, err)
 		if err != nil {

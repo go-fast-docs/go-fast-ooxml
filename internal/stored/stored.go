@@ -27,6 +27,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/vba"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/props"
@@ -382,7 +383,9 @@ func (p *Part) Finish() (limited bool) {
 	// Pictures alone (a master's no slide uses) are image_only.
 	text, image := false, false
 	for i := range p.Blocks {
-		if p.Blocks[i].Kind == gofastcore.KindImage {
+		// A picture's alternative text kept with ImagesNone stands for
+		// the picture: it is not text of the part.
+		if b := &p.Blocks[i]; b.Kind == gofastcore.KindImage || media.IsAltNote(b) {
 			image = true
 		} else {
 			text = true

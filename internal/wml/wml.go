@@ -82,6 +82,11 @@ type reader struct {
 	styles    *styles
 	numbering *numbering.Lists
 	num       numbering.Counter
+	// levelLang is the language each numbering level's run properties
+	// tag, for the levels that tag one, and langs the language tags of
+	// the paragraph marks (labelLanguage).
+	levelLang map[*numbering.Level]string
+	langs     langTags
 	footnotes map[int]note
 	endnotes  map[int]note
 	comments  map[int]note
@@ -178,7 +183,7 @@ func extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcor
 		case ns.IsRel(rel.Type, ns.RelNumbering):
 			r.load(rel.Target, func(s *xmlscan.Scanner) {
 				var cut int
-				r.numbering, cut = readNumbering(s)
+				r.numbering, r.levelLang, cut = readNumbering(s)
 				r.lost.Add(warn.CapListLabel, int64(cut))
 			})
 		}
@@ -696,6 +701,9 @@ func (r *reader) finish() {
 		switch b := &part.Blocks[i]; {
 		case b.Kind == gofastcore.KindImage:
 			hasImage = true
+		case media.IsAltNote(b):
+			// A picture's alternative text with ImagesNone: it stands for
+			// the picture (r.sawImage), not for text of the document.
 		case b.Text != "" || b.Table != nil:
 			hasText = true
 		}

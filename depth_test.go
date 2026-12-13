@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -76,20 +77,36 @@ func TestDeepNesting(t *testing.T) {
 	}
 
 	// A sheet: deep elements inside a cell; the cell's value and the rows
-	// after it are read. Before, they were read as part of their ancestor
-	// (FlattenDeep), and counted as such.
+	// after it are read. The deep elements are in an element of the cell
+	// the reader passes over (extLst), so none of them is given and
+	// nothing is cut: no limit.exceeded (go-fast-core v0.8.0, CORE-R11;
+	// before it they were counted, 92 of them, though not read).
 	deep := strings.Repeat(`<extLst>`, 600) + strings.Repeat(`</extLst>`, 600)
 	rows := xlRow(1, xlStr("A1", "Before")) + `<row r="2">` + xlStr("A2", "Cell") + `<c r="B2">` + deep + `<v>7</v></c></row>` + xlRow(3, xlStr("A3", "After"))
 	pkg := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: rows})
 	doc = excel(t, pkg, nil)
 	expectSheets(t, doc, `sheet 1 "S"`, `  table A1:B3 inferred [["Before" ""] ["Cell" "7"] ["After" ""]]`)
-	expect(t, doc, pkg.Bytes(), "xl/worksheets/sheet1.xml", deepNamedMessage)
+	if n := deeperThan(t, pkg.Bytes(), "xl/worksheets/sheet1.xml", 512); n != 92 {
+		t.Errorf("%d elements deeper than 512, want 92", n)
+	}
+	if n := deeperThan(t, pkg.Bytes(), "xl/worksheets/sheet1.xml", 512, "extLst"); n != 0 {
+		t.Errorf("%d elements deeper than 512 outside what the reader passes over, want 0", n)
+	}
+	for _, w := range doc.AllWarnings() {
+		if w.Code == gofastcore.WarnLimitExceeded || w.Code == gofastcore.WarnPartFailed {
+			t.Errorf("deep elements passed over: %s %q", w.Code, w.Message)
+		}
+	}
 }
 
 // deeperThan counts the elements of a part nested deeper than max, as
 // encoding/xml reads the part, with no bound on nesting: what the scanner
-// reads as part of their ancestor.
-func deeperThan(t *testing.T, pkg []byte, name string, max int) int {
+// reads as part of their ancestor. passedOver names the elements the
+// reader chooses not to read (xmlscan's Skip): what is inside one of them
+// is not counted, as the scanner counts nothing of what Skip passes over
+// (go-fast-core v0.8.0, CORE-R11): none of it is given, so nothing of it
+// is cut. The element itself, whose start tag the reader is given, counts.
+func deeperThan(t *testing.T, pkg []byte, name string, max int, passedOver ...string) int {
 	t.Helper()
 	zr, err := zip.NewReader(bytes.NewReader(pkg), int64(len(pkg)))
 	if err != nil {
@@ -102,6 +119,7 @@ func deeperThan(t *testing.T, pkg []byte, name string, max int) int {
 	defer f.Close()
 	d := xml.NewDecoder(f)
 	depth, n := 0, 0
+	inside := 0 // the depth of the passed-over element being read, or 0
 	for {
 		tok, err := d.Token()
 		if err == io.EOF {
@@ -110,12 +128,18 @@ func deeperThan(t *testing.T, pkg []byte, name string, max int) int {
 		if err != nil {
 			t.Fatal(err)
 		}
-		switch tok.(type) {
+		switch tok := tok.(type) {
 		case xml.StartElement:
-			if depth++; depth > max {
+			if depth++; depth > max && inside == 0 {
 				n++
 			}
+			if inside == 0 && slices.Contains(passedOver, tok.Name.Local) {
+				inside = depth
+			}
 		case xml.EndElement:
+			if depth == inside {
+				inside = 0
+			}
 			depth--
 		}
 	}

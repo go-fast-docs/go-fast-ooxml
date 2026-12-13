@@ -128,7 +128,7 @@ func TestMarkdownAndText(t *testing.T) {
 	if status != 0 {
 		t.Fatal(status)
 	}
-	for _, want := range []string{"<!-- slide 1: Project Update -->", "# Project Update", "## Autumn 2026", "- Status\n    - Milestones reached", "| Region | Q1 | Q2 |", "Backup slide content", "Text placed beside the slide"} {
+	for _, want := range []string{"<!-- slide 1: Project Update -->", "# Project Update", "## Autumn 2026", "- Status\n  - Milestones reached", "| Region | Q1 | Q2 |", "Backup slide content", "Text placed beside the slide"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("Markdown lacks %q:\n%s", want, stdout)
 		}

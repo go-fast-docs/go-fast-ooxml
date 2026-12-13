@@ -527,9 +527,11 @@ func (sh *sheet) finish(sawImage bool) {
 	part := &sh.part
 	hasText, hasImage := false, sawImage
 	for i := range part.Blocks {
-		if part.Blocks[i].Kind == gofastcore.KindImage {
+		// A picture's alternative text kept with ImagesNone stands for
+		// the picture, which was seen: it is not text of the part.
+		if b := &part.Blocks[i]; b.Kind == gofastcore.KindImage {
 			hasImage = true
-		} else {
+		} else if !media.IsAltNote(b) {
 			hasText = true
 		}
 	}

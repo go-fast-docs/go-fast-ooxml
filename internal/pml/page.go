@@ -188,6 +188,10 @@ type layout struct {
 	show   bool          // a layout: the master's shapes show on its slides
 	phs    []placeholder
 	static []gofastcore.Block // its own text, which shows on every slide that uses it
+	// sawImage says it has a picture, whether or not pictures are
+	// extracted: a slide that shows it holds a picture then
+	// (part.image_only whatever Options.Images is).
+	sawImage bool
 	// staticBytes is the size of that text: what a slide that repeats it
 	// adds to the text of the document.
 	staticBytes int

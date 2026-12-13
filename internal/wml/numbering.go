@@ -22,10 +22,23 @@ import (
 const maxLabelText = warn.MaxListLabel
 
 // readNumbering reads w:numbering: its definitions (w:abstractNum) and
-// instances (w:num). cut counts the label templates longer than
-// maxLabelText, cut there.
-func readNumbering(s *xmlscan.Scanner) (n *numbering.Lists, cut int) {
+// instances (w:num). langs holds, for each level whose run properties tag
+// a language (w:lvl/w:rPr/w:lang), that language: the first source of the
+// language of the level's labels (parser.labelLanguage). cut counts the
+// label templates longer than maxLabelText, cut there.
+func readNumbering(s *xmlscan.Scanner) (n *numbering.Lists, langs map[*numbering.Level]string, cut int) {
 	n = numbering.New()
+	var tags langTags
+	level := func(l *numbering.Level) {
+		c, lang := readLevel(s, l, &tags)
+		cut += c
+		if lang != "" {
+			if langs == nil {
+				langs = map[*numbering.Level]string{}
+			}
+			langs[l] = lang
+		}
+	}
 	for s.Next() != xmlscan.EOF {
 		if s.Kind() != xmlscan.Start || s.Depth() != 2 {
 			continue
@@ -42,7 +55,7 @@ func readNumbering(s *xmlscan.Scanner) (n *numbering.Lists, cut int) {
 				switch {
 				case s.Is(ns.Word, "lvl"):
 					if i, ok := intAttr(s, "ilvl"); ok && i < numbering.MaxLevels {
-						cut += readLevel(s, &d.Levels[i])
+						level(&d.Levels[i])
 					} else {
 						s.Skip()
 					}
@@ -86,7 +99,7 @@ func readNumbering(s *xmlscan.Scanner) (n *numbering.Lists, cut int) {
 							}
 						case s.Is(ns.Word, "lvl"):
 							lv := &numbering.Level{}
-							cut += readLevel(s, lv)
+							level(lv)
 							inst.Override[i].Level = lv
 						default:
 							s.Skip()
@@ -106,7 +119,7 @@ func readNumbering(s *xmlscan.Scanner) (n *numbering.Lists, cut int) {
 	// A definition that defers to a numbering style uses the definition
 	// that style is linked to.
 	n.LinkStyles()
-	return n, cut
+	return n, langs, cut
 }
 
 func intAttr(s *xmlscan.Scanner, name string) (int, bool) {
@@ -118,8 +131,9 @@ func intAttr(s *xmlscan.Scanner, name string) (int, bool) {
 }
 
 // readLevel reads w:lvl, whose Start is current, into l, and returns 1 if
-// its label template was cut.
-func readLevel(s *xmlscan.Scanner, l *numbering.Level) (cut int) {
+// its label template was cut, and the language its run properties tag
+// (w:rPr/w:lang, its w:val), "" for none.
+func readLevel(s *xmlscan.Scanner, l *numbering.Level, tags *langTags) (cut int, lang string) {
 	*l = numbering.NewLevel()
 	depth := s.Depth()
 	for s.Next() != xmlscan.EOF && s.Depth() >= depth {
@@ -129,6 +143,12 @@ func readLevel(s *xmlscan.Scanner, l *numbering.Level) (cut int) {
 		if s.Depth() == depth+2 && s.Is(ns.Word, "rFonts") {
 			if v, ok := s.Attr(ns.Word, "ascii"); ok {
 				l.Font = string(v)
+			}
+			continue
+		}
+		if s.Depth() == depth+2 && s.Is(ns.Word, "lang") {
+			if v, ok := s.Attr(ns.Word, "val"); ok && len(v) > 0 {
+				lang = tags.tag(v)
 			}
 			continue
 		}
@@ -165,10 +185,10 @@ func readLevel(s *xmlscan.Scanner, l *numbering.Level) (cut int) {
 			v, _ := s.Attr(ns.Word, "val")
 			l.Style = string(v)
 		case s.Is(ns.Word, "rPr"):
-			// read on: the font of the label is inside
+			// read on: the font and the language of the label are inside
 		default:
 			s.Skip()
 		}
 	}
-	return cut
+	return cut, lang
 }

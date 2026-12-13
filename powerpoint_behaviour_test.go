@@ -429,13 +429,21 @@ func TestPowerPointPictures(t *testing.T) {
 	}
 
 	// Pictures are blocks unless the caller asks for none. Asked for
-	// none, the slide still says it has only pictures.
+	// none, a picture's description (descr) is kept as a note where its
+	// block stood, a picture with none gives nothing, and the slide
+	// still says it has only pictures.
 	if doc = powerpoint(t, build(), nil); len(doc.Parts[0].Blocks) != 2 || doc.Parts[0].Blocks[0].Image == nil || doc.Parts[0].Blocks[0].Text != "A chart of sales & costs" {
 		t.Errorf("by default: blocks %v", doc.Parts[0].Blocks)
 	}
 	doc = powerpoint(t, build(), &gofastcore.Options{Images: gofastcore.ImagesNone})
-	if len(doc.Parts[0].Blocks) != 0 || !slideWarned(doc, 0, gofastcore.WarnPartImageOnly) {
-		t.Errorf("blocks %v, warnings %v", doc.Parts[0].Blocks, doc.Parts[0].Warnings)
+	expectLines(t, renderSlides(doc, true),
+		`slide 1 ""`,
+		`  note "A chart of sales & costs" attribute=descr type=attribute @100,100,300,250`,
+		`slide 2 ""`,
+		`  note "The same picture again" attribute=descr type=attribute @0,0,720,540`,
+	)
+	if !slideWarned(doc, 0, gofastcore.WarnPartImageOnly) || !slideWarned(doc, 1, gofastcore.WarnPartImageOnly) {
+		t.Errorf("warnings %v, %v", doc.Parts[0].Warnings, doc.Parts[1].Warnings)
 	}
 }
 

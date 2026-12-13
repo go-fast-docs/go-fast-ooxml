@@ -483,6 +483,10 @@ type paraProps struct {
 	numID      int  // -1 not set, 0 none
 	ilvl       int8 // -1 not set
 	outline    int8 // -1 not set, 9 body text
+	// The language the paragraph mark's own formatting tags (w:pPr/w:rPr,
+	// w:lang) and the character style it names, for the label of a list
+	// item (labelLanguage).
+	markLang, markStyle string
 }
 
 // paraState is what the runs of the paragraph being read need to know.
@@ -850,6 +854,16 @@ func readParaProps(s *xmlscan.Scanner, pp *paraProps, p *parser) {
 		case "sectPr":
 			if p != nil {
 				p.section()
+			} else {
+				s.Skip()
+			}
+		case "rPr":
+			// The formatting of the paragraph mark, which Word gives the
+			// label of a list item too: its language is read.
+			if p != nil {
+				var mark runProps
+				readRunProps(s, &mark, &p.r.langs)
+				pp.markLang, pp.markStyle = mark.lang, mark.style
 			} else {
 				s.Skip()
 			}
@@ -1316,7 +1330,57 @@ func (p *parser) label(pp *paraProps, numID int, ilvl int8) (marker string, orde
 			level = 0
 		}
 	}
+	if p.r.numbering != nil {
+		p.r.numbering.Language = p.labelLanguage(pp, numID, level)
+	}
 	return p.r.num.Next(p.r.numbering, numID, level)
+}
+
+// labelLanguage returns the language of a list item's label, which
+// decides how the ordinal, cardinalText and ordinalText formats are
+// written ("of the run language", ECMA-376 Part 1, 17.18.59
+// ST_NumberFormat; numbering.Lists.Language). The label is a run the file
+// does not hold: the run properties of its numbering level (w:lvl/w:rPr)
+// are those the specification gives its text, and Word lays them on top
+// of the formatting of the paragraph mark (w:pPr/w:rPr), which has the
+// paragraph's styles and the document defaults under it. So the language
+// is the first stated, nearest first as in the style hierarchy (17.7.2),
+// of:
+//
+//  1. the numbering level's run properties, an override's level before
+//     the definition's;
+//  2. the paragraph mark's own run properties;
+//  3. the character style the paragraph mark names, with the styles it
+//     is based on;
+//  4. the paragraph's style, with the styles it is based on;
+//  5. the document defaults (w:docDefaults/w:rPrDefault).
+//
+// It is w:lang's w:val, as written ("fr-CA"); the East Asian and complex
+// script languages beside it (w:eastAsia, w:bidi) are not those of a
+// number's words. None stated is "", which is written in English, as
+// before. Nothing is guessed from the text, and the language of the
+// program's interface the file was last saved with (w:themeFontLang in
+// the settings) is not a language of the text. go-fast-msbin and
+// go-fast-rtf take the same sources in the same order.
+func (p *parser) labelLanguage(pp *paraProps, numID, level int) string {
+	if len(p.r.levelLang) > 0 {
+		if lang := p.r.levelLang[p.r.numbering.Level(numID, level)]; lang != "" {
+			return lang
+		}
+	}
+	if pp.markLang != "" {
+		return pp.markLang
+	}
+	if c := p.r.styles.char(pp.markStyle); c != nil && c.lang != "" {
+		return c.lang
+	}
+	if pp.style != nil {
+		return pp.style.run.lang // with what it inherits and the defaults
+	}
+	if p.r.styles != nil {
+		return p.r.styles.defaults.lang
+	}
+	return ""
 }
 
 // run reads w:r into the current paragraph's text. deleted says the run is
@@ -1355,7 +1419,7 @@ func (p *parser) run(deleted bool) {
 		}
 		switch string(s.Local()) {
 		case "rPr":
-			readRunProps(s, &p.runs[i].direct)
+			readRunProps(s, &p.runs[i].direct, nil)
 		case "t":
 			p.r.explicitPage = false // text since the page began
 			if deleted || p.inCode() {
@@ -1443,10 +1507,13 @@ func (p *parser) run(deleted bool) {
 	// anchored in it. A note it refers to is not: a footnote's or
 	// endnote's text is in a part of its own, with formatting of its
 	// own, and a comment is shown in the margin whatever it is about.
-	// The run hides the reference, not the note.
+	// The run hides the reference, not the note. An attribute note is
+	// text of an element the run holds (a signature line's, a picture's
+	// alternative text with ImagesNone): it is hidden as that element's
+	// content is.
 	if rs.hidden&gofastcore.DisplayHidden != 0 {
 		for i := hung; i < len(p.after); i++ {
-			if b := &p.after[i]; b.Kind != gofastcore.KindNote && b.Kind != gofastcore.KindFootnote {
+			if b := &p.after[i]; (b.Kind != gofastcore.KindNote || isAttrNote(b)) && b.Kind != gofastcore.KindFootnote {
 				b.SetDisplayWhole(gofastcore.DisplayHidden)
 			}
 		}
@@ -1841,6 +1908,9 @@ func (p *parser) deletion() {
 func (p *parser) drawing(deleted bool) {
 	s := &p.s
 	var alt, target, name string
+	// altName is the name of the attribute alt was read from: with
+	// ImagesNone the alternative text is a note that names it.
+	altName := ""
 	oleTarget := "" // the member an embedded object is (o:OLEObject)
 	var nameOver int64
 	var external, line bool
@@ -1935,9 +2005,9 @@ func (p *parser) drawing(deleted bool) {
 				name, nameOver = clean.Name(string(v)), warn.Over(string(v))
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "descr"); ok && len(v) > 0 {
-				alt = p.clean(v, clean.Prose)
+				alt, altName = p.clean(v, clean.Prose), media.AltDescr
 			} else if v, ok := s.Attr(xmlscan.NoSpace, "title"); ok && alt == "" {
-				alt = p.clean(v, clean.Prose)
+				alt, altName = p.clean(v, clean.Prose), media.AltTitle
 			}
 		case s.Is(ns.Draw, "hlinkClick"), s.Is(ns.Draw, "hlinkHover"):
 			// What clicking the drawing opens. An action that starts a
@@ -1996,7 +2066,7 @@ func (p *parser) drawing(deleted bool) {
 				}
 			}
 			if v, ok := s.Attr(ns.Office, "title"); ok && alt == "" {
-				alt = p.clean(v, clean.Prose)
+				alt, altName = p.clean(v, clean.Prose), media.AltVMLTitle
 			}
 		case s.Is(ns.Office, "OLEObject"), s.Is(ns.Word, "objectLink"):
 			// An embedded object, which a LINK field's result may be.
@@ -2016,7 +2086,11 @@ func (p *parser) drawing(deleted bool) {
 			// A VML shape's fill: a picture that fills it is a place.
 			p.places.Picture(s, p.rels)
 		case s.Is(ns.Office, "signatureline"):
+			// Its notes are the shape's: hidden in a shape declared
+			// hidden, as its text and its picture are.
+			from := len(p.after)
 			p.signatureLine()
+			mark(from)
 		case s.Is(ns.VML, "textpath"):
 			// WordArt (a watermark is one): the shape's text, a
 			// paragraph a line, as go-fast-msbin and go-fast-rtf give it;
@@ -2032,7 +2106,7 @@ func (p *parser) drawing(deleted bool) {
 			}
 		case s.Is(ns.VML, "shape"), s.Is(ns.VML, "rect"), s.Is(ns.VML, "roundrect"), s.Is(ns.VML, "oval"):
 			if v, ok := s.Attr(xmlscan.NoSpace, "alt"); ok && alt == "" {
-				alt = p.clean(v, clean.Prose)
+				alt, altName = p.clean(v, clean.Prose), media.AltVML
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "style"); ok && vmlHidden(v) {
 				hide(s.Depth())
@@ -2068,10 +2142,10 @@ func (p *parser) drawing(deleted bool) {
 		}
 	}
 	if unseen {
+		// All the drawing gives, its attribute notes too (a signature
+		// line's): they carry what the file declares for their element.
 		for i := boxes; i < len(p.after); i++ {
-			if !isAttrNote(&p.after[i]) {
-				p.after[i].SetDisplayWhole(gofastcore.DisplayHidden)
-			}
+			p.after[i].SetDisplayWhole(gofastcore.DisplayHidden)
 		}
 		picUnseen, lineUnseen = true, true
 	}
@@ -2079,13 +2153,34 @@ func (p *parser) drawing(deleted bool) {
 		p.horizontalLine(deleted, lineUnseen)
 		return
 	}
-	if target == "" || p.r.opts.Images == gofastcore.ImagesNone {
-		if target != "" {
-			p.r.sawImage = true
-		}
+	if target == "" {
 		return
 	}
+	// The picture is what this branch of alternate content gives,
+	// whether or not pictures are asked for: the other branch, the same
+	// picture for older readers, is not read after it.
 	p.produced++
+	if p.r.opts.Images == gofastcore.ImagesNone {
+		// No image block. The picture's alternative text is text its
+		// author wrote: it is kept as a note where the image block would
+		// stand, with the name of the attribute that holds it
+		// (media.AltNote). A picture with none gives nothing.
+		p.r.sawImage = true
+		if !media.HasAlt(alt) {
+			return
+		}
+		if !p.r.text.Take(gofastcore.BlockCost + len(alt)) {
+			p.s.Abort(warn.ErrText)
+			return
+		}
+		// It carries the display reason the image block would carry.
+		b := media.AltNote(alt, altName)
+		if picUnseen {
+			b.SetDisplayWhole(gofastcore.DisplayHidden)
+		}
+		p.picture(picAt, b)
+		return
+	}
 	// Where the picture links to (media.Links): its own link, else the
 	// hyperlink or the HYPERLINK field whose result it is in.
 	href := own
@@ -2161,8 +2256,10 @@ var signatureAttrs = [...]string{"suggestedsigner", "suggestedsigner2", "suggest
 // signature line Word draws as a picture of the shape that holds it.
 // Each of its values that holds text is a note of type attribute,
 // Attrs["attribute"] naming the attribute, after the picture, as
-// go-fast-odf gives LibreOffice's loext:signatureline. As every
-// attribute note, it has no display reason, and it is given whatever
+// go-fast-odf gives LibreOffice's loext:signatureline. It has no display
+// reason of its own: it carries those the file declares for the shape,
+// as the shape's picture does (a shape declared hidden, a hidden run),
+// set where the picture's are (drawing, endRun). It is given whatever
 // Options.Images says.
 func (p *parser) signatureLine() {
 	s := &p.s
@@ -2193,8 +2290,9 @@ func (p *parser) signatureLine() {
 // note, as go-fast-html, go-fast-xml and go-fast-odf name it.
 const attrAttribute = "attribute"
 
-// isAttrNote reports whether b is a note of type attribute, which has no
-// display reason.
+// isAttrNote reports whether b is a note of type attribute: text of an
+// attribute of an element, which carries the display reasons the file
+// declares for that element (go-fast-core's README, note types).
 func isAttrNote(b *gofastcore.Block) bool {
 	return b.Kind == gofastcore.KindNote && b.Attrs[gofastcore.AttrNoteType] == gofastcore.NoteAttribute
 }
