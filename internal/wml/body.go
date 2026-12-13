@@ -1507,12 +1507,13 @@ func (p *parser) run(deleted bool) {
 	// anchored in it. A note it refers to is not: a footnote's or
 	// endnote's text is in a part of its own, with formatting of its
 	// own, and a comment is shown in the margin whatever it is about.
-	// The run hides the reference, not the note.
+	// The run hides the reference, not the note. An attribute note is
+	// text of an element the run holds (a signature line's, a picture's
+	// alternative text with ImagesNone): it is hidden as that element's
+	// content is.
 	if rs.hidden&gofastcore.DisplayHidden != 0 {
 		for i := hung; i < len(p.after); i++ {
-			// The note that stands for a picture with ImagesNone
-			// (media.AltNote) is hidden as the picture is.
-			if b := &p.after[i]; (b.Kind != gofastcore.KindNote || media.IsAltNote(b)) && b.Kind != gofastcore.KindFootnote {
+			if b := &p.after[i]; (b.Kind != gofastcore.KindNote || isAttrNote(b)) && b.Kind != gofastcore.KindFootnote {
 				b.SetDisplayWhole(gofastcore.DisplayHidden)
 			}
 		}
@@ -2085,7 +2086,11 @@ func (p *parser) drawing(deleted bool) {
 			// A VML shape's fill: a picture that fills it is a place.
 			p.places.Picture(s, p.rels)
 		case s.Is(ns.Office, "signatureline"):
+			// Its notes are the shape's: hidden in a shape declared
+			// hidden, as its text and its picture are.
+			from := len(p.after)
 			p.signatureLine()
+			mark(from)
 		case s.Is(ns.VML, "textpath"):
 			// WordArt (a watermark is one): the shape's text, a
 			// paragraph a line, as go-fast-msbin and go-fast-rtf give it;
@@ -2137,10 +2142,10 @@ func (p *parser) drawing(deleted bool) {
 		}
 	}
 	if unseen {
+		// All the drawing gives, its attribute notes too (a signature
+		// line's): they carry what the file declares for their element.
 		for i := boxes; i < len(p.after); i++ {
-			if b := &p.after[i]; !isAttrNote(b) || media.IsAltNote(b) {
-				b.SetDisplayWhole(gofastcore.DisplayHidden)
-			}
+			p.after[i].SetDisplayWhole(gofastcore.DisplayHidden)
 		}
 		picUnseen, lineUnseen = true, true
 	}
@@ -2252,8 +2257,10 @@ var signatureAttrs = [...]string{"suggestedsigner", "suggestedsigner2", "suggest
 // Each of its values that holds text is a note of type attribute,
 // Attrs["attribute"] naming the attribute, after the picture, as
 // go-fast-odf gives LibreOffice's loext:signatureline. It has no display
-// reason, as an attribute note has none (but the one that stands for a
-// picture, media.AltNote), and it is given whatever Options.Images says.
+// reason of its own: it carries those the file declares for the shape,
+// as the shape's picture does (a shape declared hidden, a hidden run),
+// set where the picture's are (drawing, endRun). It is given whatever
+// Options.Images says.
 func (p *parser) signatureLine() {
 	s := &p.s
 	for _, name := range signatureAttrs {
@@ -2283,9 +2290,9 @@ func (p *parser) signatureLine() {
 // note, as go-fast-html, go-fast-xml and go-fast-odf name it.
 const attrAttribute = "attribute"
 
-// isAttrNote reports whether b is a note of type attribute, which has no
-// display reason, but for the one that stands for a picture with
-// ImagesNone (media.AltNote).
+// isAttrNote reports whether b is a note of type attribute: text of an
+// attribute of an element, which carries the display reasons the file
+// declares for that element (go-fast-core's README, note types).
 func isAttrNote(b *gofastcore.Block) bool {
 	return b.Kind == gofastcore.KindNote && b.Attrs[gofastcore.AttrNoteType] == gofastcore.NoteAttribute
 }

@@ -147,7 +147,9 @@ func (sh *sheet) appendRanges(dst []rect, sqref []byte) []rect {
 // values, one per line; one taken from cells or worked out by a formula
 // gives the formula, since those values are in the text where the cells
 // are. A list whose arrow the file hides, or whose cells are all in
-// hidden rows or columns, is declared hidden.
+// hidden rows or columns, is declared hidden. A validation's messages
+// are attribute notes at its cells, declared hidden where those cells
+// all are.
 func (sh *sheet) choices() []placed {
 	var out []placed
 	var cols []span
@@ -195,9 +197,16 @@ func (sh *sheet) choices() []placed {
 	sh.lists = nil
 	// The messages of validations: an attribute note for each text, at
 	// the cells it is for, its attribute's name in Attrs["attribute"].
+	// It carries what the file declares for those cells, as the list of
+	// a validation does: declared hidden where they are all in hidden
+	// rows or columns.
+	if len(sh.messages) > 0 && cols == nil {
+		cols = mergedSpans(sh.hiddenCols)
+	}
 	for _, m := range sh.messages {
 		where := rangesName(m.ranges)
 		first := firstOf(m.ranges)
+		unseen := sh.allHidden(m.ranges, cols)
 		for i, text := range m.texts {
 			if text == "" {
 				continue
@@ -212,6 +221,9 @@ func (sh *sheet) choices() []placed {
 			b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text,
 				Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, "attribute": validationAttrs[i]}}
 			b.Loc.Range = where
+			if unseen {
+				b.SetDisplayWhole(gofastcore.DisplayHidden)
+			}
 			out = append(out, placed{row: first.r0, col: first.c0, block: b})
 		}
 	}

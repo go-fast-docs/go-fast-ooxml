@@ -301,10 +301,10 @@ const (
 // the image block would carry (a picture declared hidden, one in hidden
 // text), and gives none for a picture with no alternative text (HasAlt).
 // Nothing else of the picture is carried over: not where it links to,
-// its name or its size. It is the one attribute note that has a display
-// reason (Andrew's decision, 2026-12-12, the same in every library of
-// the series): it stands for the picture, and says of it what the image
-// block would say.
+// its name or its size. As every attribute note it has no display reason
+// of its own and carries those the file declares for its element
+// (go-fast-core's README, note types): it stands for the picture, and
+// says of it what the image block would say.
 func AltNote(alt, attribute string) gofastcore.Block {
 	return gofastcore.Block{Kind: gofastcore.KindNote, Text: alt,
 		Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, "attribute": attribute}}
