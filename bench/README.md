@@ -513,14 +513,15 @@ set carry the warning.
 ## Fuzz campaign
 
 The nightly workflow (`.github/workflows/nightly.yml`) fuzzes every
-target listed in `.github/fuzz-targets.txt` for 20 minutes, each in a job
-of its own, with `-fuzzminimizetime 0s`, going on from the inputs earlier
-runs found (kept in the Actions cache). It runs on the nights it is due:
-after the code changed, twice a week while it changed in the last four
-weeks, monthly otherwise. A fuzz target in the code that the list leaves
-out is warned of there. Each run's summary, under the Nightly workflow in
-the repository's Actions, gives every target's executions and the inputs
-it found.
+target listed in `.github/fuzz-targets.txt` for 10 minutes (20 until
+2026-12-13), each in a job of its own, with `-fuzzminimizetime 0s`, going
+on from the inputs earlier runs found (kept in the Actions cache). It
+runs on the days it is due: on Mondays and Thursdays while the code
+changed since the last such run that passed or in the last four weeks,
+on the first of the month otherwise. A fuzz target in the code that the
+list leaves out is warned of there. Each run's summary, under the Nightly
+workflow in the repository's Actions, gives every target's executions and
+the inputs it found.
 
 The run of 2026-12-08, on v0.13.4 (the code has changed since only in its
 import path and a comment), fuzzed all 18 targets for 20 minutes each;
