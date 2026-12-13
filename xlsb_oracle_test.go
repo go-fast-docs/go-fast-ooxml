@@ -83,8 +83,9 @@ func xlsbCells(doc *gofastcore.Document) map[string]map[[2]int]sheetCell {
 }
 
 // The cells this library reads from each binary workbook of the soak set
-// are those pyxlsb reads: the same text, the same truth values, and the
-// same numbers as stored, whatever the format shows of them.
+// are those pyxlsb reads: the same text, white space at its ends included,
+// the same truth values, and the same numbers as stored, whatever the
+// format shows of them.
 func TestXlsbAgainstPyxlsb(t *testing.T) {
 	if testing.Short() {
 		t.Skip("reads the soak set's binary workbooks with pyxlsb")
@@ -131,7 +132,10 @@ func TestXlsbAgainstPyxlsb(t *testing.T) {
 				where := filepath.Base(path) + " " + s.Sheet + " " + strconv.Itoa(at[0]) + "," + strconv.Itoa(at[1])
 				switch v := c[2].(type) {
 				case string:
-					want := strings.TrimSpace(v)
+					// The string as pyxlsb gives it, white space at its
+					// ends included: a cell's text is what the cell
+					// holds. An empty string shows nothing.
+					want := v
 					if want == "" {
 						continue
 					}
