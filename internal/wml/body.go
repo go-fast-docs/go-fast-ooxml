@@ -37,6 +37,12 @@ type parser struct {
 	// numbers in a format not known are then to be taken back if the label
 	// is not given (unlabel).
 	counted bool
+	// rowLabels are the formats not known of the numbers of the labels
+	// given so far in the row being read of the outermost table open,
+	// one for each number: a row that is then left out (the text limit
+	// reached in it, a row deleted with its change tracked) takes them
+	// back (unrow), so that only the numbers of labels given are counted.
+	rowLabels []string
 	// written is its name as the archive writes it, with its own
 	// capitals (opc.Package.Written): what Loc.Path gives, so that a
 	// reader can open it by that name.
@@ -1412,9 +1418,23 @@ func (p *parser) unlabel() {
 		return // label wrote no label: the last one written is another paragraph's
 	}
 	p.counted = false
-	for _, format := range p.r.num.LastUnknown() {
+	last := p.r.num.LastUnknown()
+	for _, format := range last {
 		p.r.unknown.Add(format, -1)
 	}
+	if p.tables > 0 {
+		p.rowLabels = p.rowLabels[:max(0, len(p.rowLabels)-len(last))]
+	}
+}
+
+// unrow takes back the numbers counted, in formats not known, for the
+// labels of a table row that is left out: those of rowLabels from mark,
+// where the row began.
+func (p *parser) unrow(mark int) {
+	for _, format := range p.rowLabels[mark:] {
+		p.r.unknown.Add(format, -1)
+	}
+	p.rowLabels = p.rowLabels[:mark]
 }
 
 // label advances the paragraph's list and returns its label. A paragraph
@@ -1438,7 +1458,11 @@ func (p *parser) label(pp *paraProps, numID int, ilvl int8) (marker string, orde
 	if p.r.numbering != nil {
 		p.r.numbering.Language = p.labelLanguage(pp, numID, level)
 	}
-	return p.r.num.Next(p.r.numbering, numID, level)
+	marker, ordered, ok = p.r.num.Next(p.r.numbering, numID, level)
+	if p.tables > 0 {
+		p.rowLabels = append(p.rowLabels, p.r.num.LastUnknown()...)
+	}
+	return marker, ordered, ok
 }
 
 // labelLanguage returns the language of a list item's label, which
@@ -2570,9 +2594,12 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 		}
 		outer := p.firstPage
 		p.firstPage = 0
+		labels := len(p.rowLabels)
 		row, props := p.tableRow()
 		if errors.Is(s.Err(), warn.ErrText) {
-			// The text limit was reached in the row: it is left out.
+			// The text limit was reached in the row: it is left out, and
+			// the numbers of its labels are not counted.
+			p.unrow(labels)
 			cut = true
 			p.firstPage = max(outer, 0)
 			break
@@ -2588,6 +2615,7 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 		p.firstPage = max(outer, 0)
 		if props.deleted {
 			p.r.deleted++
+			p.unrow(labels)
 			continue
 		}
 		if counting && props.header {
@@ -2600,9 +2628,15 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 			width += c.span
 		}
 		if !fit.Add(width, len(row)) {
+			p.unrow(labels)
 			cut = true
 			s.Abort(warn.ErrText)
 			break
+		}
+		if p.tables == 1 {
+			// Kept, and in no row of a table around this one that may
+			// yet be left out.
+			p.rowLabels = p.rowLabels[:labels]
 		}
 		if props.hidden {
 			hiddenRows = append(hiddenRows, len(rows))

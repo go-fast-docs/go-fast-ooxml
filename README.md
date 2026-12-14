@@ -539,9 +539,9 @@ with warnings that say what could not.
   notes, each number of a label of several ("3.1)" is two): a numbered
   paragraph that counts in its list and gives no label (one with no
   text, a title) is not. The body says it once, of all its labels; the
-  stored part says it of a template's building blocks. A table the
-  text limit cuts short may have had the labels of the rows left out
-  counted. The automatic numbers of DrawingML's list items
+  stored part says it of a template's building blocks. The labels
+  of a table row that is not given (the row the text limit is reached
+  in, a row deleted with its change tracked) are not counted. The automatic numbers of DrawingML's list items
   (`a:buAutoNum`) are flagged the same way: in the text of a slide's
   shapes and of the shapes on a sheet, the only DrawingML text whose
   items are given their label. 19 of the 41 schemes are written as they

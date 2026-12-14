@@ -136,3 +136,68 @@ func TestWordML2003NumberingFormatUnknown(t *testing.T) {
 		t.Errorf("%d warnings of a numbering format not known, want 1: %+v", n, doc.Parts[0].Warnings)
 	}
 }
+
+// Only the numbers of labels given are counted: a table row the text
+// limit leaves out, and a row deleted with its change tracked, which is
+// not given, take back those of their labels, in a table inside a cell
+// too. The count is that of the labels in the output.
+func TestWordNumberingFormatUnknownInRowsLeftOut(t *testing.T) {
+	num := `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="hebrew1"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>` +
+		`<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`
+	cell := func(content string) string { return `<w:tc>` + content + `</w:tc>` }
+	row := func(trPr string, cells ...string) string {
+		return `<w:tr>` + trPr + strings.Join(cells, "") + `</w:tr>`
+	}
+	item := func(text string) string { return ooxmltest.ListPara(1, 0, text) }
+	var rows strings.Builder
+	rows.WriteString(row("", cell(item("first")+item("second"))))
+	rows.WriteString(row(`<w:trPr><w:del w:id="1" w:author="a"/></w:trPr>`, cell(item("in a deleted row"))))
+	// A table inside a cell, whose own rows are kept or not with the
+	// row around them.
+	rows.WriteString(row("", cell(`<w:tbl>`+row("", cell(item("inner")))+`</w:tbl><w:p/>`)))
+	for i := range 200 {
+		rows.WriteString(row("", cell(item(fmt.Sprintf("row %d %s", i, strings.Repeat("x", 40))))))
+	}
+	body := `<w:tbl>` + rows.String() + `</w:tbl>`
+	count := func(doc *gofastcore.Document) (labels int, warned string) {
+		var walk func(t *gofastcore.Table)
+		walk = func(t *gofastcore.Table) {
+			for _, r := range t.Rows {
+				for _, c := range r {
+					labels += strings.Count(c, ". ") // "1. first": each label is one number, then the text
+				}
+			}
+		}
+		for _, b := range doc.AllBlocks() {
+			if b.Table != nil {
+				walk(b.Table)
+			}
+		}
+		for _, w := range doc.Parts[0].Warnings {
+			if w.Code == gofastcore.WarnTextNumberingFormatUnknown {
+				warned = w.Message
+			}
+		}
+		return labels, warned
+	}
+	for _, limit := range []int64{0, 6000, 2000} {
+		opts := &gofastcore.Options{}
+		opts.Limits.MaxTextBytes = limit
+		doc, err := extract(t, ooxmltest.Docx(body).WithNumbering(num).Bytes(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		labels, warned := count(doc)
+		var u numbering.UnknownFormats
+		u.Add("hebrew1", labels)
+		if labels == 0 || warned != u.Message() {
+			t.Errorf("limit %d: %d labels given, warning %q\nwant %q", limit, labels, warned, u.Message())
+		}
+		if limit == 0 && labels != 203 {
+			t.Errorf("no limit: %d labels given, want 203 (2, 1 in the inner table, 200; none of the deleted row)", labels)
+		}
+		if limit != 0 && (labels >= 203 || !doc.Parts[0].Has(gofastcore.WarnLimitExceeded)) {
+			t.Errorf("limit %d: %d labels given; the table is not cut", limit, labels)
+		}
+	}
+}
