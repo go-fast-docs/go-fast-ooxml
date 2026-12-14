@@ -845,8 +845,9 @@ messages and lists of drop-down lists are blocks or labels, with no white
 space at their ends.
 
 A formula gives its stored result. Formulas are not evaluated, and one
-stored without a result is an empty cell, reported as
-`table.formula_no_value`.
+stored without a result shows nothing, reported as
+`table.formula_no_value`; with `Options.Cells` its formula is kept (see
+below).
 
 **What a cell holds besides its text** is in `Table.Cells`, an entry for
 each cell that has something:
@@ -863,6 +864,22 @@ each cell that has something:
   shared formulas have, which are kept here. On a sheet of numbers there
   is an entry for every cell: `large.xlsx` takes about half as long again
   to read with `Cells`, and allocates three times as much.
+
+A cell that shows nothing keeps its entry with `Options.Cells`: a
+formula whose result is the empty string or that has none, a number its
+format shows as nothing (a format that blanks zeros). Its text stays
+empty. In a table, the entry is the table's. The cells outside every
+table make tables among themselves, found as the others are (cut along
+empty rows and columns), with no text and an entry for each cell, at
+their place on the sheet. The tables of the cells that show something
+keep their shape, the blocks the sheet has without `Options.Cells` stand
+in the same order with it (a note stays where it is without it), and
+without `Options.Cells` such a cell gives nothing. Such a cell counts as
+a cell: for `Extractor.MaxCells` and the text budget, so a sheet cut off
+by a limit holds fewer of its other cells with `Options.Cells` than
+without, and for a hidden row or column, which declares it `hidden`.
+Where a file gives a cell twice, once showing something, that one is
+read and the other gives no entry.
 
 Markdown writes the links of cells; formulas and values are only in the
 document, since a formula can hold text nobody sees on the sheet.

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -205,12 +206,18 @@ func firstDifference(want, got []string) string {
 }
 
 // damagedReading reports whether a document was read past damage or a
-// limit, where two ways of reading it need not meet.
+// limit, where two ways of reading it need not meet. A repair of the
+// metadata alone (a property date kept as written) leaves what the sheets
+// show to be compared.
 func damagedReading(doc *gofastcore.Document) bool {
 	check := func(ws []gofastcore.Warning) bool {
 		for _, w := range ws {
 			switch w.Code {
-			case gofastcore.WarnInputStreamDamaged, gofastcore.WarnInputRepaired, gofastcore.WarnPartFailed, gofastcore.WarnLimitExceeded, gofastcore.WarnInputAmbiguous:
+			case gofastcore.WarnInputRepaired:
+				if !metadataRepair.MatchString(w.Message) {
+					return true
+				}
+			case gofastcore.WarnInputStreamDamaged, gofastcore.WarnPartFailed, gofastcore.WarnLimitExceeded, gofastcore.WarnInputAmbiguous:
 				return true
 			}
 		}
@@ -226,6 +233,14 @@ func damagedReading(doc *gofastcore.Document) bool {
 	}
 	return false
 }
+
+// metadataRepair matches the message of an input.repaired warning that
+// says only that dates of the properties are kept as written, one or
+// several, as core joins the messages of one code and severity.
+var metadataRepair = func() *regexp.Regexp {
+	one := `the [^;]+ of the (?:core|document) properties is not a date that can be read; it is kept as written in Metadata\.Extra\["[a-z]+"\]`
+	return regexp.MustCompile(`^` + one + `(?:; ` + one + `)*$`)
+}()
 
 // ssBook wraps worksheets, and anything else at the top of a workbook, in
 // a SpreadsheetML 2003 workbook.
@@ -565,5 +580,26 @@ func TestSpreadsheetMLMergesBelowBound(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("warnings: %+v", doc.Parts[0].Warnings)
+	}
+}
+
+// Only a repair of property dates, alone or with others like it, is a
+// repair of the metadata alone.
+func TestMetadataRepair(t *testing.T) {
+	created := `the dcterms:created of the core properties is not a date that can be read; it is kept as written in Metadata.Extra["created"]`
+	saved := `the o:LastSaved of the document properties is not a date that can be read; it is kept as written in Metadata.Extra["modified"]`
+	untyped := `the package has no table of content types ([Content_Types].xml); its parts were found by the relationships that lead to them`
+	for msg, want := range map[string]bool{
+		created:                  true,
+		saved:                    true,
+		created + "; " + saved:   true,
+		untyped:                  false,
+		created + "; " + untyped: false,
+		untyped + "; " + created: false,
+		"the XML file cannot be read past byte 12 (unexpected EOF); what is complete before it is read": false,
+	} {
+		if got := metadataRepair.MatchString(msg); got != want {
+			t.Errorf("%q: %v, want %v", msg, got, want)
+		}
 	}
 }

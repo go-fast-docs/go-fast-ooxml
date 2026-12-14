@@ -27,6 +27,12 @@ type detail struct {
 	at             pos
 	formula, value string
 	typ            gofastcore.CellType
+	// blank marks the detail of a cell that shows nothing (a formula
+	// whose result is the empty string or that has none, a number its
+	// format shows as nothing): no cell has it. The table whose
+	// rectangle takes in its place gives its entry, with no text; placed
+	// says one has.
+	blank, placed bool
 }
 
 // sharedFormula is the first cell of a shared formula: its formula, and
@@ -150,6 +156,11 @@ func (sh *sheet) keepDetail(c *cell, typ byte, raw []byte, f string, date bool) 
 		d.typ = gofastcore.CellBool
 	case 'e':
 		d.typ = gofastcore.CellError
+	case 0:
+		// A formula stored without a result: no value, so no type.
+		if f == "" {
+			return
+		}
 	default:
 		if f == "" {
 			return // text, as shown
@@ -160,6 +171,7 @@ func (sh *sheet) keepDetail(c *cell, typ byte, raw []byte, f string, date bool) 
 		sh.detailsUnsorted = true
 	}
 	sh.details = append(sh.details, d)
+	sh.rowDetails++
 	// What the cell's entry will take from the text budget when its
 	// table is made (detailBytes), counted now with its text: a formula
 	// shared by many cells is a new string for each, and reading stops
@@ -167,10 +179,50 @@ func (sh *sheet) keepDetail(c *cell, typ byte, raw []byte, f string, date bool) 
 	sh.pending += int64(len(d.formula) + len(d.value))
 }
 
+// keepBlankDetail records, with Options.Cells, what a cell that shows
+// nothing holds: its formula, and the type and value of what it stores;
+// typ is 0 for a formula stored without a result. The cell is not among
+// the cells (blankDetails); its row is charged for it as for a cell
+// (rowDone).
+func (sh *sheet) keepBlankDetail(row, col int32, typ byte, raw []byte, f string, date bool) {
+	n := len(sh.details)
+	sh.keepDetail(&cell{row: row, col: col}, typ, raw, f, date)
+	if len(sh.details) > n {
+		sh.details[n].blank = true
+		sh.blanks++
+		sh.rowBlanks++
+	}
+}
+
+// blankDetails appends to dst the entries of the cells that show nothing
+// in the rows and columns of r that no table has yet, in order, placed
+// from r's first cell, and returns what they take from the text budget.
+// place marks them as in a table. The details are sorted.
+func (sh *sheet) blankDetails(dst []gofastcore.CellDetail, r rect, place bool) ([]gofastcore.CellDetail, int64) {
+	if sh.blanks == 0 {
+		return dst, 0
+	}
+	var bytes int64
+	from := pos{r.r0, r.c0}
+	i := sort.Search(len(sh.details), func(i int) bool { return !before(sh.details[i].at, from) })
+	for ; i < len(sh.details) && sh.details[i].at.row <= r.r1; i++ {
+		d := &sh.details[i]
+		if !d.blank || d.placed || d.at.col < r.c0 || d.at.col > r.c1 {
+			continue
+		}
+		d.placed = place
+		e, _ := sh.cellDetail(&cell{row: d.at.row, col: d.at.col}, int(d.at.row-r.r0), int(d.at.col-r.c0)) // with its link
+		dst = append(dst, e)
+		bytes += int64(len(e.Href) + len(e.Formula) + len(e.Value))
+	}
+	return dst, bytes
+}
+
 func before(a, b pos) bool { return a.row < b.row || a.row == b.row && a.col < b.col }
 
 // sortDetails puts the details in the order of the cells, as order does
-// the cells, keeping the first of a cell given twice.
+// the cells, keeping the first of a cell given twice: the first of a
+// cell that shows something, where one of them shows nothing.
 func (sh *sheet) sortDetails() {
 	if !sh.detailsUnsorted {
 		return
@@ -178,12 +230,48 @@ func (sh *sheet) sortDetails() {
 	sort.SliceStable(sh.details, func(i, j int) bool { return before(sh.details[i].at, sh.details[j].at) })
 	kept := sh.details[:0]
 	for i := range sh.details {
-		if n := len(kept); n > 0 && kept[n-1].at == sh.details[i].at {
+		d := sh.details[i]
+		if n := len(kept); n > 0 && kept[n-1].at == d.at {
+			if kept[n-1].blank {
+				sh.blanks--
+				if !d.blank {
+					kept[n-1] = d
+				}
+			} else if d.blank {
+				sh.blanks--
+			}
 			continue
 		}
-		kept = append(kept, sh.details[i])
+		kept = append(kept, d)
 	}
 	sh.details, sh.detailsUnsorted = kept, false
+}
+
+// blanksApart drops the detail of a cell that shows nothing where a cell
+// that shows something is at the same place, in a file that gives a cell
+// twice: the cell that shows something is the one read, as without
+// Options.Cells, with its own entry if it has one, and a place has one
+// entry at most. The cells and the details are sorted.
+func (sh *sheet) blanksApart() {
+	if sh.blanks == 0 || len(sh.cells) == 0 {
+		return
+	}
+	kept := sh.details[:0]
+	j := 0
+	for i := range sh.details {
+		d := sh.details[i]
+		if d.blank {
+			for j < len(sh.cells) && before(pos{sh.cells[j].row, sh.cells[j].col}, d.at) {
+				j++
+			}
+			if j < len(sh.cells) && sh.cells[j].row == d.at.row && sh.cells[j].col == d.at.col {
+				sh.blanks--
+				continue
+			}
+		}
+		kept = append(kept, d)
+	}
+	sh.details = kept
 }
 
 // detailOf returns the detail of the cell at p, or nil.

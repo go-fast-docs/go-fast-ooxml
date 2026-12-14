@@ -103,6 +103,7 @@ type sheet struct {
 	// What cells hold besides their text (details.go).
 	details         []detail // in the order of the cells, once sortDetails has run
 	detailsUnsorted bool
+	blanks          int // of the details, those of cells that show nothing (keepBlankDetail)
 	shared          map[int]sharedFormula
 	formulasAt      map[pos]binFormula // the shared formulas of a binary sheet, by their first cell
 	pend            *pendingFormula    // a binary sheet's cell waiting for its shared formula
@@ -116,6 +117,15 @@ type sheet struct {
 	damaged         []string           // parts that could not be read to their end
 	cut             string             // why reading stopped early, if it did
 	ssNotes         []ssNote           // the comments of a SpreadsheetML 2003 sheet, read with its cells
+
+	// Of the row being read: the details kept, and those of them that
+	// are of cells that show nothing, which the row is charged for as
+	// for its cells (rowDone).
+	rowDetails, rowBlanks int
+	// shown is how many of the tables regions gave are of cells that
+	// show something: they come first, and the tables of cells that
+	// show nothing (Options.Cells) after them.
+	shown int
 
 	// Reading a band of rows at a time (see Rows).
 	pass   int                // which of the two passes over the part this is
@@ -445,12 +455,24 @@ func (sh *sheet) readData() {
 
 // rowDone accounts for a row just read, whose cells begin at
 // sh.cells[first] and hold textBytes of text: it hands on a band when one
-// is full, and charges what is kept to the document's budgets. It
-// reports false if reading is to stop, sh.cut saying why.
+// is full, and charges what is kept to the document's budgets. A cell
+// that shows nothing but keeps an entry (Options.Cells) is kept too, and
+// counts as a cell does: for the row's being hidden, for the band, and
+// for the budgets. It reports false if reading is to stop, sh.cut saying
+// why; the row is then dropped, with the entries of its cells.
 func (sh *sheet) rowDone(first int, row int32, hidden bool, textBytes int64) bool {
-	n := len(sh.cells) - first
+	details, blanks := sh.rowDetails, sh.rowBlanks
+	sh.rowDetails, sh.rowBlanks = 0, 0
+	n := len(sh.cells) - first + blanks
 	if n == 0 {
 		return true
+	}
+	drop := func(why string) bool {
+		sh.cells = sh.cells[:first]
+		sh.details = sh.details[:len(sh.details)-min(details, len(sh.details))]
+		sh.blanks -= blanks
+		sh.cut = why
+		return false
 	}
 	if hidden {
 		sh.hiddenRows = append(sh.hiddenRows, row)
@@ -469,19 +491,16 @@ func (sh *sheet) rowDone(first int, row int32, hidden bool, textBytes int64) boo
 	}
 	// What is kept is charged to the document's budgets, a row at a time.
 	if sh.wb.cells.Add(-int64(n)) < 0 {
-		sh.cells = sh.cells[:first]
-		sh.cut = "the limit on the number of cells was reached"
-		return false
+		return drop("the limit on the number of cells was reached")
 	}
 	// The text is taken from the budget when the tables are made, with
 	// what their blocks and cells take; reading stops here once there
 	// could be no room for it. What is counted while reading is no more
 	// than the tables will take: each cell's CellCost and text, and what
-	// keepDetail counted of its formula and value.
+	// keepDetail counted of its formula and value. A cell that shows
+	// nothing has its CellCost too, in the table it is given in.
 	if sh.pending += textBytes + gofastcore.CellCost*int64(n); sh.pending > sh.room.Left() {
-		sh.cells = sh.cells[:first]
-		sh.cut = gofastcore.TextLimitMessage("")
-		return false
+		return drop(gofastcore.TextLimitMessage(""))
 	}
 	return true
 }
@@ -597,15 +616,25 @@ func (sh *sheet) readRow(row int32, preserve bool) (textBytes int64) {
 		}
 		if !value || len(raw) == 0 {
 			// A formula of text whose result is the empty string has a
-			// result; any other with none is stored without one.
+			// result; any other with none is stored without one. Either
+			// shows nothing; with Options.Cells, its formula is kept.
 			if formula && !(value && typ == 't') {
 				sh.noValue++
+				typ = 0
+			}
+			if formula && sh.wb.opts.Cells {
+				sh.keepBlankDetail(row, col, typ, raw, f, false)
 			}
 			continue
 		}
 		sh.isDate = false
 		text, hidden := sh.value(typ, style, raw)
 		if text == "" {
+			// A cell that shows nothing: with Options.Cells, a number a
+			// format shows as nothing keeps its type and value.
+			if sh.wb.opts.Cells {
+				sh.keepBlankDetail(row, col, typ, raw, f, sh.isDate)
+			}
 			continue
 		}
 		if col <= kept {
