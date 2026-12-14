@@ -390,3 +390,99 @@ func TestExcelCellsThatShowNothingMoveNothing(t *testing.T) {
 		}
 	}
 }
+
+// part.no_text does not depend on Options.Cells: a sheet of cells that
+// show nothing alone has no text, with the option (which gives the table
+// of those cells) as without it, and a sheet with one cell that shows
+// something has text either way. Read whole and a band of rows at a
+// time: in bands, the last band says it, once.
+func TestExcelSheetOfCellsThatShowNothingHasNoText(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		what     string
+		books    map[string][]byte
+		warned   bool
+		withText string
+		// With Options.Cells, a band of two rows at a time: the bands,
+		// and the entries in them.
+		bands, entries int
+	}{
+		{"cells that show nothing only", nothingBooks(5, false), true, "B1:B5 rows=5 entries=5", 3, 5},
+		// The rows end with a band: the sheet's last part has no
+		// blocks, and says that the sheet has no text.
+		{"cells that show nothing only, in whole bands", nothingBooks(4, false), true, "B1:B4 rows=4 entries=4", 3, 4},
+		{"one cell of text and a cell that shows nothing", nothingBooks(1, true), false, "A1:A1 rows=1 entries=0; B1:B1 rows=1 entries=1", 1, 1},
+	} {
+		for name, data := range c.books {
+			for _, cells := range []bool{false, true} {
+				what := fmt.Sprintf("%s, %s, Cells %v", name, c.what, cells)
+				opts := &gofastcore.Options{Cells: cells}
+				doc, err := extract(t, data, opts)
+				if err != nil {
+					t.Fatalf("%s: %v", what, err)
+				}
+				CheckDocument(t, doc)
+				if len(doc.Parts) != 1 {
+					t.Fatalf("%s: %d parts", what, len(doc.Parts))
+				}
+				if got := doc.Parts[0].Has(gofastcore.WarnPartNoText); got != c.warned {
+					t.Errorf("%s: part.no_text %v, want %v", what, got, c.warned)
+				}
+				for _, w := range doc.Parts[0].Warnings {
+					if w.Code == gofastcore.WarnPartNoText && (w.Severity != gofastcore.SeverityInfo || w.Message != "") {
+						t.Errorf("%s: part.no_text is %s %q", what, w.Severity, w.Message)
+					}
+				}
+				var tables []string
+				for _, b := range doc.AllBlocks() {
+					if b.Table != nil {
+						tables = append(tables, fmt.Sprintf("%s rows=%d entries=%d", b.Loc.Range, len(b.Table.Rows), len(b.Table.Cells)))
+					}
+				}
+				want := c.withText
+				if !cells {
+					want = ""
+					if !c.warned {
+						want = "A1:A1 rows=1 entries=0"
+					}
+				}
+				if got := strings.Join(tables, "; "); got != want {
+					t.Errorf("%s: tables %s; want %s", what, got, want)
+				}
+
+				// A band of two rows at a time.
+				f, err := gofastooxml.OpenBytes(data, opts)
+				if err != nil {
+					t.Fatalf("%s: %v", what, err)
+				}
+				var warnedAt []int
+				bands, entries := 0, 0
+				for part, err := range f.Rows(ctx, 1, 2) {
+					if err != nil {
+						t.Fatalf("%s: %v", what, err)
+					}
+					if part.Has(gofastcore.WarnPartNoText) {
+						warnedAt = append(warnedAt, bands)
+					}
+					for _, b := range part.Blocks {
+						if b.Table != nil {
+							entries += len(b.Table.Cells)
+						}
+					}
+					bands++
+				}
+				wantBands, wantEntries := 1, 0
+				if cells {
+					wantBands, wantEntries = c.bands, c.entries
+				}
+				wantAt := "[]"
+				if c.warned {
+					wantAt = fmt.Sprintf("[%d]", wantBands-1)
+				}
+				if bands != wantBands || entries != wantEntries || fmt.Sprint(warnedAt) != wantAt {
+					t.Errorf("%s, in bands: %d bands, %d entries, part.no_text on bands %v; want %d, %d, %s", what, bands, entries, warnedAt, wantBands, wantEntries, wantAt)
+				}
+			}
+		}
+	}
+}

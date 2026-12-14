@@ -85,6 +85,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		parts    = flags.String("parts", "", "parts to read, by number: 3, or 2-5 (the body of a Word document is part 1; sheets, slides and pages count from 1)")
 		images   = flags.String("images", "meta", "pictures: meta (a block for each, with its place, size and alternative text), data (their bytes too) or none (no blocks for them; their alternative text is kept as notes)")
 		spans    = flags.Bool("spans", false, "report bold, italic and the like, and links, as spans")
+		cells    = flags.Bool("cells", false, "report what the cells of a workbook hold besides what they show: formulas, types and stored values")
 		workers  = flags.Int("workers", 0, "sheets, slides or pages read at a time (0: one for each CPU)")
 		password = flags.String("password", "", "password of an encrypted file, and of encrypted files embedded in it")
 		maxSpin  = flags.Int("max-spin-count", 0, "rounds of hashing an encrypted file may ask for to try a password (0: the default, 1 million; -1: no limit)")
@@ -124,7 +125,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if *format != "json" && *format != "markdown" && *format != "text" {
 		return fail("unknown format %q: json, markdown or text", *format)
 	}
-	opts := gofastcore.Options{Workers: *workers, Spans: *spans, Password: *password, Keys: keys.Keys()}
+	opts := gofastcore.Options{Workers: *workers, Spans: *spans, Cells: *cells, Password: *password, Keys: keys.Keys()}
 	opts.UnusedMasters = *unused
 	opts.Limits.MaxDecodedBytes, opts.Limits.MaxTextBytes = *maxBytes, *maxText
 	switch *images {

@@ -524,17 +524,33 @@ func (sh *sheet) limits() {
 // finish completes the part: what it lacks, and what was found while its
 // cells were read.
 func (sh *sheet) finish(sawImage bool) {
-	part := &sh.part
-	hasText, hasImage := false, sawImage
-	for i := range part.Blocks {
+	hasText, hasImage := sh.hasText(sh.part.Blocks)
+	sh.close(hasText, hasImage || sawImage)
+}
+
+// hasText reports whether blocks, the blocks of the sheet or of a band
+// of its rows, hold text, and whether they hold a picture. The tables of
+// cells that show nothing (Options.Cells; sh.nothing of them, all among
+// blocks) are not text: the sheet has text with Options.Cells where it
+// has text without.
+func (sh *sheet) hasText(blocks []gofastcore.Block) (text, image bool) {
+	n := 0
+	for i := range blocks {
 		// A picture's alternative text kept with ImagesNone stands for
 		// the picture, which was seen: it is not text of the part.
-		if b := &part.Blocks[i]; b.Kind == gofastcore.KindImage {
-			hasImage = true
+		if b := &blocks[i]; b.Kind == gofastcore.KindImage {
+			image = true
 		} else if !media.IsAltNote(b) {
-			hasText = true
+			n++
 		}
 	}
+	return n > sh.nothing, image
+}
+
+// close completes the part of a sheet that has text or not, and a
+// picture or not.
+func (sh *sheet) close(hasText, hasImage bool) {
+	part := &sh.part
 	if !hasText && !part.Has(gofastcore.WarnPartFailed) {
 		if hasImage {
 			part.Warn(gofastcore.SeverityWarning, gofastcore.WarnPartImageOnly, "")

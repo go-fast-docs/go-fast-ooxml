@@ -17,7 +17,8 @@ import (
 //   - its format is one this library produces;
 //   - a part without text carries exactly one of part.failed, part.no_text
 //     and part.image_only, and a part with text carries neither
-//     part.no_text nor part.image_only.
+//     part.no_text nor part.image_only. A sheet's table of cells that
+//     show nothing (Options.Cells) is not text.
 //
 // Embedded documents are checked for the first two only, since another
 // extractor may have produced them.
@@ -62,7 +63,7 @@ func CheckDocument(t testing.TB, doc *gofastcore.Document) {
 		}
 		for j := range p.Blocks {
 			b := &p.Blocks[j]
-			if b.Kind != gofastcore.KindImage && !altNote(b) && (b.Text != "" || b.Table != nil) {
+			if b.Kind != gofastcore.KindImage && !altNote(b) && (b.Text != "" || b.Table != nil) && !(p.Kind == gofastcore.PartSheet && showsNothing(b.Table)) {
 				hasText = true
 				break
 			}
@@ -80,6 +81,24 @@ func CheckDocument(t testing.TB, doc *gofastcore.Document) {
 			t.Errorf("part %d has no text and %d of part.failed, part.no_text, part.image_only; want exactly one", p.Number, n)
 		}
 	}
+}
+
+// showsNothing reports whether t is a sheet's table of cells that show
+// nothing (Options.Cells): no cell has text, and the table has the
+// entries of its cells. It is not text of the sheet: a sheet of such
+// tables alone is part.no_text, as it is without Options.Cells.
+func showsNothing(t *gofastcore.Table) bool {
+	if t == nil || len(t.Cells) == 0 {
+		return false
+	}
+	for _, row := range t.Rows {
+		for _, cell := range row {
+			if cell != "" {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // altNote reports whether b is the note Options.ImagesNone keeps of a
