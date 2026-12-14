@@ -255,6 +255,11 @@ func readCore(s *xmlscan.Scanner, res *Result) {
 			extra(m, "category", v)
 		case space == ns.CoreProps && local == "contentStatus":
 			extra(m, "content_status", v)
+		case space == ns.CoreProps && local == "lastPrinted":
+			res.printed(v, "the cp:lastPrinted of the core properties")
+		case space == ns.DC && local == "identifier":
+			// The key go-fast-html gives an e-book's dc:identifier.
+			extra(m, "identifier", v)
 		}
 	}
 }
@@ -359,6 +364,18 @@ func (res *Result) date(v, key, what string) time.Time {
 	return t
 }
 
+// printed keeps when the document was last printed in Metadata.Extra
+// under "printed", the key go-fast-rtf gives an RTF file's \printim:
+// the date as the file writes it, in the W3CDTF form the properties
+// use. A value that is not a date that can be read is kept
+// as written too, and Warnings says so, as of the other dates.
+func (res *Result) printed(v, what string) {
+	if _, ok := parseTime(v); !ok {
+		res.Dates = append(res.Dates, KeptDate{What: what, Key: "printed"})
+	}
+	extra(&res.Metadata, "printed", v)
+}
+
 // Read2003 fills a Metadata from the properties of a document of Office
 // 2003's XML formats (WordprocessingML and SpreadsheetML 2003): the part
 // props holds their o:DocumentProperties element; it may be missing. The
@@ -408,6 +425,8 @@ func read2003(s *xmlscan.Scanner, res *Result) {
 			extra(m, "app_version", v)
 		case "Template":
 			extra(m, "template", v)
+		case "LastPrinted":
+			res.printed(v, "the o:LastPrinted of the document properties")
 		}
 	}
 }

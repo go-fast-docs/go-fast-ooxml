@@ -272,7 +272,13 @@ with warnings that say what could not.
   with `input.repaired`, severity info: "the dcterms:created of the core
   properties is not a date that can be read; it is kept as written in
   Metadata.Extra["created"]", as go-fast-pdf and go-fast-odf say it of
-  theirs.
+  theirs. When the document was last printed (`cp:lastPrinted`;
+  `o:LastPrinted` in Office 2003's XML formats) is in
+  `Metadata.Extra["printed"]`, go-fast-rtf's key for it, as the file
+  writes it (`2026-03-01T09:21:44Z`); one that is not a date that can be
+  read is there as written too, with the same warning. The core
+  properties' `dc:identifier` is in `Metadata.Extra["identifier"]`,
+  go-fast-html's key for an e-book's; their `cp:version` is not read.
 - **A document holds at most `Limits.MaxTextBytes` of text**, 256 MiB by
   default, counted as often as it occurs and together with the files
   embedded in it. A small file can say a long text many times (one string
