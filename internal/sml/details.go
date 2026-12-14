@@ -124,18 +124,16 @@ func (sh *sheet) formulaOf(s *xmlscan.Scanner, row, col int32) string {
 // not UTF-8; and cleaning can make text longer than it was read (a code
 // point from U+0080 to U+009F, two bytes, read as a windows-1252
 // character of three), so what is past the bound after cleaning is cut
-// too. A formula cut is counted once.
+// too (warn.CleanBounded), and what cleaning did is counted of the text
+// given. A formula cut is counted once.
 func verbatim(b []byte, lost *warn.Lost) string {
 	cut := len(b) > maxFormula
 	if cut {
 		b = charset.CutUTF8(b, maxFormula)
 	}
-	s, n := clean.StringCounts(b, clean.Verbatim)
+	s, n, over := warn.CleanBounded(b, clean.Verbatim, maxFormula)
 	lost.Cleaned(n)
-	if len(s) > maxFormula {
-		s, cut = charset.CutUTF8(s, maxFormula), true
-	}
-	if cut {
+	if cut || over > 0 {
 		lost.Add(warn.CapFormula, 1)
 	}
 	return s

@@ -445,12 +445,10 @@ func cutCode(f *field) {
 // windows-1252 character of three; and the code of a field written in
 // one piece (w:fldSimple) is an attribute, read whole.
 func (p *parser) fieldNote(code []byte, cut bool) {
-	text := p.clean(code, clean.Prose)
-	if len(text) > maxFieldCode {
-		text = clean.TrimSpace(charset.CutUTF8(text, maxFieldCode))
-		if !cut {
-			p.r.lost.Add(warn.CapFieldCode, 1)
-		}
+	text, n, over := warn.CleanBounded(code, clean.Prose, maxFieldCode)
+	p.r.cleaned.Add(n)
+	if over > 0 && !cut {
+		p.r.lost.Add(warn.CapFieldCode, 1)
 	}
 	if text == "" {
 		return

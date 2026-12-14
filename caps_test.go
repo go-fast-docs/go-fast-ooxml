@@ -469,8 +469,9 @@ func TestBoundsHoldAfterCleaning(t *testing.T) {
 		c1(32) + `"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`
 	pkg := ooxmltest.Docx(para(field(instr(c1(32<<10)), "shown")) + ooxmltest.ListPara(1, 0, "item")).
 		WithNumbering(num).
-		WithCore(`<dc:title>` + c1(32<<10) + `</dc:title>`).
-		WithCustom(`<property fmtid="x" pid="2" name="` + c1(2048) + `"><vt:lpwstr>v</vt:lpwstr></property>`)
+		WithCore(`<dc:title>` + c1(32<<10) + `</dc:title><dc:unread>` + c1(7) + `</dc:unread>`).
+		WithCustom(`<property fmtid="x" pid="2" name="` + c1(2048) + `"><vt:lpwstr>v</vt:lpwstr></property>` +
+			`<property fmtid="x" pid="3" name=""><vt:lpwstr>` + c1(5) + `</vt:lpwstr></property>`)
 	doc := capsExtract(t, pkg.Bytes())
 	// 65,536 bytes read, 98,304 cleaned, 65,535 kept: 21,845 euro signs.
 	saysOnce(t, doc, -1, "document property values longer than 65536 bytes were cut there", "(1 value, 32769 bytes left out)")
@@ -501,6 +502,19 @@ func TestBoundsHoldAfterCleaning(t *testing.T) {
 	}
 	if notes != 1 || markers != 1 {
 		t.Errorf("%d field codes and %d markers, want one of each", notes, markers)
+	}
+
+	// What cleaning did is counted of the text given: the characters cut
+	// off are not counted, nor those of a property that is not read or
+	// of a custom property with no name.
+	var c1s []string
+	for _, w := range doc.AllWarnings() {
+		if w.Code == gofastcore.WarnTextC1ReadAsWindows1252 {
+			c1s = append(c1s, strings.Join(strings.Fields(w.Message)[:1], "")+" in "+strings.SplitN(strings.SplitN(w.Message, " in the ", 3)[2], " were", 2)[0])
+		}
+	}
+	if got, want := strings.Join(c1s, "; "), "21845 in document properties; 21845 in text; 1365 in custom properties"; got != want {
+		t.Errorf("characters read as windows-1252: %s\nwant %s", got, want)
 	}
 
 	// A field written in one piece has its code in an attribute; it is
