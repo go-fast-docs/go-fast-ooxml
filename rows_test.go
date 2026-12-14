@@ -651,3 +651,68 @@ func TestRowsDamagedSheetsWholeAndInBands(t *testing.T) {
 		}
 	}
 }
+
+// What is counted while the rows of the last band are read is said of
+// the sheet also where that band has no blocks: a formula stored without
+// a result gives no cell, so rows that hold only such formulas, after
+// the last band handed on, make a last band with nothing in it. The
+// sheet read a band at a time says table.formula_no_value as the sheet
+// read whole does, once, whatever the size of the band.
+func TestRowsLastBandWithoutBlocksKeepsItsCounts(t *testing.T) {
+	x := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S"})
+	x.AddBytes(firstSheet, ooxmltest.CTWorksheet, []byte(`<worksheet xmlns="`+ooxmltest.NSSheet+`"><sheetData>`+
+		`<row r="1"><c r="A1"><v>1</v></c></row><row r="2"><c r="A2"><v>2</v></c></row>`+
+		`<row r="3"><c r="A3"><f>A1+A2</f></c></row><row r="4"><c r="A4"><f>A1-A2</f></c></row></sheetData></worksheet>`))
+	count := func(ws []gofastcore.Warning) (n int, msg string) {
+		for _, w := range ws {
+			if w.Code == gofastcore.WarnTableFormulaNoValue {
+				n++
+				msg = w.Message
+			}
+		}
+		return n, msg
+	}
+	whole, err := (&gofastooxml.Extractor{}).OpenBytes(x.Bytes(), &gofastcore.Options{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := whole.Document(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, want := count(doc.Parts[0].Warnings)
+	if n != 1 || !strings.HasPrefix(want, "2 ") {
+		t.Fatalf("the sheet read whole: %d warnings of formulas without a result, %q", n, want)
+	}
+	for _, band := range []int{1, 2, 3, 4, 10} {
+		f, err := (&gofastooxml.Extractor{}).OpenBytes(x.Bytes(), &gofastcore.Options{Workers: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var all []gofastcore.Warning
+		total := 0
+		for part, err := range f.Rows(context.Background(), 1, band) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := gofastcore.New("xlsx")
+			d.Parts = []gofastcore.Part{part}
+			if err := d.Validate(); err != nil {
+				t.Errorf("bands of %d: %v", band, err)
+			}
+			all = append(all, part.Warnings...)
+		}
+		for _, w := range all {
+			if w.Code == gofastcore.WarnTableFormulaNoValue {
+				n, _ := strconv.Atoi(strings.Fields(w.Message)[0])
+				total += n
+			}
+			if w.Code == gofastcore.WarnPartNoText {
+				t.Errorf("bands of %d: a sheet with text says it has none", band)
+			}
+		}
+		if total != 2 {
+			t.Errorf("bands of %d: %d formulas without a result are said, want 2 (%v)", band, total, all)
+		}
+	}
+}

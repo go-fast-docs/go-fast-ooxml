@@ -74,19 +74,20 @@ func (b *Book) Rows(ctx context.Context, index, band int, yield func(gofastcore.
 		if last {
 			sh.limits()
 			whole = sh.part
-			if len(blocks) == 0 && emitted && len(whole.Warnings) == 0 && text {
+			// What was counted since the band before (a formula stored
+			// without a result gives no cell, so rows of such formulas
+			// make a band without blocks) is still to be said.
+			counted := sh.noValue > 0 || sh.split > 0 || sh.removed > 0 || sh.unmapped > 0
+			if len(blocks) == 0 && emitted && len(whole.Warnings) == 0 && text && !counted {
 				return true // nothing more to hand on, and nothing to say
 			}
 			band.Warnings = append([]gofastcore.Warning(nil), whole.Warnings...)
 		}
 		sh.part = band
-		if len(blocks) > 0 || !emitted || !text {
-			// The last band says of a sheet without text that it has
-			// none; no band before it can.
-			sh.close(text || !last, false)
-		} else {
-			sh.part.Finish()
-		}
+		// The last band says of a sheet without text that it has none;
+		// no band before it can. Every band says what was counted while
+		// its rows were read, the last one also where it has no blocks.
+		sh.close(text || !last, false)
 		band, sh.part = sh.part, whole
 		sh.noValue, sh.split, sh.removed, sh.unmapped, sh.pending = 0, 0, 0, 0, 0
 		emitted = true
