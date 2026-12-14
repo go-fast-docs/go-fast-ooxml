@@ -124,6 +124,14 @@ type field struct {
 type formData struct {
 	name    string
 	choices []string
+	// A legacy drop-down list (w:ddList): the entry it says is chosen
+	// (w:result) and the one it starts with (w:default), as counted from
+	// 0 among its entries, -1 where it does not say; entries holds the
+	// entries as the file lists them, one with no text too (choices
+	// leaves those out), up to maxChoices.
+	list            bool
+	result, initial int
+	entries         []string
 	// checkBox says it is a check box, and checked that it is ticked.
 	checkBox, checked bool
 	// entryMacro and exitMacro name the macros a legacy form field runs
@@ -203,6 +211,27 @@ func (f *formData) note() (b gofastcore.Block, ok bool) {
 		b.Attrs[gofastcore.AttrField] = f.name
 	}
 	return b, true
+}
+
+// chosen is the entry a legacy drop-down list shows: the one w:result
+// names, else the one w:default names, else the first. ok is false
+// where it is no such list, or the entry named is not among those kept
+// of the list, or has no text: nothing is guessed.
+func (f *formData) chosen() (text string, ok bool) {
+	if !f.list {
+		return "", false
+	}
+	n := 0
+	switch {
+	case f.result >= 0:
+		n = f.result
+	case f.initial >= 0:
+		n = f.initial
+	}
+	if n >= len(f.entries) || f.entries[n] == "" {
+		return "", false
+	}
+	return f.entries[n], true
 }
 
 // maxChoices bounds the entries kept of one drop-down list.
@@ -314,6 +343,14 @@ func (p *parser) fieldChar() {
 				// A SYMBOL field with no result text: its character,
 				// where the field stands.
 				p.symbolField(code)
+			}
+			if f.typ == "FORMDROPDOWN" && p.wrote == f.wrote && !p.inCode() {
+				// A drop-down form field has no result runs: the entry
+				// chosen is in its data, and is the text the document
+				// shows where the field stands.
+				if text, ok := f.form.chosen(); ok {
+					p.write([]byte(text))
+				}
 			}
 			at := len(p.after)
 			p.fieldNote(code)
@@ -2816,17 +2853,33 @@ func (p *parser) formFieldData(f *formData) {
 			if v, ok := s.Attr(ns.Word, "val"); ok && f.name == "" {
 				f.name = p.r.lost.Name(string(v))
 			}
+		case "ddList":
+			f.list, f.result, f.initial = true, -1, -1
+		case "result":
+			// The entry chosen, counted from 0.
+			if v, ok := intAttr(s, "val"); ok && f.list && v >= 0 {
+				f.result = v
+			}
 		case "listEntry":
+			text := ""
 			if v, ok := s.Attr(ns.Word, "val"); ok {
-				p.choice(f, v)
+				text = p.choice(f, v)
+			}
+			if f.list && len(f.entries) < maxChoices {
+				// The entries are counted as the file lists them, one
+				// with no text too: w:result and w:default count so.
+				f.entries = append(f.entries, text)
 			}
 		case "checkBox":
 			f.checkBox = true
 		case "default":
-			// A check box's state where it says none of its own.
+			// A check box's state where it says none of its own; the
+			// entry a drop-down list starts with.
 			if f.checkBox {
 				v, _ := s.Attr(ns.Word, "val")
 				f.checked = f.checked || isOn(v)
+			} else if v, ok := intAttr(s, "val"); ok && f.list && v >= 0 {
+				f.initial = v
 			}
 		case "checked":
 			// Ticked, unless its value says not.
@@ -2908,8 +2961,9 @@ func (p *parser) sdtProps() {
 }
 
 // choice keeps one entry of a drop-down list, cleaned; one with no text
-// is not kept, and those past maxChoices are counted.
-func (p *parser) choice(f *formData, v []byte) {
+// is not kept, and those past maxChoices are counted. It returns the
+// entry's text.
+func (p *parser) choice(f *formData, v []byte) string {
 	text := p.clean(v, clean.Prose)
 	switch {
 	case text == "":
@@ -2918,6 +2972,7 @@ func (p *parser) choice(f *formData, v []byte) {
 	default:
 		f.choices = append(f.choices, text)
 	}
+	return text
 }
 
 // wordArt adds the text of a WordArt shape (v:textpath string), a

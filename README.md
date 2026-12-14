@@ -169,7 +169,12 @@ with warnings that say what could not.
   note, and the `checked` block of its check box, record as their
   location the bytes of the control's properties (`w:sdtPr`), which
   hold the entries and the state. What is
-  chosen, or typed, is the text the document shows. A ticked check box
+  chosen, or typed, is the text the document shows: a legacy drop-down
+  field, which has no result text of its own, gives where it stands the
+  entry its data says is chosen (`w:ddList/w:result`, counted from 0),
+  else the one it starts with (`w:default`), else its first; an entry
+  the list does not have, or one with no text, gives nothing, and a
+  field that does have result text keeps that. A ticked check box
   gives a block `checked` after its paragraph, as go-fast-odf gives a form
   control's state, with its name in `field` and `control` `checkbox`: a
   legacy `FORMCHECKBOX` field (`w:ffData/w:checkBox`) and a check box

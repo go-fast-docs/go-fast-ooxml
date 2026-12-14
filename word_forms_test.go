@@ -66,6 +66,49 @@ func TestWordDropDowns(t *testing.T) {
 	}
 }
 
+// A legacy drop-down form field has no result runs: the entry chosen is
+// in its data, and is text where the field stands: the entry w:result
+// names (counted from 0, an entry with no text counted too), else the
+// one w:default names, else the first. The choices note stays. A field
+// with result text keeps it; an entry the list does not have gives
+// nothing.
+func TestWordLegacyDropDownChosenEntry(t *testing.T) {
+	drop := func(name, list, result string) string {
+		return run(`<w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val="`+name+`"/><w:enabled/><w:ddList>`+list+`</w:ddList></w:ffData></w:fldChar>`) +
+			run(`<w:instrText xml:space="preserve"> FORMDROPDOWN </w:instrText>`) + run(`<w:fldChar w:fldCharType="separate"/>`) +
+			result + run(`<w:fldChar w:fldCharType="end"/>`)
+	}
+	entries := `<w:listEntry w:val="Red"/><w:listEntry w:val=""/><w:listEntry w:val="Green"/><w:listEntry w:val="Blue"/>`
+	// With no separator, as Word writes the field.
+	bare := run(`<w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val="Bare"/><w:ddList><w:result w:val="3"/>`+entries+`</w:ddList></w:ffData></w:fldChar>`) +
+		run(`<w:instrText xml:space="preserve"> FORMDROPDOWN </w:instrText>`) + run(`<w:fldChar w:fldCharType="end"/>`)
+	body := para(run(text("Result: "))+drop("R", `<w:result w:val="2"/><w:default w:val="3"/>`+entries, "")+run(text("."))) +
+		para(run(text("Default: "))+drop("D", `<w:default w:val="3"/>`+entries, "")+run(text("."))) +
+		para(run(text("First: "))+drop("F", entries, "")+run(text("."))) +
+		para(run(text("Bare: "))+bare+run(text("."))) +
+		para(run(text("Written after: "))+drop("A", entries+`<w:result w:val="3"/>`, "")+run(text("."))) +
+		para(run(text("Shown: "))+drop("S", `<w:result w:val="2"/>`+entries, run(text("Shown text")))+run(text("."))) +
+		para(run(text("Past the list: "))+drop("P", `<w:result w:val="9"/>`+entries, "")+run(text("."))) +
+		para(run(text("No text: "))+drop("N", `<w:result w:val="1"/>`+entries, "")+run(text(".")))
+	doc := word(t, ooxmltest.Docx(body), nil)
+	want := []string{
+		`paragraph "Result: Green."`, `note "FORMDROPDOWN" type=field field=R`, `note "Red\nGreen\nBlue" type=choices field=R`,
+		`paragraph "Default: Blue."`, `note "FORMDROPDOWN" type=field field=D`, `note "Red\nGreen\nBlue" type=choices field=D`,
+		`paragraph "First: Red."`, `note "FORMDROPDOWN" type=field field=F`, `note "Red\nGreen\nBlue" type=choices field=F`,
+		`paragraph "Bare: Blue."`, `note "FORMDROPDOWN" type=field field=Bare`, `note "Red\nGreen\nBlue" type=choices field=Bare`,
+		`paragraph "Written after: Blue."`, `note "FORMDROPDOWN" type=field field=A`, `note "Red\nGreen\nBlue" type=choices field=A`,
+		`paragraph "Shown: Shown text."`, `note "FORMDROPDOWN" type=field field=S`, `note "Red\nGreen\nBlue" type=choices field=S`,
+		`paragraph "Past the list: ."`, `note "FORMDROPDOWN" type=field field=P`, `note "Red\nGreen\nBlue" type=choices field=P`,
+		`paragraph "No text: ."`, `note "FORMDROPDOWN" type=field field=N`, `note "Red\nGreen\nBlue" type=choices field=N`,
+	}
+	if got := formBlocks(doc); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("blocks:\n %s\nwant:\n %s", strings.Join(got, "\n "), strings.Join(want, "\n "))
+	}
+	// The same document costs what its text and blocks cost, and reads
+	// the same with spans.
+	ooxmltest.CheckDocument(t, word(t, ooxmltest.Docx(body), &gofastcore.Options{Spans: true}))
+}
+
 // A ticked check box gives a block "checked" after its paragraph, with
 // its name in Attrs["field"] and Attrs["control"] "checkbox", as
 // go-fast-odf gives a form control's state: a legacy FORMCHECKBOX field
