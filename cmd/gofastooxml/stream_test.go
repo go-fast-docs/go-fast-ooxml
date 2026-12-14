@@ -138,7 +138,8 @@ func same(t *testing.T, path string, o gofastcore.Options, what string, a, b []b
 // The JSON written a part at a time is the JSON of the document read
 // whole, byte for byte: over the fixtures, and without -short over the
 // corpus and the soak set, with one worker and with several, indented
-// and on one line, and with limits low enough to be met.
+// and on one line, with Options.Cells (the command's -cells), and with
+// limits low enough to be met.
 func TestStreamedJSONIsTheSame(t *testing.T) {
 	var files []string
 	for _, f := range ooxmltest.LoadManifest(t, "fixtures.json") {
@@ -161,6 +162,7 @@ func TestStreamedJSONIsTheSame(t *testing.T) {
 	variants := []variant{
 		{opts: gofastcore.Options{Workers: 1}, indent: true},
 		{opts: gofastcore.Options{}, indent: false},
+		{opts: gofastcore.Options{Cells: true}, indent: false},
 		{opts: gofastcore.Options{Spans: true, Images: gofastcore.ImagesData, Parts: gofastcore.PartRange{First: 2, Last: 3}}, indent: true},
 	}
 	// Limits that a good share of files meet, in the parts or in the

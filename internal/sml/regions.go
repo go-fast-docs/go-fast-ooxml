@@ -134,6 +134,7 @@ func (sh *sheet) regions(declared []declaredTable) []placed {
 	b.merges()
 	sh.shown = len(b.out)
 	b.alone()
+	sh.nothing = len(b.out) - sh.shown
 	return b.out
 }
 

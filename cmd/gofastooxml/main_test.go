@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -289,7 +290,33 @@ func TestOptions(t *testing.T) {
 		t.Error("-spans gave no spans")
 	}
 
-	// A layout no slide uses, read only with -unused-masters.
+	// What cells hold besides what they show, only with -cells: a
+	// formula, and a formula whose result is the empty string, which
+	// shows nothing and has its entry in a table of its own.
+	book := filepath.Join(t.TempDir(), "formulas.xlsx")
+	os.WriteFile(book, ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: `<row r="1"><c r="A1"><f>1+2</f><v>3</v></c></row>` +
+		`<row r="3"><c r="A3" t="str"><f>""</f><v></v></c></row>`}).Bytes(), 0o644)
+	for _, on := range []bool{false, true} {
+		args := []string{"-quiet", book}
+		if on {
+			args = append([]string{"-cells"}, args...)
+		}
+		stdout, _, _ := command(t, args...)
+		var got []string
+		for _, b := range documents(t, stdout)[0].Parts[0].Blocks {
+			if b.Table != nil {
+				got = append(got, fmt.Sprintf("%s %q %+v", b.Loc.Range, b.Table.Rows, b.Table.Cells))
+			}
+		}
+		want := `A1:A1 [["3"]] []`
+		if on {
+			want = `A1:A1 [["3"]] [{Row:0 Col:0 Href: Formula:1+2 Type:number Value:}]; A3:A3 [[""]] [{Row:0 Col:0 Href: Formula:"" Type:text Value:}]`
+		}
+		if strings.Join(got, "; ") != want {
+			t.Errorf("-cells %v: %s; want %s", on, strings.Join(got, "; "), want)
+		}
+	}
+
 	spare := ooxmltest.Pptx(ooxmltest.Slide{Shapes: ooxmltest.TextShape(2, 10, 10, 200, 40, "Slide text")})
 	spare.Add("ppt/slideLayouts/slideLayout9.xml", ooxmltest.CTSlideLayout,
 		`<p:sldLayout xmlns:a="`+ooxmltest.NSDraw+`" xmlns:r="`+ooxmltest.NSRel+`" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld name="Spare"><p:spTree>`+

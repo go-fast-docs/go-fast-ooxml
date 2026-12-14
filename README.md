@@ -533,6 +533,7 @@ with each embedded file after it.
 | `-parts 3`, `-parts 2-5` | Only those parts: sheets, slides or pages by number |
 | `-images meta\|data\|none` | Pictures: a block for each, with its place, size and alternative text (the default); their bytes too; or no blocks for them, their alternative text kept as notes |
 | `-spans` | Bold, italic and the like, and links, as spans |
+| `-cells` | What the cells of a workbook hold besides what they show: formulas, types and stored values, in the JSON's `Table.Cells` (see [Excel workbooks](#excel-workbooks), "What a cell holds besides its text"); `Options.Cells`. Off by default |
 | `-unused-masters` | In a presentation, also read the layouts and masters no slide uses, into the stored part as `master` (see [PowerPoint](#powerpoint-presentations)); `Options.UnusedMasters`. Off by default |
 | `-exclude-display`, `-exclude-display=hidden` | In Markdown and text, leave out text the file declares not shown or drawn with no ink: all of it (also `=true`, `=all`), or what has the reasons named (`hidden`, `no_ink`, joined by `,` or `+`); `=false` or `=` leaves nothing out. JSON always has everything |
 | `-furniture`, `-part-markers` | In Markdown and text: include running headers and footers; put a line before each part saying which it is |
@@ -879,7 +880,10 @@ a cell: for `Extractor.MaxCells` and the text budget, so a sheet cut off
 by a limit holds fewer of its other cells with `Options.Cells` than
 without, and for a hidden row or column, which declares it `hidden`.
 Where a file gives a cell twice, once showing something, that one is
-read and the other gives no entry.
+read and the other gives no entry. A table of such cells is not text of
+the sheet: a sheet that holds nothing else says `part.no_text` with
+`Options.Cells`, and has those tables, as it says it without; read a
+band of rows at a time (`File.Rows`), its last band says it.
 
 Markdown writes the links of cells; formulas and values are only in the
 document, since a formula can hold text nobody sees on the sheet.

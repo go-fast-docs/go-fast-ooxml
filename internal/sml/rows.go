@@ -41,6 +41,11 @@ func (b *Book) Rows(ctx context.Context, index, band int, yield func(gofastcore.
 	// be read, it was cut short); each band is a part made from it.
 	sh, readable := b.wb.start(ctx, index, b.refs[index], b.budget)
 	emitted, stopped := false, false
+	// text is whether a band handed on so far holds text. With
+	// Options.Cells a band may hold only tables of cells that show
+	// nothing; a sheet of such bands alone has no text, as without
+	// Options.Cells, and its last band says so.
+	text := false
 	// below is where the last table handed on ends, if a table was the
 	// last block handed on: a table that begins the next band right
 	// under it, over the same columns, is the same table carried on.
@@ -54,6 +59,9 @@ func (b *Book) Rows(ctx context.Context, index, band int, yield func(gofastcore.
 		if len(blocks) == 0 && !last {
 			return true
 		}
+		if has, _ := sh.hasText(blocks); has {
+			text = true
+		}
 		if n := len(blocks); n > 0 {
 			first, firstOK := parseRange([]byte(blocks[0].Loc.Range))
 			if open && firstOK && first.r0 == below.r1+1 && first.c0 == below.c0 && first.c1 == below.c1 {
@@ -66,14 +74,16 @@ func (b *Book) Rows(ctx context.Context, index, band int, yield func(gofastcore.
 		if last {
 			sh.limits()
 			whole = sh.part
-			if len(blocks) == 0 && emitted && len(whole.Warnings) == 0 {
+			if len(blocks) == 0 && emitted && len(whole.Warnings) == 0 && text {
 				return true // nothing more to hand on, and nothing to say
 			}
 			band.Warnings = append([]gofastcore.Warning(nil), whole.Warnings...)
 		}
 		sh.part = band
-		if len(blocks) > 0 || !emitted {
-			sh.finish(false) // says of an empty sheet that it has no text
+		if len(blocks) > 0 || !emitted || !text {
+			// The last band says of a sheet without text that it has
+			// none; no band before it can.
+			sh.close(text || !last, false)
 		} else {
 			sh.part.Finish()
 		}

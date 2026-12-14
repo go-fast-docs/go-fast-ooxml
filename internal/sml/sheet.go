@@ -124,8 +124,10 @@ type sheet struct {
 	rowDetails, rowBlanks int
 	// shown is how many of the tables regions gave are of cells that
 	// show something: they come first, and the tables of cells that
-	// show nothing (Options.Cells) after them.
-	shown int
+	// show nothing (Options.Cells) after them; nothing is how many of
+	// those there are. They hold no text: whether the sheet has text is
+	// decided without them (finish).
+	shown, nothing int
 
 	// Reading a band of rows at a time (see Rows).
 	pass   int                // which of the two passes over the part this is
