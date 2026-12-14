@@ -368,7 +368,11 @@ with warnings that say what could not.
   so a name of 1,400 of them (2,800 bytes read, 4,200 written) is cut,
   with 105 bytes left out; and a name whose bytes past the bound are
   only control characters that cleaning removes is not cut, and nothing
-  is said of it. What belongs to no part (sheets past the 65,536th, links to other
+  is said of it. The bounds on a document property's value (64 KiB), a
+  field code (64 KiB), a formula (32 KiB) and a list label (64 bytes)
+  hold for the text given too: text within its bound as read and past
+  it as written is cut there, at the start of a character, and counted
+  as cut. What belongs to no part (sheets past the 65,536th, links to other
   workbooks, document properties) is said on the document.
   `limit.exceeded` is the only code for a cut, so its absence means
   nothing was cut. What the XML scanner's own bounds cut (attributes past

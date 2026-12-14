@@ -356,7 +356,7 @@ func (p *parser) fieldChar() {
 				}
 			}
 			at := len(p.after)
-			p.fieldNote(code)
+			p.fieldNote(code, f.cut)
 			if len(p.after) > at {
 				// Its place: from its begin mark to the end of its end
 				// mark, its result between, in however many paragraphs.
@@ -430,8 +430,22 @@ func cutCode(f *field) {
 // so (StoredFieldCode), in its place: the renderers leave it out unless
 // asked for stored data. The file declares nothing about its display, and
 // no reason is set.
-func (p *parser) fieldNote(code []byte) {
+//
+// The note is no longer than maxFieldCode, the bound on what is given of
+// a code: one that is longer once cleaned is cut there, where a character
+// starts, and counted, unless cut says the code was cut and counted
+// already. A code can be longer than it was kept (cutCode) once cleaned,
+// which reads a code point from U+0080 to U+009F, two bytes, as a
+// windows-1252 character of three; and the code of a field written in
+// one piece (w:fldSimple) is an attribute, read whole.
+func (p *parser) fieldNote(code []byte, cut bool) {
 	text := p.clean(code, clean.Prose)
+	if len(text) > maxFieldCode {
+		text = clean.TrimSpace(charset.CutUTF8(text, maxFieldCode))
+		if !cut {
+			p.r.lost.Add(warn.CapFieldCode, 1)
+		}
+	}
 	if text == "" {
 		return
 	}
@@ -994,7 +1008,7 @@ func (p *parser) paragraph(emit func(gofastcore.Block)) {
 				}
 				code = clean.TrimSpaceBytes(code)
 				note := len(p.after)
-				p.fieldNote(code)
+				p.fieldNote(code, false)
 				if len(p.after) == note {
 					note = -1
 				}

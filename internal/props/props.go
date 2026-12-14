@@ -195,17 +195,37 @@ func read(p *opc.Package, res Result, parts ...partReader) (Result, error) {
 func value(s *xmlscan.Scanner, res *Result) string {
 	var buf [256]byte
 	text := s.AppendText(buf[:0])
+	was := false
 	if len(text) > maxValueBytes {
 		cut := charset.CutUTF8(text, maxValueBytes) // no character is cut in two
 		res.ValuesCut++
 		res.ValueBytes += int64(len(text) - len(cut))
-		text = cut
+		text, was = cut, true
 	}
 	// Property values are text to be read: ligatures are written as
 	// their letters here as everywhere.
 	v, n := clean.StringCounts(text, clean.Prose)
 	res.Cleaned.Add(n)
-	return v
+	return bounded(v, maxValueBytes, was, &res.ValuesCut, &res.ValueBytes)
+}
+
+// bounded holds a cleaned value or name to limit bytes, which is the
+// bound on what is given: cleaning can make text longer than it was read
+// (a code point from U+0080 to U+009F, two bytes, read as a windows-1252
+// character of three), so text cut to the bound before it is cleaned may
+// be past it after. It is cut again, where a character starts, the white
+// space the cut leaves at its end removed, and counted as cut, once
+// (was says the text was cut and counted before).
+func bounded(v string, limit int, was bool, cuts, bytes *int64) string {
+	if len(v) <= limit {
+		return v
+	}
+	cut := clean.TrimSpace(charset.CutUTF8(v, limit))
+	if !was {
+		*cuts++
+	}
+	*bytes += int64(len(v) - len(cut))
+	return cut
 }
 
 func extra(m *gofastcore.Metadata, key, v string) {
@@ -310,14 +330,16 @@ func readCustom(s *xmlscan.Scanner, res *Result) {
 			continue
 		}
 		raw, _ := s.Attr(xmlscan.NoSpace, "name")
+		was := false
 		if len(raw) > maxCustomName {
 			cut := charset.CutUTF8(raw, maxCustomName)
 			res.NamesCut++
 			res.NameBytes += int64(len(raw) - len(cut))
-			raw = cut
+			raw, was = cut, true
 		}
 		name, cleaned := clean.StringCounts(raw, clean.Trim)
 		res.Cleaned.Add(cleaned)
+		name = bounded(name, maxCustomName, was, &res.NamesCut, &res.NameBytes)
 		v := value(s, res)
 		if name == "" {
 			continue
@@ -442,14 +464,16 @@ func readCustom2003(s *xmlscan.Scanner, res *Result) {
 			continue
 		}
 		raw := unescapeName(s.Local())
+		was := false
 		if len(raw) > maxCustomName {
 			cut := charset.CutUTF8(raw, maxCustomName)
 			res.NamesCut++
 			res.NameBytes += int64(len(raw) - len(cut))
-			raw = cut
+			raw, was = cut, true
 		}
 		name, cleaned := clean.StringCounts(raw, clean.Trim)
 		res.Cleaned.Add(cleaned)
+		name = bounded(name, maxCustomName, was, &res.NamesCut, &res.NameBytes)
 		v := value(s, res)
 		if name == "" {
 			continue

@@ -174,6 +174,13 @@ func readLevel(s *xmlscan.Scanner, l *numbering.Level, tags *langTags) (cut int,
 				cut = 1
 			}
 			l.Text, _ = clean.String(v, clean.Ligatures)
+			// The bound is on what is given: cleaning can make text
+			// longer than it was read (a code point from U+0080 to
+			// U+009F read as a windows-1252 character of three bytes).
+			if len(l.Text) > maxLabelText {
+				l.Text = charset.CutUTF8(l.Text, maxLabelText)
+				cut = 1
+			}
 		case s.Is(ns.Word, "lvlRestart"):
 			if v, ok := intAttr(s, "val"); ok {
 				l.Restart = v
