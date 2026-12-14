@@ -532,6 +532,19 @@ with warnings that say what could not.
   library does not write as it asks (`thaiAlphaPeriod`, `hebrew2Minus`,
   `ea1ChsPeriod` and the like) is written in digits with a full stop,
   silently.
+- **A part's name with a control character is a path with the character
+  escaped**, as go-fast-core's `PathEscape` writes it. A path
+  (`Part.Path`, a block's `loc.path`, an embedded file's
+  `source.origin.loc.path`) names a member of the archive as the archive
+  writes it, and a path holds no control character; a member's name may
+  hold one. Such a name is given with each control character as a
+  percent sign and the two hexadecimal digits of each of its bytes, and
+  each percent sign of such a name as `%25`: `word/docu%C2%80ment.xml`
+  for a name with U+0080. `gofastcore.PathUnescape` gives the name back,
+  to open the member by. A name with no control character is given as
+  it is written, percent signs included, as before. Such a part gave no
+  path before, and its blocks no place. Only a name that is not valid
+  UTF-8 still gives none.
 - **`input.external_reference` counts the places in a file that refer
   outside it**, as every go-fast library counts them: each picture,
   object, field or action that does, and each reference of the file

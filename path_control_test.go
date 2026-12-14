@@ -13,13 +13,15 @@ import (
 )
 
 // Parts whose names hold a control character (C1, and U+0000 through a
-// %00 in a relationship's target) are read, and give no path: the
-// body's Part.Path, a footnote's Loc.Path, an embedded file's
-// Source.Origin. go-fast-core's Validate allows no control character.
+// %00 in a relationship's target) are read, and their paths give the
+// name with the character escaped (gofastcore.PathEscape), which
+// gofastcore.PathUnescape gives back: the body's Part.Path, a footnote's
+// Loc.Path, an embedded file's Source.Origin. go-fast-core's Validate
+// allows no control character in a path.
 func TestPartNamesWithControls(t *testing.T) {
-	for _, c := range []struct{ name, target string }{
-		{"docu\u0080ment.xml", "docu\u0080ment.xml"},
-		{"docu\x00ment.xml", "docu%00ment.xml"},
+	for _, c := range []struct{ name, target, escaped string }{
+		{"docu\u0080ment.xml", "docu\u0080ment.xml", "docu%C2%80ment.xml"},
+		{"docu\x00ment.xml", "docu%00ment.xml", "docu%00ment.xml"},
 	} {
 		main := "word/" + c.name
 		pkg := ooxmltest.NewPackage()
@@ -53,7 +55,27 @@ func TestPartNamesWithControls(t *testing.T) {
 			t.Errorf("%q: text %q", c.name, got)
 		}
 		if len(doc.Children) != 1 {
-			t.Errorf("%q: %d children", c.name, len(doc.Children))
+			t.Fatalf("%q: %d children", c.name, len(doc.Children))
+		}
+		paths := map[string]string{"the body": doc.Parts[0].Path}
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Kind == gofastcore.KindFootnote {
+				paths["the footnote"] = b.Loc.Path
+			}
+		}
+		if o := doc.Children[0].Source.Origin; o != nil {
+			paths["the embedded file"] = o.Loc.Path
+		}
+		for what, want := range map[string][2]string{
+			"the body":          {"word/" + c.escaped, "word/" + c.name},
+			"the footnote":      {"word/foot" + c.escaped, "word/foot" + c.name},
+			"the embedded file": {"word/embeddings/f" + c.escaped + ".pdf", "word/embeddings/f" + c.name + ".pdf"},
+		} {
+			if got := paths[what]; got != want[0] {
+				t.Errorf("%q: path of %s %q, want %q", c.name, what, got, want[0])
+			} else if name := gofastcore.PathUnescape(got); name != want[1] {
+				t.Errorf("%q: path of %s unescapes to %q, want %q", c.name, what, name, want[1])
+			}
 		}
 	}
 }

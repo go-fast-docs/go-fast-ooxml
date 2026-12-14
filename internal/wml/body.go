@@ -582,7 +582,7 @@ type rowProps struct {
 }
 
 func (r *reader) newParser(name string, rels map[string]opc.Rel) *parser {
-	return &parser{r: r, name: name, written: r.pkg.Written(name), rels: rels}
+	return &parser{r: r, name: name, written: gofastcore.PathEscape(r.pkg.Written(name)), rels: rels}
 }
 
 // clean applies the text conventions and counts what had to be removed.
@@ -3042,7 +3042,8 @@ func (p *parser) loc(from int64) gofastcore.Location {
 		l.Path = p.written
 	}
 	if l.Path != "" && !gofastcore.PathOK(l.Path) {
-		// A part whose name is no path (gofastcore.PathOK): its bytes
+		// A part whose name is no path (gofastcore.PathOK: it is not
+		// valid UTF-8; a control character in it is escaped): its bytes
 		// cannot be named, and the block has no place.
 		return gofastcore.Location{}
 	}

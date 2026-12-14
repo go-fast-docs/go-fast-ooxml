@@ -936,12 +936,17 @@ func (b *Body) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 // blocks' offsets are in; "" for a file that is no archive (Flat OPC,
 // Office 2003), whose places are in the file itself or name their part.
 func partPath(pkg *opc.Package, main string) string {
-	if pkg.OneFile() || !gofastcore.PathOK(main) {
-		// A main part whose name is no path: its blocks have no place
-		// (parser.loc).
+	if pkg.OneFile() {
 		return ""
 	}
 	// As the archive writes it, with its own capitals, so that a reader
-	// can open it by that name.
-	return pkg.Written(main)
+	// can open it by that name; a control character in it escaped
+	// (gofastcore.PathEscape), so that it is a path.
+	written := gofastcore.PathEscape(pkg.Written(main))
+	if !gofastcore.PathOK(written) {
+		// A main part whose name is no path (it is not valid UTF-8): its
+		// blocks have no place (parser.loc).
+		return ""
+	}
+	return written
 }

@@ -254,7 +254,7 @@ func Read(pkg *opc.Package, name string) (*Chart, error) {
 	c.Cleaned = r.cleaned
 	c.External = r.places.Total(r.rels)
 	if r.data != "" {
-		c.Data = pkg.Written(r.data) // as the file names it
+		c.Data = gofastcore.PathEscape(pkg.Written(r.data)) // as the file names it, a control character escaped
 	}
 	c.DataOutside = r.dataOut
 	c.Texts = r.labels
