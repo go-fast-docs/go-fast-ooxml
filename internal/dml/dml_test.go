@@ -309,8 +309,8 @@ func TestTextControlCharacters(t *testing.T) {
 			t.Errorf("paragraph %d:\n got  %+v\n want %+v", i, got[i], want[i])
 		}
 	}
-	if txt.Removed != 4 {
-		t.Errorf("%d control characters removed, want 4", txt.Removed)
+	if txt.Cleaned.Removed != 4 {
+		t.Errorf("%d control characters removed, want 4", txt.Cleaned.Removed)
 	}
 }
 

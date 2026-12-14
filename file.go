@@ -265,9 +265,7 @@ func (f *File) open(first bool) (*session, error) {
 				"the package's relationships ("+opc.RelsName("")+") could not be read to their end; the relationships read before the damage are used")
 		}
 		f.opened = append(f.opened, meta.Warnings()...)
-		if meta.Removed > 0 {
-			warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, fmt.Sprintf("%d in document properties", meta.Removed))
-		}
+		cleaned(warn, meta.Cleaned, "the document properties")
 		if rec := pkg.Recovered(); rec != nil {
 			warn(gofastcore.SeverityWarning, gofastcore.WarnInputRepaired, rec.Message(clean.Label))
 		}
@@ -1045,4 +1043,10 @@ func (f *File) Children(ctx context.Context) ([]*gofastcore.Document, error) {
 	f.past = past
 	f.mu.Unlock()
 	return out, ctx.Err()
+}
+
+// cleaned raises what cleaning did to text (warn.Cleaned), for a caller
+// whose warn is a function of its own.
+func cleaned(raise func(gofastcore.Severity, string, string), n clean.Counts, where string) {
+	warn.Cleaned(raise, n, where)
 }

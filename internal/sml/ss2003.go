@@ -16,6 +16,7 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/formula"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/stored"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/xmlindex"
@@ -216,7 +217,7 @@ func (b *Book) readSSNames(s *xmlscan.Scanner, sheet string) {
 		v, _ := s.Attr(ns.SS2003, "Name")
 		name := b.lost.Name(string(v))
 		refers, _ := s.Attr(ns.SS2003, "RefersTo")
-		b.raw = append(b.raw[:0], bytes.TrimPrefix(bytes.TrimSpace(refers), []byte("="))...)
+		b.raw = append(b.raw[:0], bytes.TrimPrefix(space.Trim(refers), []byte("="))...)
 		f := verbatim(b.raw, &b.lost)
 		if name == "" || f == "" {
 			continue
@@ -267,7 +268,9 @@ func readSSStyles(s *xmlscan.Scanner, lost *warn.Lost) (*styleSheet, map[string]
 		case cur != nil && s.Depth() == 3 && s.Is(ns.SS2003, "NumberFormat"):
 			v, ok := s.Attr(ns.SS2003, "Format")
 			// Text a format writes into a cell is text like any other.
-			cur.format, _ = clean.String(v, clean.Ligatures)
+			var n clean.Counts
+			cur.format, n = clean.StringCounts(v, clean.Ligatures)
+			lost.Cleaned(n)
 			cur.hasFormat = ok
 		case cur != nil && s.Depth() == 3 && s.Is(ns.SS2003, "Font"):
 			if v, ok := s.Attr(ns.SS2003, "FontName"); ok {
@@ -645,7 +648,7 @@ func (sh *sheet) readSSRow(row int32, rowStyle *cellStyle, styleOf func(int32) *
 		if v, ok := s.Attr(ns.SS2003, "Formula"); ok && len(v) > 0 {
 			formula = true
 			if sh.wb.opts.Cells {
-				sh.fbuf = append(sh.fbuf[:0], bytes.TrimPrefix(bytes.TrimSpace(v), []byte("="))...)
+				sh.fbuf = append(sh.fbuf[:0], bytes.TrimPrefix(space.Trim(v), []byte("="))...)
 				f = verbatim(sh.fbuf, &sh.lost)
 				if f != "" {
 					f = formulaText(formula2003(f, this, row))
@@ -857,11 +860,11 @@ func (sh *sheet) readSSValidation() {
 		}
 		switch string(s.Local()) {
 		case "Type":
-			typ = string(bytes.TrimSpace(s.AppendText(sh.raw[:0])))
+			typ = string(space.Trim(s.AppendText(sh.raw[:0])))
 		case "Range":
-			ranges = string(bytes.TrimSpace(s.AppendText(sh.raw[:0])))
+			ranges = string(space.Trim(s.AppendText(sh.raw[:0])))
 		case "Value":
-			value = string(bytes.TrimSpace(s.AppendText(sh.raw[:0])))
+			value = string(space.Trim(s.AppendText(sh.raw[:0])))
 		case "ComboHide":
 			arrow = false
 			s.Skip()

@@ -184,9 +184,9 @@ func (sh *sheet) comments() []placed {
 		if plain {
 			clean = plainText
 		}
-		text, removed := clean(sh.out[:0], raw)
+		text, n := clean(sh.out[:0], raw)
 		sh.out = text
-		sh.removed += removed
+		sh.cleaned.Add(n)
 		text = bytes.TrimSpace(text) // a comment is a block: no space at its ends
 		if len(text) == 0 {
 			return
@@ -402,7 +402,9 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 				alt, name, nameOver, unseen, ink, href = "", "", 0, false, dml.Color{}, ""
 			case s.Is(ns.SheetDraw, "cNvPr"):
 				if v, ok := s.Attr(xmlscan.NoSpace, "descr"); ok && len(v) > 0 {
-					alt, _ = clean.String(v, clean.Prose)
+					var n clean.Counts
+					alt, n = clean.StringCounts(v, clean.Prose)
+					sh.cleaned.Add(n)
 				}
 				if v, ok := s.Attr(xmlscan.NoSpace, "hidden"); ok {
 					unseen = isTrue(v)
@@ -424,7 +426,7 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 						sh.actions++
 						acted = true
 					}
-					sh.removed += actions.Add(act, sh.shapes.Target(id))
+					sh.cleaned.Add(actions.Add(act, sh.shapes.Target(id)))
 					actRow, actCol = row, col
 					continue
 				}
@@ -550,11 +552,11 @@ func (sh *sheet) textBody(s *xmlscan.Scanner, out []placed, pal *dml.Palette, ro
 	}
 	t.Styles, t.Link, t.SlideNumber = sh.wb.opts.Spans, link, ""
 	t.Read(s)
-	sh.removed += t.Removed
+	sh.cleaned.Add(t.Cleaned)
 	sh.unmapped += t.Unmapped
 	sh.actions += t.Programs
 	sh.count(warn.UnreadActions, t.NotText)
-	t.Removed, t.Unmapped, t.Programs, t.NotText = 0, 0, 0, 0
+	t.Cleaned, t.Unmapped, t.Programs, t.NotText = clean.Counts{}, 0, 0, 0
 	for i := range t.Paras {
 		p := &t.Paras[i]
 		b := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: p.Text, Spans: p.Spans, Display: p.Display}

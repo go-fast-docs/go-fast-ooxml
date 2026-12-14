@@ -11,7 +11,6 @@
 package stored
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -31,6 +30,7 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/props"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
@@ -112,7 +112,7 @@ func hasText(pkg *opc.Package, name string) bool {
 	defer c.Close()
 	for {
 		for s.Next() != xmlscan.EOF {
-			if s.Kind() == xmlscan.Text && s.Depth() > 0 && len(bytes.TrimSpace(s.Text())) > 0 {
+			if s.Kind() == xmlscan.Text && s.Depth() > 0 && len(space.Trim(s.Text())) > 0 {
 				return true
 			}
 		}
@@ -153,9 +153,7 @@ func (s Source) Properties(pkg *opc.Package, p *Part) {
 	p.Lost.AddCut(warn.CapPropertyName, c.NamesCut, c.NameBytes)
 	p.Lost.Add(warn.CapCustomProps, c.CustomPast)
 	p.Damaged = append(p.Damaged, c.Damaged...)
-	if c.Removed > 0 {
-		p.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, strconv.Itoa(c.Removed)+" in custom properties")
-	}
+	warn.Cleaned(p.Warn, c.Cleaned, "the custom properties")
 }
 
 // Macros reads the modules of the VBA projects into the part.
@@ -202,7 +200,8 @@ func (s Source) Macros(ctx context.Context, pkg *opc.Package, p *Part) {
 			}
 		}
 		for _, m := range project.Modules {
-			code, _ := clean.String([]byte(m.Code), clean.Verbatim)
+			code, n := clean.StringCounts([]byte(m.Code), clean.Verbatim)
+			p.Lost.Cleaned(n)
 			code = strings.TrimRight(code, "\n")
 			if code == "" {
 				// No source text (removed, so that only the compiled
@@ -260,7 +259,9 @@ func (s Source) AfterEnd(pkg *opc.Package, p *Part) {
 	if total == 1 {
 		msg = "1 byte follows the end of the zip archive"
 	}
-	switch text, _ := clean.String(data, clean.Prose); {
+	text, n := clean.StringCounts(data, clean.Prose)
+	p.Lost.Cleaned(n)
+	switch {
 	case !utf8.Valid(data):
 		msg += "; they are not text"
 	case text != "":
@@ -459,7 +460,8 @@ func customXML(pkg *opc.Package, name string, room int64, lost *warn.Lost) (text
 			case xmlscan.Text:
 				own = append(own, s.Text()...)
 			case xmlscan.End:
-				value, _ := clean.String(own, clean.Prose)
+				value, n := clean.StringCounts(own, clean.Prose)
+				lost.Cleaned(n)
 				own = own[:0]
 				if value == "" {
 					continue

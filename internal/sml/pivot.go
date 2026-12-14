@@ -345,7 +345,8 @@ func (b *Book) xmlSource(target string) (src cacheSource, ok bool) {
 				// A calculated field has a formula; what it holds of
 				// values is not wanted here.
 				if f, ok := s.Attr(xmlscan.NoSpace, "formula"); ok {
-					formula, _ := clean.String(f, clean.Prose)
+					formula, cleaned := clean.StringCounts(f, clean.Prose)
+					b.lost.Cleaned(cleaned)
 					n, _ := s.Attr(xmlscan.NoSpace, "name")
 					switch {
 					case formula == "":
@@ -554,7 +555,9 @@ func (b *Book) cacheFields(target string, lost *warn.Lost, note func(string, err
 				}
 				var f cacheField
 				if v, ok := s.Attr(xmlscan.NoSpace, "name"); ok {
-					f.name, _ = clean.String(v, clean.Prose)
+					var n clean.Counts
+					f.name, n = clean.StringCounts(v, clean.Prose)
+					lost.Cleaned(n)
 				}
 				depth := s.Depth()
 				for s.Next() != xmlscan.EOF && s.Depth() >= depth {
@@ -609,7 +612,8 @@ func (b *Book) cacheValue(s *xmlscan.Scanner, lost *warn.Lost) string {
 		// ISO 8601 already; a date at midnight is a date.
 		return strings.TrimSuffix(lost.Label(string(v)), "T00:00:00")
 	}
-	t, _ := clean.String(v, clean.Prose)
+	t, n := clean.StringCounts(v, clean.Prose)
+	lost.Cleaned(n)
 	return t
 }
 

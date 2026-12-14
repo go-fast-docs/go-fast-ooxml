@@ -118,12 +118,12 @@ type reader struct {
 	delivered      map[string]bool              // image data already given once
 	children       map[string]bool              // embedded parts already handed on
 
-	inserted, deleted int  // tracked changes seen
-	removed           int  // control characters removed
-	unmapped          int  // symbol-font characters with no known Unicode equivalent
-	flattened         int  // tables written as text
-	clamped           int  // headings deeper than six levels
-	sawImage          bool // the body has a picture, whether or not pictures are extracted
+	inserted, deleted int          // tracked changes seen
+	cleaned           clean.Counts // control characters removed, U+0080 to U+009F read as windows-1252
+	unmapped          int          // symbol-font characters with no known Unicode equivalent
+	flattened         int          // tables written as text
+	clamped           int          // headings deeper than six levels
+	sawImage          bool         // the body has a picture, whether or not pictures are extracted
 	external          int
 	active            int                    // DDE fields, which ask another program for data
 	actions           int                    // actions of drawings that start a program, open a file or run a macro
@@ -763,6 +763,8 @@ func (r *reader) finish() {
 	if r.textCut {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.TextLimitMessage(r.tableCuts.Message("the document is cut off there")))
 	}
+	// What cleaning counted in names and values is said with the text's.
+	r.cleaned.Add(r.lost.TakeCleaned())
 	r.lost.Say(part)
 	// The parts that could not be read to their end are said with those
 	// of the stored part, in one warning (Body.Summary).
@@ -783,9 +785,7 @@ func (r *reader) finish() {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextTrackedChanges,
 			warn.TrackedChanges(r.inserted, r.deleted))
 	}
-	if r.removed > 0 {
-		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, strconv.Itoa(r.removed))
-	}
+	warn.Cleaned(part.Warn, r.cleaned, "")
 	if r.unmapped > 0 {
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs,
 			warn.Unmapped(r.unmapped))

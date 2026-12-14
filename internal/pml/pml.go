@@ -494,7 +494,8 @@ func (d *Deck) sections(s *xmlscan.Scanner, slideOf map[string]int) {
 				continue
 			}
 			v, _ := s.Attr(xmlscan.NoSpace, "name")
-			title, _ := clean.String(v, clean.Prose)
+			title, n := clean.StringCounts(v, clean.Prose)
+			d.lost.Cleaned(n)
 			d.outline = append(d.outline, gofastcore.OutlineItem{Title: d.lost.Name(title), Level: 1})
 			cur = &d.outline[len(d.outline)-1]
 		case "sldId":

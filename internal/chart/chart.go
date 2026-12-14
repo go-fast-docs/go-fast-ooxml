@@ -26,6 +26,7 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/outside"
+	ws "github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
@@ -63,8 +64,10 @@ type Chart struct {
 	// the caller to note under opc.RelsName of the chart part.
 	Rels    []opc.Rel
 	RelsErr error
-	// Removed counts control characters taken out of its text.
-	Removed int
+	// Cleaned counts what cleaning did to its text: control characters
+	// removed, and code points from U+0080 to U+009F read as
+	// windows-1252 characters or replaced by U+FFFD.
+	Cleaned clean.Counts
 	// Lost counts what the reader's fixed bounds left out.
 	Lost warn.Lost
 	// Unread counts what the chart holds of kinds that are not read, by
@@ -158,7 +161,7 @@ type series struct {
 type reader struct {
 	s        xmlscan.Scanner
 	date1904 bool
-	removed  int
+	cleaned  clean.Counts
 	buf      []byte
 	formats  map[string]*numfmt.Format
 	total    int  // points held so far
@@ -248,7 +251,7 @@ func Read(pkg *opc.Package, name string) (*Chart, error) {
 			break
 		}
 	}
-	c.Removed = r.removed
+	c.Cleaned = r.cleaned
 	c.External = r.places.Total(r.rels)
 	if r.data != "" {
 		c.Data = pkg.Written(r.data) // as the file names it
@@ -288,8 +291,8 @@ func (c *Chart) kind(k string) {
 func (r *reader) value(raw, code string) string {
 	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
 	if err != nil {
-		t, n := clean.String([]byte(raw), clean.Prose)
-		r.removed += n
+		t, n := clean.StringCounts([]byte(raw), clean.Prose)
+		r.cleaned.Add(n)
 		return t
 	}
 	f := numfmt.General()
@@ -305,7 +308,8 @@ func (r *reader) value(raw, code string) string {
 		}
 	}
 	r.buf, _ = f.Number(r.buf[:0], v, r.date1904)
-	t, _ := clean.String(r.buf, clean.Prose)
+	t, n := clean.StringCounts(r.buf, clean.Prose)
+	r.cleaned.Add(n)
 	return t
 }
 
@@ -335,7 +339,7 @@ func (r *reader) points(space xmlscan.Space, numeric bool, code string) []string
 			}
 		case s.Is(space, "formatCode"):
 			r.buf = s.AppendText(r.buf[:0])
-			code = string(bytes.TrimSpace(r.buf))
+			code = string(ws.Trim(r.buf))
 		case s.Is(space, "pt"):
 			i := -1
 			if v, ok := s.Attr(xmlscan.NoSpace, "idx"); ok {
@@ -366,8 +370,8 @@ func (r *reader) points(space xmlscan.Space, numeric bool, code string) []string
 			if numeric {
 				raw = r.value(raw, own)
 			} else {
-				t, n := clean.String([]byte(raw), clean.Prose)
-				r.removed += n
+				t, n := clean.StringCounts([]byte(raw), clean.Prose)
+				r.cleaned.Add(n)
 				raw = t
 			}
 			idx, vals = append(idx, i), append(vals, raw)
@@ -649,8 +653,8 @@ func (c *Chart) userShapes(pkg *opc.Package, id string) {
 							buf = s.AppendText(buf)
 						}
 					}
-					line, removed := clean.String(bytes.TrimSpace(buf), clean.Prose)
-					c.Removed += removed
+					line, n := clean.StringCounts(buf, clean.Prose)
+					c.Cleaned.Add(n)
 					if line != "" {
 						lines = append(lines, line)
 					}

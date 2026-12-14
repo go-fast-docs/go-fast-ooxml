@@ -324,11 +324,41 @@ func (c Cap) Message(n int64) string {
 // in an order that does not vary. The zero value is ready to use, and a
 // nil *Lost counts nothing. Several goroutines may use it at once: what parts
 // share (a chart, a master) may be read by any of them.
+//
+// It also carries what cleaning counted in the names and values read
+// beside the text (Cleaned): they go where the bounds' counts go, and
+// are said with them.
 type Lost struct {
-	mu    sync.Mutex
-	n     [numCaps]int64
-	bytes [numCaps]int64 // of a bound that cuts text: the bytes cut off
-	order []Cap
+	mu      sync.Mutex
+	n       [numCaps]int64
+	bytes   [numCaps]int64 // of a bound that cuts text: the bytes cut off
+	order   []Cap
+	cleaned clean.Counts
+}
+
+// Cleaned adds what cleaning a name or a value counted: control
+// characters removed, and code points from U+0080 to U+009F read as
+// windows-1252 characters or replaced by U+FFFD.
+func (l *Lost) Cleaned(n clean.Counts) {
+	if l == nil || n == (clean.Counts{}) {
+		return
+	}
+	l.mu.Lock()
+	l.cleaned.Add(n)
+	l.mu.Unlock()
+}
+
+// TakeCleaned returns what Cleaned counted, and forgets it: for a reader
+// that says it with what cleaning counted in its text, as one warning.
+func (l *Lost) TakeCleaned() clean.Counts {
+	if l == nil {
+		return clean.Counts{}
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := l.cleaned
+	l.cleaned = clean.Counts{}
+	return n
 }
 
 // Add records that the bound c left n more items out.
@@ -366,11 +396,12 @@ func (l *Lost) Merge(o *Lost) {
 	}
 	o.mu.Lock()
 	order := append([]Cap(nil), o.order...)
-	n, bytes := o.n, o.bytes
+	n, bytes, cleaned := o.n, o.bytes, o.cleaned
 	o.mu.Unlock()
 	for _, c := range order {
 		l.AddCut(c, n[c], bytes[c])
 	}
+	l.Cleaned(cleaned)
 }
 
 // Name is clean.Name, counting a name it cuts.
@@ -423,7 +454,7 @@ func (l *Lost) Any() bool {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.order) > 0
+	return len(l.order) > 0 || l.cleaned != (clean.Counts{})
 }
 
 // Count returns what the bound c left out.
@@ -436,7 +467,9 @@ func (l *Lost) Count(c Cap) int64 {
 	return l.n[c]
 }
 
-// Warnings returns the warnings, one per bound, in the order met.
+// Warnings returns the warnings, one per bound, in the order met, and
+// after them what Cleaned counted, in the words of Cleaned (cleaned.go),
+// as counted in "names and values".
 func (l *Lost) Warnings() []gofastcore.Warning {
 	if l == nil {
 		return nil
@@ -451,6 +484,9 @@ func (l *Lost) Warnings() []gofastcore.Warning {
 		}
 		out = append(out, gofastcore.Warning{Code: gofastcore.WarnLimitExceeded, Severity: gofastcore.SeverityError, Message: msg})
 	}
+	Cleaned(func(severity gofastcore.Severity, code, message string) {
+		out = append(out, gofastcore.Warning{Code: code, Severity: severity, Message: message})
+	}, l.cleaned, "names and values")
 	return out
 }
 
@@ -462,8 +498,8 @@ func (l *Lost) Take() *Lost {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	out.n, out.bytes, out.order = l.n, l.bytes, l.order
-	l.n, l.bytes, l.order = [numCaps]int64{}, [numCaps]int64{}, nil
+	out.n, out.bytes, out.order, out.cleaned = l.n, l.bytes, l.order, l.cleaned
+	l.n, l.bytes, l.order, l.cleaned = [numCaps]int64{}, [numCaps]int64{}, nil, clean.Counts{}
 	return out
 }
 
@@ -474,20 +510,21 @@ func (l *Lost) Reset() {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.n, l.bytes, l.order = [numCaps]int64{}, [numCaps]int64{}, nil
+	l.n, l.bytes, l.order, l.cleaned = [numCaps]int64{}, [numCaps]int64{}, nil, clean.Counts{}
 }
 
-// Say gives the warnings to p, one per bound, forgets what was counted,
-// and reports whether there was any.
+// Say gives the warnings to p, one per bound and then what Cleaned
+// counted, forgets what was counted, and reports whether a bound left
+// anything out.
 func (l *Lost) Say(p *gofastcore.Part) bool {
 	if !l.Any() {
 		return false // the usual case, which need not copy anything
 	}
-	ws := l.Take().Warnings()
-	for _, w := range ws {
+	t := l.Take()
+	for _, w := range t.Warnings() {
 		p.Warn(w.Severity, w.Code, w.Message)
 	}
-	return len(ws) > 0
+	return len(t.order) > 0
 }
 
 func satAdd(a, b int64) int64 {

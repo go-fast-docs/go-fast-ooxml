@@ -8,6 +8,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/fieldcode"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
 // The bits of a Character row's Style cell.
@@ -147,7 +148,7 @@ func (pg *page) shapeText(v view, box dml.Rect, boxed, hidden bool) {
 				if !spans {
 					st = 0
 				}
-				removed := bt.Removed
+				before := warn.Built(bt)
 				if st != 0 || disp != 0 {
 					h := bt.Open(gofastcore.Span{Style: st, Display: disp})
 					bt.AppendString(text[:i], blocktext.Keep)
@@ -155,7 +156,7 @@ func (pg *page) shapeText(v view, box dml.Rect, boxed, hidden bool) {
 				} else {
 					bt.AppendString(text[:i], blocktext.Keep)
 				}
-				pg.removed += bt.Removed - removed
+				pg.cleaned.Add(warn.Since(bt, before))
 			}
 			if i == len(text) {
 				return
@@ -244,7 +245,9 @@ func (pg *page) block(v view, p *para, href string) (gofastcore.Block, bool) {
 		b.Kind, b.Level = gofastcore.KindListItem, 1
 		b.Marker = "•"
 		if str, ok := v.rowCell(sPara, p.ix, "BulletStr"); ok && str != "" {
-			if m, _ := clean.String([]byte(str), clean.Prose); m != "" && len(m) <= 64 {
+			m, n := clean.StringCounts([]byte(str), clean.Prose)
+			pg.cleaned.Add(n)
+			if m != "" && len(m) <= 64 {
 				b.Marker = m
 			}
 		}

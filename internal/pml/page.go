@@ -407,7 +407,7 @@ func (pg *page) reset() {
 	pg.title, pg.sawImage, pg.unread, pg.charts = "", false, nil, pg.charts[:0]
 	pg.external, pg.programs, pg.cut, pg.failure = 0, 0, "", nil
 	pg.places.Reset()
-	pg.text.Removed, pg.text.Unmapped, pg.text.Programs, pg.text.NotText = 0, 0, 0, 0
+	pg.text.Cleaned, pg.text.Unmapped, pg.text.Programs, pg.text.NotText = clean.Counts{}, 0, 0, 0
 	if pg.cells > 0 {
 		pg.p.cells.Add(pg.cells) // given back: the part is read again
 		pg.cells = 0
@@ -632,7 +632,9 @@ func (pg *page) part() {
 				// The name of a layout or master no slide uses, for
 				// the stored part (Deck.readUnused).
 				if v, ok := s.Attr(xmlscan.NoSpace, "name"); ok && pg.p.storing && pg.sheetRole() {
-					pg.cSldName, _ = clean.String(v, clean.Prose)
+					var n clean.Counts
+					pg.cSldName, n = clean.StringCounts(v, clean.Prose)
+					pg.lost.Cleaned(n)
 				}
 			case s.Is(ns.Pres, "clrMapOvr"), s.Is(ns.Pres, "txStyles"):
 				// Read as their content comes.
@@ -920,9 +922,9 @@ func (pg *page) nonVisual(sh *props, alt bool) {
 				sh.name, sh.nameOver = clean.Name(string(v)), warn.Over(string(v))
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "descr"); ok && alt && len(v) > 0 {
-				var removed int
-				sh.alt, removed = clean.String(v, clean.Prose)
-				pg.text.Removed += removed
+				var n clean.Counts
+				sh.alt, n = clean.StringCounts(v, clean.Prose)
+				pg.text.Cleaned.Add(n)
 			}
 		case s.Is(ns.Draw, "hlinkClick"), s.Is(ns.Draw, "hlinkHover"):
 			action, _ := s.Attr(xmlscan.NoSpace, "action")
@@ -938,7 +940,7 @@ func (pg *page) nonVisual(sh *props, alt bool) {
 				if id, ok := s.Attr(ns.Rel, "id"); ok && len(id) > 0 {
 					target = pg.target(id)
 				}
-				pg.text.Removed += sh.actions.Add(action, target)
+				pg.text.Cleaned.Add(sh.actions.Add(action, target))
 				s.Skip()
 				sh.actEnd = s.Offset()
 				continue

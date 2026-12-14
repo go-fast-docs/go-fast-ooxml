@@ -280,7 +280,7 @@ func (t *Text) actionBlock(written []byte) (b gofastcore.Block, ok bool) {
 		if len(id) > 0 && t.Target != nil {
 			target = t.Target(id)
 		}
-		t.Removed += lines.Add(action, target)
+		t.Cleaned.Add(lines.Add(action, target))
 	}
 	if len(lines) == 0 {
 		return b, false
@@ -300,10 +300,10 @@ type ActionLines []string
 // " (slide <n>)" where the action names one of its slides), "Action OLE
 // verb: <n>" (ppaction://ole, the verb asked of the shape's object). An
 // action that names nothing of what it runs as text (a program with no
-// relationship, a macro with no name) adds no line. It returns the
-// number of control characters removed.
-func (l *ActionLines) Add(action []byte, target string) (removed int) {
-	act, removed := clean.String(action, clean.Prose)
+// relationship, a macro with no name) adds no line. It returns what
+// cleaning the action counted (clean.Counts).
+func (l *ActionLines) Add(action []byte, target string) (cleaned clean.Counts) {
+	act, cleaned := clean.StringCounts(action, clean.Prose)
 	verb, query, _ := strings.Cut(act, "?")
 	param := func(key string) string {
 		for _, kv := range strings.Split(query, "&") {
@@ -336,15 +336,15 @@ func (l *ActionLines) Add(action []byte, target string) (removed int) {
 		}
 	}
 	if line == "" {
-		return 0
+		return clean.Counts{}
 	}
 	for _, had := range *l {
 		if had == line {
-			return removed
+			return cleaned
 		}
 	}
 	*l = append(*l, line)
-	return removed
+	return cleaned
 }
 
 // Block returns what the actions do as one block, read as text as a VBA
@@ -437,7 +437,10 @@ type Text struct {
 	Paras []Para  // the paragraphs that have text
 	Scale float64 // the share of its size the text is shown at (autofit)
 
-	Removed  int // control characters removed, over all bodies
+	// Cleaned counts, over all bodies, the control characters removed and
+	// the code points from U+0080 to U+009F read as windows-1252
+	// characters or replaced by U+FFFD.
+	Cleaned  clean.Counts
 	Unmapped int // codes of symbol fonts with no character, over all bodies
 	// Programs counts the actions that start a program, open a file or
 	// run a macro, over all bodies: one for runs one after another in a
@@ -756,9 +759,9 @@ func utf16Len(b []byte) int {
 // appendText hands text that is not in a run (an equation) to the
 // paragraph's builder, which cleans it.
 func (t *Text) appendText(b []byte) {
-	removed := t.bt.Removed
+	before := warn.Built(&t.bt)
 	t.bt.Append(b, blocktext.Keep)
-	t.Removed += t.bt.Removed - removed
+	t.Cleaned.Add(warn.Since(&t.bt, before))
 }
 
 // run reads one run of text (a:r) or a field (a:fld). It returns the
@@ -849,7 +852,7 @@ func (t *Text) run(s *xmlscan.Scanner, level int, slideNumber bool) float64 {
 			href = t.Link(t.to.id)
 		}
 	}
-	removed := t.bt.Removed
+	before := warn.Built(&t.bt)
 	if reasons != 0 || style != 0 || href != "" {
 		h := t.bt.Open(gofastcore.Span{Style: style, Href: href, Display: reasons})
 		t.bt.Append(t.piece, blocktext.Keep)
@@ -857,9 +860,9 @@ func (t *Text) run(s *xmlscan.Scanner, level int, slideNumber bool) float64 {
 	} else {
 		t.bt.Append(t.piece, blocktext.Keep)
 	}
-	if removed = t.bt.Removed - removed; removed > 0 {
-		t.Removed += removed
-		if removed == utf8.RuneCount(t.piece) {
+	if n := warn.Since(&t.bt, before); n != (clean.Counts{}) {
+		t.Cleaned.Add(n)
+		if n.Removed == utf8.RuneCount(t.piece) {
 			// Control characters only: cleaning left nothing, and the
 			// run has no text to give its size.
 			return 0

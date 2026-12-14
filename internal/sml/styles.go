@@ -88,7 +88,9 @@ func readStyles(s *xmlscan.Scanner, lost *warn.Lost) *styleSheet {
 				code, has := s.Attr(xmlscan.NoSpace, "formatCode")
 				if ok && has {
 					// Text a format writes into a cell is text like any other.
-					codes[id], _ = clean.String(code, clean.Ligatures)
+					var n clean.Counts
+					codes[id], n = clean.StringCounts(code, clean.Ligatures)
+					lost.Cleaned(n)
 				}
 			}
 		case "fonts":

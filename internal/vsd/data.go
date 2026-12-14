@@ -43,15 +43,15 @@ func (pg *page) shapeData(v view, box dml.Rect, boxed bool) {
 	for _, r := range rows {
 		label, _ := r.cell("Label")
 		value, _ := r.cell("Value")
-		l, removed := clean.String([]byte(label), clean.Prose)
-		pg.removed += removed
+		l, n := clean.StringCounts([]byte(label), clean.Prose)
+		pg.cleaned.Add(n)
 		if l == "" {
 			// A row with no label is known by its name.
-			l, removed = clean.String([]byte(r.name), clean.Prose)
-			pg.removed += removed
+			l, n = clean.StringCounts([]byte(r.name), clean.Prose)
+			pg.cleaned.Add(n)
 		}
-		x, removed := clean.String([]byte(value), clean.Prose)
-		pg.removed += removed
+		x, n := clean.StringCounts([]byte(value), clean.Prose)
+		pg.cleaned.Add(n)
 		if inv, _ := r.cell("Invisible"); inv == "1" || strings.EqualFold(inv, "true") {
 			i := len(t.Rows)
 			if n := len(t.Display); n > 0 && t.Display[n-1].Row+t.Display[n-1].RowSpan == i {

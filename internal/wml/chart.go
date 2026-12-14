@@ -26,7 +26,7 @@ func (p *parser) chart(name string, nameOver int64) {
 	if c == nil {
 		return
 	}
-	p.r.removed += c.Removed
+	p.r.cleaned.Add(c.Cleaned)
 	p.r.external += c.External
 	p.r.noteErr(opc.RelsName(rel.Target), c.RelsErr)
 	p.r.noteErr(opc.RelsName(c.Shapes), c.ShapesRelsErr)
@@ -64,7 +64,7 @@ func (p *parser) diagram() {
 		return
 	}
 	p.r.noteErr(opc.RelsName(rel.Target), d.RelsErr)
-	p.r.removed += d.Removed
+	p.r.cleaned.Add(d.Cleaned)
 	p.r.external += d.External
 	p.r.lost.Merge(&d.Lost)
 	blocks, _, cut := d.Blocks(p.r.text)

@@ -1,15 +1,14 @@
 package sml
 
 import (
-	"bytes"
 	"sort"
-	"strings"
-	"unicode"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/formula"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
@@ -112,24 +111,21 @@ func (sh *sheet) formulaOf(s *xmlscan.Scanner, row, col int32) string {
 	return text
 }
 
-// verbatim makes formula text fit for the output: valid UTF-8, no control
-// characters but line breaks and tabs, of bounded length; nothing else is
-// changed.
+// verbatim makes formula text fit for the output: of bounded length, and
+// cleaned as code is by the conventions every text of the series follows
+// (clean.Verbatim: valid UTF-8, no control characters but line breaks
+// and tabs, a code point from U+0080 to U+009F read as the windows-1252
+// character of its value); nothing else is changed, and nothing is
+// trimmed. What cleaning counted goes to lost (Lost.Cleaned), which says
+// it with the sheet's or the workbook's.
 func verbatim(b []byte, lost *warn.Lost) string {
 	if len(b) > maxFormula {
 		b = b[:maxFormula]
 		lost.Add(warn.CapFormula, 1)
 	}
-	s := strings.ToValidUTF8(string(b), "�")
-	if strings.IndexFunc(s, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) < 0 {
-		return s
-	}
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
-			return -1
-		}
-		return r
-	}, s)
+	s, n := clean.StringCounts(b, clean.Verbatim)
+	lost.Cleaned(n)
+	return s
 }
 
 // keepDetail records what a cell just added holds besides its text, if
@@ -144,12 +140,12 @@ func (sh *sheet) keepDetail(c *cell, typ byte, raw []byte, f string, date bool) 
 		if date {
 			d.typ = gofastcore.CellDate
 		}
-		if v := bytes.TrimSpace(raw); string(v) != c.text {
+		if v := space.Trim(raw); string(v) != c.text {
 			d.value = sh.lost.Label(string(v))
 		}
 	case 'd':
 		d.typ = gofastcore.CellDate
-		if v := bytes.TrimSpace(raw); string(v) != c.text {
+		if v := space.Trim(raw); string(v) != c.text {
 			d.value = sh.lost.Label(string(v))
 		}
 	case 'b':

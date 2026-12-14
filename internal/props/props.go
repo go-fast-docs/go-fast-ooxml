@@ -34,8 +34,10 @@ const (
 // Result is what Read found.
 type Result struct {
 	Metadata gofastcore.Metadata
-	// Removed counts control characters taken out of property values.
-	Removed int
+	// Cleaned counts what cleaning did to property names and values:
+	// control characters removed, and code points from U+0080 to U+009F
+	// read as windows-1252 characters or replaced by U+FFFD.
+	Cleaned clean.Counts
 	// Damaged names property parts that could not be read to the end.
 	// What was read before the damage is kept.
 	Damaged []string
@@ -202,8 +204,8 @@ func value(s *xmlscan.Scanner, res *Result) string {
 	}
 	// Property values are text to be read: ligatures are written as
 	// their letters here as everywhere.
-	v, removed := clean.String(text, clean.Prose)
-	res.Removed += removed
+	v, n := clean.StringCounts(text, clean.Prose)
+	res.Cleaned.Add(n)
 	return v
 }
 
@@ -315,8 +317,8 @@ func readCustom(s *xmlscan.Scanner, res *Result) {
 			res.NameBytes += int64(len(raw) - len(cut))
 			raw = cut
 		}
-		name, removed := clean.String(raw, clean.Trim)
-		res.Removed += removed
+		name, cleaned := clean.StringCounts(raw, clean.Trim)
+		res.Cleaned.Add(cleaned)
 		v := value(s, res)
 		if name == "" {
 			continue
@@ -447,8 +449,8 @@ func readCustom2003(s *xmlscan.Scanner, res *Result) {
 			res.NameBytes += int64(len(raw) - len(cut))
 			raw = cut
 		}
-		name, removed := clean.String(raw, clean.Trim)
-		res.Removed += removed
+		name, cleaned := clean.StringCounts(raw, clean.Trim)
+		res.Cleaned.Add(cleaned)
 		v := value(s, res)
 		if name == "" {
 			continue

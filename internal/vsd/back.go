@@ -175,9 +175,9 @@ func (d *drawing) readComments() {
 						text = append(text, s.Text()...)
 					}
 				}
-				var removed int
-				c.text, removed = clean.String(text, clean.Prose)
-				_ = removed
+				var cleaned clean.Counts
+				c.text, cleaned = clean.StringCounts(text, clean.Prose)
+				d.lost.Cleaned(cleaned)
 				if c.text != "" && n < warn.MaxComments {
 					d.comments[page] = append(d.comments[page], c)
 					n++

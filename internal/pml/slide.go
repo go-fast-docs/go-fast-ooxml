@@ -47,7 +47,8 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 	room := gofastcore.TextBudgetFrom(ctx)
 	pg.text.Budget, pg.text.Taken = room, 0
 
-	removed, unmapped, sawImage := 0, 0, false
+	unmapped, sawImage := 0, false
+	var cleaned clean.Counts
 	cut := ""
 	switch {
 	case ref.target == "" || !p.pkg.Has(ref.target):
@@ -121,8 +122,8 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 		// The workbooks the slide's charts embed are files the slide
 		// embeds.
 		res.Rels = append(rels[:len(rels):len(rels)], pg.charts...)
-		removed, sawImage, cut = pg.text.Removed, pg.sawImage, pg.cut
-		pg.text.Removed, pg.cells = 0, 0 // counted; the cells stay taken
+		cleaned, sawImage, cut = pg.text.Cleaned, pg.sawImage, pg.cut
+		pg.text.Cleaned, pg.cells = clean.Counts{}, 0 // counted; the cells stay taken
 		unmapped, pg.text.Unmapped = pg.text.Unmapped, 0
 		if err := pg.failure; err != nil {
 			switch {
@@ -205,8 +206,8 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 				pg.damaged = append(pg.damaged, notes)
 			}
 			blocks = append(blocks, pg.notesOrder()...)
-			removed += pg.text.Removed
-			pg.text.Removed = 0
+			cleaned.Add(pg.text.Cleaned)
+			pg.text.Cleaned = clean.Counts{}
 			unmapped += pg.text.Unmapped
 			pg.text.Unmapped = 0
 			pg.cells = 0 // counted; the cells stay taken
@@ -231,8 +232,8 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 			}
 		}
 		blocks = placeComments(blocks, own, pg.targets, pg.moves)
-		removed += pg.text.Removed
-		pg.text.Removed = 0
+		cleaned.Add(pg.text.Cleaned)
+		pg.text.Cleaned = clean.Counts{}
 		unmapped += pg.text.Unmapped
 		pg.text.Unmapped = 0
 		// What the handout master puts on every handout: once, with the
@@ -257,6 +258,8 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, cut+"; the tables of the slide are cut off there")
 		res.Limited = true
 	}
+	// What cleaning counted in names and values is said with the text's.
+	cleaned.Add(pg.lost.TakeCleaned())
 	if pg.lost.Say(part) {
 		res.Limited = true
 	}
@@ -277,9 +280,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 			part.Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "")
 		}
 	}
-	if removed > 0 {
-		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, strconv.Itoa(removed))
-	}
+	warn.Cleaned(part.Warn, cleaned, "")
 	if unmapped > 0 {
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.Unmapped(unmapped))
 	}
@@ -411,9 +412,9 @@ func (pg *page) comments(name string, out []gofastcore.Block) []gofastcore.Block
 
 	block := func(text, author, date []byte) gofastcore.Block {
 		b := gofastcore.Block{Kind: gofastcore.KindNote, Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment}}
-		var removed int
-		b.Text, removed = clean.String(text, clean.Prose)
-		t.Removed += removed
+		var n clean.Counts
+		b.Text, n = clean.StringCounts(text, clean.Prose)
+		t.Cleaned.Add(n)
 		if who := authors[string(author)]; who != "" {
 			b.Attrs[gofastcore.AttrAuthor] = who
 		}
@@ -649,7 +650,9 @@ func (p *presentation) authorNames() map[string]string {
 					switch {
 					case !ok1 || !ok2 || len(id) > 64:
 					case len(authors) < maxAuthors:
-						authors[string(id)], _ = clean.String(who, clean.Prose)
+						var n clean.Counts
+						authors[string(id)], n = clean.StringCounts(who, clean.Prose)
+						p.lost.Cleaned(n)
 					default:
 						p.lost.Add(warn.CapCommentAuthors, 1)
 					}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/numfmt"
 	"github.com/go-fast-docs/go-fast-core/symbol"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -15,6 +16,7 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/outside"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/xlsb"
 )
@@ -94,7 +96,7 @@ type sheet struct {
 	numbers *numfmt.Cache
 
 	noValue  int           // formulas stored without a result
-	removed  int           // control characters taken out
+	cleaned  clean.Counts  // control characters taken out, U+0080 to U+009F read as windows-1252
 	unmapped int           // codes of symbol fonts with no character
 	runs     []fontRun     // the runs of the cell's inline string being read
 	strRuns  []xlsb.StrRun // those of a binary workbook, as the record gives them
@@ -758,20 +760,21 @@ func (sh *sheet) value(typ byte, style *cellStyle, raw []byte) (string, gofastco
 		if typ == 'e' || typ == 'd' {
 			// An error's code and a date are not text: white space
 			// around them is not the cell's.
-			raw = bytes.TrimSpace(raw)
+			raw = space.Trim(raw)
 		}
 		var out []byte
 		if typ == 'i' && fontsMatter(sh.runs, sh.wb.styles.hasSymbolFont()) {
 			// A string of runs whose fonts matter: each run in its font.
-			var removed, missing int
-			sh.symbols, removed = cleanRuns(sh.symbols[:0], raw, sh.runs, !sh.bin)
-			sh.removed += removed
+			var n clean.Counts
+			var missing int
+			sh.symbols, n = cleanRuns(sh.symbols[:0], raw, sh.runs, !sh.bin)
+			sh.cleaned.Add(n)
 			out, missing = fontsOf(sh.out[:0], string(sh.symbols), sh.runs, style.symbol)
 			sh.unmapped += missing
 		} else {
-			var removed int
-			out, removed = sh.textOf(sh.out[:0], raw)
-			sh.removed += removed
+			var n clean.Counts
+			out, n = sh.textOf(sh.out[:0], raw)
+			sh.cleaned.Add(n)
 			if style.symbol != symbol.None && (typ == 'i' || typ == 't') && len(out) > 0 {
 				out = append(out[:0], sh.symbolText(style.symbol, out)...)
 			}
@@ -792,15 +795,15 @@ func (sh *sheet) value(typ byte, style *cellStyle, raw []byte) (string, gofastco
 		return textTrue, 0
 	}
 	// A number.
-	raw = bytes.TrimSpace(raw)
+	raw = space.Trim(raw)
 	if style.general && plainNumber(raw) {
 		return sh.text.put(raw), 0
 	}
 	v, err := strconv.ParseFloat(string(raw), 64)
 	if err != nil {
 		// Not a number, whatever the cell says: its text.
-		out, removed := sh.textOf(sh.out[:0], raw)
-		sh.removed += removed
+		out, n := sh.textOf(sh.out[:0], raw)
+		sh.cleaned.Add(n)
 		sh.out = out
 		return sh.text.put(out), 0
 	}

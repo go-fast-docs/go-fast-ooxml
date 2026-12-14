@@ -23,6 +23,7 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/omml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/outside"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
@@ -317,7 +318,7 @@ func (p *parser) fieldChar() {
 		}
 		f := p.fields[n-1]
 		p.fields = p.fields[:n-1]
-		code := bytes.TrimSpace(f.code)
+		code := space.Trim(f.code)
 		if !f.typed {
 			f.typ = fieldcode.Type(code)
 		}
@@ -582,8 +583,8 @@ func (r *reader) newParser(name string, rels map[string]opc.Rel) *parser {
 
 // clean applies the text conventions and counts what had to be removed.
 func (p *parser) clean(b []byte, flags clean.Flags) string {
-	s, removed := clean.String(b, flags)
-	p.r.removed += removed
+	s, n := clean.StringCounts(b, flags)
+	p.r.cleaned.Add(n)
 	return s
 }
 
@@ -989,7 +990,7 @@ func (p *parser) paragraph(emit func(gofastcore.Block)) {
 						p.href, p.hrefDepth = target, s.Depth()
 					}
 				}
-				code = bytes.TrimSpace(code)
+				code = space.Trim(code)
 				note := len(p.after)
 				p.fieldNote(code)
 				if len(p.after) == note {
@@ -1198,9 +1199,9 @@ func (p *parser) write(b []byte) {
 	p.open()
 	p.wrote++
 	bt := p.para.bt
-	removed := bt.Removed
+	before := warn.Built(bt)
 	bt.Append(b, blocktext.Keep)
-	p.r.removed += bt.Removed - removed
+	p.r.cleaned.Add(warn.Since(bt, before))
 }
 
 // cleaned gives b cleaned by the conventions of the paragraph's builder,
@@ -1210,9 +1211,9 @@ func (p *parser) cleaned(b []byte) []byte {
 	if clean.Plain(b) {
 		return b
 	}
-	var removed int
-	p.scratch, removed = clean.Append(p.scratch[:0], b, p.para.bt.Flags)
-	p.r.removed += removed
+	var n clean.Counts
+	p.scratch, n = clean.AppendCounts(p.scratch[:0], b, p.para.bt.Flags)
+	p.r.cleaned.Add(n)
 	return p.scratch
 }
 
@@ -1651,7 +1652,7 @@ func (p *parser) fieldLink(code []byte, typ string) string {
 	if typ != "HYPERLINK" {
 		return "" // the code is split only for a hyperlink
 	}
-	fields := strings.Fields(string(code))
+	fields := space.Fields(string(code))
 	if len(fields) < 2 || !strings.EqualFold(fields[0], "HYPERLINK") {
 		return ""
 	}
@@ -2098,7 +2099,7 @@ func (p *parser) drawing(deleted bool) {
 			id, hasID := s.Attr(ns.Rel, "id")
 			if dml.StartsProgram(act) {
 				acted = true
-				p.r.removed += actions.Add(act, p.rels[string(id)].Target)
+				p.r.cleaned.Add(actions.Add(act, p.rels[string(id)].Target))
 				continue
 			}
 			if hasID && s.Is(ns.Draw, "hlinkClick") && own == "" && media.Links(p.r.opts) {

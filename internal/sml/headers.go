@@ -72,8 +72,12 @@ func (sh *sheet) readHeaderFooter(s *xmlscan.Scanner) {
 			var tmp [256]byte
 			sh.raw = append(sh.raw[:0], unescape(tmp[:0], sh.raw)...)
 		}
-		text, removed := clean.String([]byte(headercode.Text(string(sh.raw))), clean.Prose)
-		sh.removed += removed
+		// Cleaned before its codes are read: headercode trims each section
+		// as Go trims white space, which takes a U+0085 at a section's end
+		// with it, and cleaned text holds none (it is the ellipsis).
+		cleaned, n := clean.StringCounts(sh.raw, clean.Prose)
+		sh.cleaned.Add(n)
+		text := headercode.Text(cleaned)
 		if t.text, t.end = text, s.Offset(); t.text != "" {
 			sh.pageTexts = append(sh.pageTexts, t)
 		}

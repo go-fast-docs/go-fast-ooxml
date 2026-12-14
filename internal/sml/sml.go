@@ -100,11 +100,11 @@ type Book struct {
 	lateMu      sync.Mutex
 	lateDamaged []string
 	lateBudget  bool
-	external    int        // links to other workbooks and files
-	removed     int        // control characters removed from shared strings
-	stringsFull bool       // the shared strings were cut off at their limit
-	unreadNames int        // formulas a binary workbook keeps outside its sheets (defined names, calculated fields) not read back
-	linkParts   []linkPart // the parts of a binary workbook's links to other files
+	external    int          // links to other workbooks and files
+	cleaned     clean.Counts // what cleaning the shared strings counted
+	stringsFull bool         // the shared strings were cut off at their limit
+	unreadNames int          // formulas a binary workbook keeps outside its sheets (defined names, calculated fields) not read back
+	linkParts   []linkPart   // the parts of a binary workbook's links to other files
 
 	// What the workbook stores and shows on no sheet (stored.go).
 	names       []definedName
@@ -260,13 +260,13 @@ func Open(pkg *opc.Package, main string, opts *gofastcore.Options, cfg Config) *
 		switch {
 		case ns.IsRel(rel.Type, ns.RelSharedStrings):
 			var full bool
-			var n int
+			var n clean.Counts
 			if bin {
 				loadBin(rel.Target, func(r *xlsb.Reader) { wb.strings, n, full = readBinaryStrings(r, wb.styles) })
 			} else {
 				load(rel.Target, func(s *xmlscan.Scanner) { wb.strings, n, full = readStrings(s, wb.styles.hasSymbolFont()) })
 			}
-			b.removed += n
+			b.cleaned.Add(n)
 			b.stringsFull = b.stringsFull || full
 		}
 	}
@@ -298,7 +298,9 @@ func (b *Book) readBook(main string, byID map[string]opc.Rel, load func(string, 
 					if bytes.Contains(v, []byte("_x")) {
 						v = unescape(nil, v)
 					}
-					ref.name, _ = clean.String(v, clean.Prose)
+					var n clean.Counts
+					ref.name, n = clean.StringCounts(v, clean.Prose)
+					b.docLost.Cleaned(n)
 				}
 				if v, ok := s.Attr(xmlscan.NoSpace, "state"); ok {
 					ref.hidden = string(v) == "hidden" || string(v) == "veryHidden"
@@ -442,9 +444,7 @@ func (b *Book) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	if msg := names.Message(warn.DamagedOne, warn.DamagedMany); msg != "" {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged, msg)
 	}
-	if b.removed > 0 {
-		add(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, strconv.Itoa(b.removed)+" in shared strings")
-	}
+	warn.Cleaned(add, b.cleaned, "the shared strings")
 	if b.budget && len(tallies) == 0 {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("no sheet was read"))
 	}
@@ -525,6 +525,8 @@ func (sh *sheet) limits() {
 		}
 		sh.part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, sh.cut+"; "+tail)
 	}
+	// What cleaning counted in names and values is said with the text's.
+	sh.cleaned.Add(sh.lost.TakeCleaned())
 	if sh.lost.Say(&sh.part) {
 		sh.capped = true
 	}
@@ -573,9 +575,7 @@ func (sh *sheet) close(hasText, hasImage bool) {
 	if sh.split > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTableRegionSplit, strconv.Itoa(sh.split)+" areas too thinly filled to be tables were written a row at a time")
 	}
-	if sh.removed > 0 {
-		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, strconv.Itoa(sh.removed))
-	}
+	warn.Cleaned(part.Warn, sh.cleaned, "")
 	if sh.unmapped > 0 {
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.Unmapped(sh.unmapped))
 	}

@@ -470,6 +470,36 @@ with warnings that say what could not.
   `input.stream_damaged`, `table.formula_no_value`, `table.region_split`,
   `input.decrypted` (go-fast-core v0.1.2). Only `ooxml.table_flattened`
   and `ooxml.integrity_mismatch` are this library's own.
+- **A code point from U+0080 to U+009F is read as the windows-1252
+  character of its value**, as in every go-fast library (go-fast-core's
+  README, Text conventions): U+0080 is the euro sign, U+0092 the
+  apostrophe, U+0085 the ellipsis, which is text and not white space or
+  a line end, and the five windows-1252 leaves undefined are U+FFFD;
+  none is removed. It is so in every text the library gives: paragraphs,
+  cells and shared strings, formulas, comments, a sheet's page headers
+  and footers, field codes, alternative text, names, the document
+  properties and what is in the stored part. `text.c1_read_as_windows_1252`
+  (warning) says how many, and `text.control_characters_removed` (info)
+  how many control characters with no meaning as text were removed
+  (the C0 controls and U+007F), both in go-fast-core's words
+  (`C1ReadAsWindows1252Message`, `ControlCharactersRemovedMessage`):
+  "3 characters in the range U+0080 to U+009F in the text were read as
+  the windows-1252 characters they stand for (U+0080, for example, as
+  the euro sign)". A part says it of its text ("the text"), with the
+  formulas, comments and other values read with it; the document of
+  the document properties ("the document properties"), of a workbook's
+  shared strings ("the shared strings") and of names and values its
+  parts share ("names and values": the names of sheets, number formats,
+  the authors of comments); the stored part of the custom properties
+  ("the custom properties"), of a template's building blocks ("the
+  building blocks") and of the rest it holds ("names and values"). Not
+  counted, though read by the same rule: a name or an address kept
+  through go-fast-core's bounded functions (`clean.Label`, `clean.Name`,
+  `clean.Address`: the name of a part, of a shape, of a form field, a
+  link's address), which give no count; the text of a list level's label;
+  the names of the sheets of a SpreadsheetML 2003 file; the values of a
+  binary workbook's pivot cache; and the alternative text of a picture
+  in a cell.
 - **`input.external_reference` counts the places in a file that refer
   outside it**, as every go-fast library counts them: each picture,
   object, field or action that does, and each reference of the file
@@ -1541,7 +1571,8 @@ asked for, gives no character; half of a surrogate pair with `\u` is
 U+FFFD, counted in `text.unmapped_glyphs` with the symbol fonts' codes; a
 byte windows-1252 leaves undefined (0x81, 0x8D, 0x8F, 0x90, 0x9D) is the
 control character of that number, as go-fast-core's `charset` decodes
-it, and is cleaned as all text is. A result that holds
+it, and is then read as every code point from U+0080 to U+009F in text
+is: written as U+FFFD and counted in `text.c1_read_as_windows_1252`. A result that holds
 text stays as it is, whatever the instruction says, and the instruction
 is kept as its note either way. A field in another's code shows nothing.
 

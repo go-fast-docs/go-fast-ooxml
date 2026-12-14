@@ -1,13 +1,13 @@
 package chart
 
 import (
-	"bytes"
 	"slices"
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
@@ -137,8 +137,8 @@ func (r *reader) label() {
 					r.buf = s.AppendText(r.buf)
 				}
 			}
-			line, removed := clean.String(bytes.TrimSpace(r.buf), clean.Prose)
-			r.removed += removed
+			line, n := clean.StringCounts(r.buf, clean.Prose)
+			r.cleaned.Add(n)
 			if line != "" {
 				lines = append(lines, line)
 			}
@@ -228,8 +228,8 @@ func (r *reader) title(space xmlscan.Space) string {
 			r.skip()
 		}
 	}
-	t, n := clean.String([]byte(b.String()), clean.Prose)
-	r.removed += n
+	t, n := clean.StringCounts([]byte(b.String()), clean.Prose)
+	r.cleaned.Add(n)
 	return t
 }
 
@@ -379,7 +379,7 @@ func (r *reader) ref() string {
 	if len(r.buf) > maxRef {
 		return ""
 	}
-	return strings.TrimSpace(string(r.buf))
+	return space.TrimString(string(r.buf))
 }
 
 // maxRef bounds a reference kept: a range of a sheet with a long name.

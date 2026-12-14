@@ -86,7 +86,8 @@ func (b *Book) binarySource(target string) (src cacheSource, ok bool) {
 				flags := f.U16()
 				f.Skip(18) // number format, SQL type, hierarchy, level, member properties
 				buf = f.String(buf[:0])
-				name, _ := clean.String(buf, clean.Prose)
+				name, cleaned := clean.StringCounts(buf, clean.Prose)
+				b.lost.Cleaned(cleaned)
 				if len(names) < maxCacheFields {
 					names = append(names, name)
 				}
@@ -200,7 +201,9 @@ func (b *Book) binaryFields(target string, lost *warn.Lost, note func(string, er
 				f.Skip(18)
 				buf = f.String(buf[:0])
 				var fd cacheField
-				fd.name, _ = clean.String(buf, clean.Prose)
+				var n clean.Counts
+				fd.name, n = clean.StringCounts(buf, clean.Prose)
+				lost.Cleaned(n)
 				fd.source = flags&0x04 != 0
 				fd.pack = 's'
 				fields = append(fields, fd)

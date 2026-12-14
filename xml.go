@@ -102,9 +102,7 @@ func (f *File) note2003(x *xmlindex.Index, meta props.Result, err error) {
 			"the document properties could not be read to their end; the properties read before the damage are kept")
 	}
 	f.opened = append(f.opened, meta.Warnings()...)
-	if meta.Removed > 0 {
-		warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, fmt.Sprintf("%d in document properties", meta.Removed))
-	}
+	cleaned(warn, meta.Cleaned, "the document properties")
 	if errors.Is(err, opc.ErrBudget) {
 		warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("the document properties are cut off there"))
 	}

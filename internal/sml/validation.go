@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
@@ -46,8 +48,8 @@ func (sh *sheet) readValidation(s *xmlscan.Scanner) {
 	said := false
 	for i, name := range validationAttrs {
 		if v, ok := s.Attr(xmlscan.NoSpace, name); ok && len(v) > 0 {
-			text, removed := trimmedText(nil, v)
-			sh.removed += removed
+			text, n := trimmedText(nil, v)
+			sh.cleaned.Add(n)
 			msg.texts[i] = strings.TrimSpace(string(text))
 			said = said || msg.texts[i] != ""
 		}
@@ -108,12 +110,12 @@ func (sh *sheet) readValidation(s *xmlscan.Scanner) {
 		case "formula1":
 			// The older kind holds the text here; the newer an xm:f.
 			sh.raw = s.AppendText(sh.raw[:0])
-			if f := bytes.TrimSpace(sh.raw); len(f) > 0 {
+			if f := space.Trim(sh.raw); len(f) > 0 {
 				v.source = string(f)
 			}
 		case "f":
 			sh.raw = s.AppendText(sh.raw[:0])
-			v.source = string(bytes.TrimSpace(sh.raw))
+			v.source = string(space.Trim(sh.raw))
 		case "sqref":
 			sh.raw = s.AppendText(sh.raw[:0])
 			v.ranges = sh.appendRanges(v.ranges, sh.raw)
@@ -158,9 +160,9 @@ func (sh *sheet) choices() []placed {
 	}
 	for i := range sh.lists {
 		v := &sh.lists[i]
-		text, removed := listText(sh.out[:0], v.source)
+		text, n := listText(sh.out[:0], v.source)
 		sh.out = text
-		sh.removed += removed
+		sh.cleaned.Add(n)
 		if len(text) == 0 {
 			continue
 		}
@@ -263,16 +265,16 @@ func firstOf(ranges []rect) rect {
 // as a string between quotes, the values separated by commas, a quote
 // inside doubled; the commas cannot be escaped. Anything else is a
 // reference or a formula, written with its "=".
-func listText(dst []byte, source string) ([]byte, int) {
-	removed := 0
+func listText(dst []byte, source string) ([]byte, clean.Counts) {
+	var counts clean.Counts
 	if len(source) < 2 || source[0] != '"' || source[len(source)-1] != '"' || strings.Contains(strings.ReplaceAll(source[1:len(source)-1], `""`, ""), `"`) {
 		dst = append(dst, '=')
 		start := len(dst)
-		dst, removed = trimmedText(dst, []byte(source))
+		dst, counts = trimmedText(dst, []byte(source))
 		if len(dst) == start {
-			return dst[:0], removed
+			return dst[:0], counts
 		}
-		return dst, removed
+		return dst, counts
 	}
 	inner := strings.ReplaceAll(source[1:len(source)-1], `""`, `"`)
 	start := len(dst)
@@ -282,9 +284,9 @@ func listText(dst []byte, source string) ([]byte, int) {
 			dst = append(dst, '\n')
 		}
 		mark := len(dst)
-		var n int
+		var n clean.Counts
 		dst, n = trimmedText(dst, []byte(value))
-		removed += n
+		counts.Add(n)
 		// A value is one line: the file cannot hold a line break in a
 		// value of a list, and one that did would read as two values.
 		for j := mark; j < len(dst); j++ {
@@ -296,7 +298,7 @@ func listText(dst []byte, source string) ([]byte, int) {
 			dst = dst[:at] // an empty value offers nothing
 		}
 	}
-	return dst, removed
+	return dst, counts
 }
 
 // allHidden reports whether every cell of the ranges is in a hidden row or

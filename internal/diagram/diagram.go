@@ -53,8 +53,11 @@ type Diagram struct {
 	Items []Item
 	// Drawn says the file has the drawing of the diagram, which places
 	// the nodes and says what is declared about their display.
-	Drawn   bool
-	Removed int // control characters taken out
+	Drawn bool
+	// Cleaned counts the control characters taken out and the code points
+	// from U+0080 to U+009F read as windows-1252 characters or replaced
+	// by U+FFFD.
+	Cleaned clean.Counts
 	// Lost counts what the reader's fixed bounds left out.
 	Lost warn.Lost
 	// External counts the places of the diagram that refer outside the
@@ -246,8 +249,8 @@ func (d *Diagram) model(s *xmlscan.Scanner, places *outside.Places, own map[stri
 							s.Skip()
 						}
 					}
-					t, n := clean.String(buf, clean.Prose)
-					d.Removed += n
+					t, n := clean.StringCounts(buf, clean.Prose)
+					d.Cleaned.Add(n)
 					if t != "" {
 						pa.text = t
 						p.paras = append(p.paras, pa)
@@ -353,7 +356,7 @@ func (d *Diagram) drawing(pkg *opc.Package, name string, pal *dml.Palette) (map[
 					}
 					t.Styles, t.Link, t.SlideNumber = false, nil, ""
 					t.Read(&s)
-					t.Removed, t.Unmapped = 0, 0
+					t.Cleaned, t.Unmapped = clean.Counts{}, 0
 					for _, p := range t.Paras {
 						sh.hidden = append(sh.hidden, p.Display)
 					}
@@ -525,7 +528,7 @@ func (d *Diagram) actions(s *xmlscan.Scanner, own map[string]opc.Rel, before []b
 		}
 		id, _ := s.Attr(ns.Rel, "id")
 		key = append(append(append(append(key, action...), 0), id...), 0)
-		d.Removed += lines.Add(action, own[string(id)].Target)
+		d.Cleaned.Add(lines.Add(action, own[string(id)].Target))
 	}
 	if len(key) == 0 || bytes.Equal(key, before) {
 		return key
