@@ -38,6 +38,14 @@ type Tally struct {
 	// script (javascript:, vbscript:); PrintFields, its PRINT fields,
 	// which send code to the printer.
 	External, Programs, Actions, FormMacros, MacroButtons, ScriptLinks, PrintFields int
+	// Rels is the part's relationships, which name the files embedded
+	// in it.
+	Rels []opc.Rel
+	// Part is the number of the part read, which embeds the files its
+	// Rels name (their Source.Origin). It is kept in 32 bits, beside the
+	// two switches, so that a Tally, which every part read allocates, is
+	// no larger for having Unknown.
+	Part int32
 	// Macros says the part is a sheet of macros.
 	Macros bool
 	// Limited says a limit cut the reading short, in this part or in
@@ -45,12 +53,6 @@ type Tally struct {
 	// depends on what else was being read at the time, so a document
 	// with a part so marked is read again, in order.
 	Limited bool
-	// Rels is the part's relationships, which name the files embedded
-	// in it.
-	Rels []opc.Rel
-	// Part is the number of the part read, which embeds the files its
-	// Rels name (their Source.Origin).
-	Part int
 	// Warnings are warnings about the document that the reader has
 	// made itself, and Children the embedded files it has extracted. A
 	// reader that leaves both to the caller sets neither.
