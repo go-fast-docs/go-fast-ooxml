@@ -351,7 +351,14 @@ with warnings that say what could not.
   and for text cut short, how many bytes: "(2 names, 90 bytes left out)".
   Names and labels that reach the output (authors, names of sheets and
   shapes, a cell's stored value) are kept to 4 KiB and said the same
-  way. What belongs to no part (sheets past the 65,536th, links to other
+  way. The 4 KiB, and an address's 8 KiB, bound the name as it is
+  written (go-fast-core's `clean.Label` and `clean.Address`), and the
+  bytes left out are counted as written too: a code point from U+0080
+  to U+009F, two bytes in the file, is written as a character of three,
+  so a name of 1,400 of them (2,800 bytes read, 4,200 written) is cut,
+  with 105 bytes left out; and a name whose bytes past the bound are
+  only control characters that cleaning removes is not cut, and nothing
+  is said of it. What belongs to no part (sheets past the 65,536th, links to other
   workbooks, document properties) is said on the document.
   `limit.exceeded` is the only code for a cut, so its absence means
   nothing was cut. What the XML scanner's own bounds cut (attributes past

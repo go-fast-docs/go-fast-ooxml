@@ -407,14 +407,32 @@ func (l *Lost) Merge(o *Lost) {
 // Name is clean.Name, counting a name it cuts.
 func (l *Lost) Name(s string) string {
 	v, cut := clean.NameCut(s)
-	l.cut(s, cut, MaxName, CapName)
+	if cut {
+		l.AddCut(CapName, 1, Over(s))
+	}
 	return v
 }
 
-// Over returns how many bytes a name is longer than Name keeps; 0 if it
-// is not.
+// Over returns how many bytes of a name the bound of Name and Label
+// leaves out, 0 if it cuts nothing: the bytes of the name as it is
+// written with no bound, less those kept. They are counted as written,
+// not as read, since cleaning can write more than it read (a code point
+// from U+0080 to U+009F, two bytes, is a character of three), and the
+// bound is on what is written: a name within the bound as read can be
+// cut, and one past it, whose bytes past the bound are control
+// characters that cleaning removes, is not.
 func Over(s string) int64 {
-	return max(int64(len(strings.TrimSpace(s))-MaxName), 0)
+	return over(s, MaxName)
+}
+
+// over is Over for a bound of limit bytes (clean.Bounded).
+func over(s string, limit int) int64 {
+	kept, cut := clean.Bounded(s, limit)
+	if !cut {
+		return 0
+	}
+	whole, _ := clean.Bounded(s, 3*len(s))
+	return int64(max(len(whole)-len(kept), 1))
 }
 
 // NameOver counts a name over the bound by over bytes (Over), where it is
@@ -428,23 +446,19 @@ func (l *Lost) NameOver(over int64) {
 // Label is clean.Label, counting a label it cuts.
 func (l *Lost) Label(s string) string {
 	v, cut := clean.LabelCut(s)
-	l.cut(s, cut, MaxName, CapName)
+	if cut {
+		l.AddCut(CapName, 1, Over(s))
+	}
 	return v
 }
 
 // Address is clean.Address, counting an address it cuts.
 func (l *Lost) Address(s string) string {
 	v, cut := clean.AddressCut(s)
-	l.cut(s, cut, MaxAddress, CapAddress)
-	return v
-}
-
-// cut counts s, which the bound cut where clean says it did, as about the
-// bytes it is longer than the bound.
-func (l *Lost) cut(s string, cut bool, limit int, c Cap) {
 	if cut {
-		l.AddCut(c, 1, int64(max(len(strings.TrimSpace(s))-limit, 1)))
+		l.AddCut(CapAddress, 1, over(s, MaxAddress))
 	}
+	return v
 }
 
 // Any reports whether anything was counted.
