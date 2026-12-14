@@ -651,3 +651,42 @@ func TestSpansChangeNothingElse(t *testing.T) {
 		t.Errorf("bold spans cover %q", got)
 	}
 }
+
+// The message that no part was selected counts what the file has in
+// words that agree with the count: "1 part", "1 sheet", "1 slide", and
+// "2 sheets".
+func TestNoPartsSelectedCountsInWords(t *testing.T) {
+	ctx := context.Background()
+	two := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "A", Data: xlRow(1, xlStr("A1", "a"))}, ooxmltest.Sheet{Name: "B", Data: xlRow(1, xlStr("A1", "b"))})
+	for _, c := range []struct {
+		name string
+		data []byte
+		want string
+		rows string
+	}{
+		{"docx", ooxmltest.Docx(ooxmltest.Para("x")).Bytes(), "the Word document has 1 part, numbered from 1", ""},
+		{"xlsx", ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1, xlStr("A1", "x"))}).Bytes(),
+			"the workbook has 1 sheet, numbered from 1", "sheet 5: the workbook has 1 sheet, numbered from 1"},
+		{"xlsx of two sheets", two.Bytes(), "the workbook has 2 sheets, numbered from 1", "sheet 5: the workbook has 2 sheets, numbered from 1"},
+		{"pptx", deck(ooxmltest.Slide{Shapes: box(2, 10, 10, 100, 40, "", dpara("", plain("x")))}).Bytes(), "the presentation has 1 slide, numbered from 1", ""},
+	} {
+		f, err := gofastooxml.OpenBytes(c.data, &gofastcore.Options{Parts: gofastcore.PartRange{First: 5, Last: 9}})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if _, err := f.Document(ctx); !errors.Is(err, gofastcore.ErrNoPartsSelected) || !strings.Contains(err.Error(), "gofastooxml: "+c.want+": ") {
+			t.Errorf("%s: Document: %v, want %q", c.name, err, c.want)
+		}
+		if _, err := f.Part(ctx, 5); !errors.Is(err, gofastcore.ErrNoPartsSelected) || !strings.Contains(err.Error(), "gofastooxml: part 5: "+c.want+": ") {
+			t.Errorf("%s: Part(5): %v, want %q", c.name, err, c.want)
+		}
+		if c.rows != "" {
+			for _, err := range f.Rows(ctx, 5, 10) {
+				if !errors.Is(err, gofastcore.ErrNoPartsSelected) || !strings.Contains(err.Error(), "gofastooxml: "+c.rows+": ") {
+					t.Errorf("%s: Rows(5): %v, want %q", c.name, err, c.rows)
+				}
+			}
+		}
+		f.Close()
+	}
+}

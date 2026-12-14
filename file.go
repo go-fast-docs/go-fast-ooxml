@@ -405,7 +405,7 @@ func (f *File) selection() (selected []int, asked int, err error) {
 		}
 	}
 	if len(selected) == 0 {
-		return nil, 0, fmt.Errorf("gofastooxml: the %s has %d %s, numbered from 1: %w", f.kind(), f.parts, f.noun, gofastcore.ErrNoPartsSelected)
+		return nil, 0, fmt.Errorf("gofastooxml: the %s has %s, numbered from 1: %w", f.kind(), counted(f.parts, f.noun), gofastcore.ErrNoPartsSelected)
 	}
 	asked = len(selected)
 	if limit := f.opts.Limits.MaxParts; limit > 0 && asked > limit {
@@ -734,6 +734,15 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	return doc, nil
 }
 
+// counted writes n of what noun names in the plural ("parts", "sheets",
+// "slides", "pages"): "3 sheets", and "1 sheet" for one.
+func counted(n int, noun string) string {
+	if n == 1 {
+		noun = strings.TrimSuffix(noun, "s")
+	}
+	return strconv.Itoa(n) + " " + noun
+}
+
 // capped is the warning that fewer parts are given than were asked for.
 func (f *File) capped(asked, given int) gofastcore.Warning {
 	return gofastcore.Warning{Code: gofastcore.WarnLimitExceeded, Severity: gofastcore.SeverityError,
@@ -792,7 +801,7 @@ func (f *File) Part(ctx context.Context, number int) (gofastcore.Part, error) {
 	ctx, done := f.tree(ctx)
 	defer done()
 	if number < 1 || number > f.parts {
-		return gofastcore.Part{}, fmt.Errorf("gofastooxml: part %d: the %s has %d %s, numbered from 1: %w", number, f.kind(), f.parts, f.noun, gofastcore.ErrNoPartsSelected)
+		return gofastcore.Part{}, fmt.Errorf("gofastooxml: part %d: the %s has %s, numbered from 1: %w", number, f.kind(), counted(f.parts, f.noun), gofastcore.ErrNoPartsSelected)
 	}
 	if err := ctx.Err(); err != nil {
 		return gofastcore.Part{}, err
@@ -850,7 +859,7 @@ func (f *File) Rows(ctx context.Context, number, band int) iter.Seq2[gofastcore.
 		case f.kind() != "workbook":
 			err = fmt.Errorf("gofastooxml: a %s has no rows: %w", f.kind(), gofastcore.ErrUnsupported)
 		case number < 1 || number > len(f.sheets):
-			err = fmt.Errorf("gofastooxml: sheet %d: the workbook has %d sheets, numbered from 1: %w", number, len(f.sheets), gofastcore.ErrNoPartsSelected)
+			err = fmt.Errorf("gofastooxml: sheet %d: the workbook has %s, numbered from 1: %w", number, counted(len(f.sheets), "sheets"), gofastcore.ErrNoPartsSelected)
 		default:
 			book = sess.src.(*sml.Book)
 			err = ctx.Err()
