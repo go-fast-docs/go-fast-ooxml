@@ -63,6 +63,7 @@ func (p *parser) deepTable(emit func(gofastcore.Block)) {
 	depth := s.Depth()
 	for {
 		at := s.Offset()
+		p.tokAt = s.Offset()
 		k := s.Next()
 		if isMarkup(k) {
 			k = p.pastMarkup(k)

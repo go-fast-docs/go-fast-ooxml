@@ -165,7 +165,10 @@ with warnings that say what could not.
   that runs a macro, however many it names, as go-fast-rtf and
   go-fast-msbin count it; one whose field has no code, and so no note,
   is counted in `input.unread_content` too ("field that runs a macro
-  (what it runs)", go-fast-rtf's words). What is
+  (what it runs)", go-fast-rtf's words). A content control's `choices`
+  note, and the `checked` block of its check box, record as their
+  location the bytes of the control's properties (`w:sdtPr`), which
+  hold the entries and the state. What is
   chosen, or typed, is the text the document shows. A ticked check box
   gives a block `checked` after its paragraph, as go-fast-odf gives a form
   control's state, with its name in `field` and `control` `checkbox`: a
@@ -1000,8 +1003,13 @@ always the note's own cell or cells.
 **Tables.** A table the workbook declares is one table block, with its
 header row. The other cells are grouped into blocks separated by empty rows
 and columns; those boundaries are a reading of the layout, so such tables
-have `origin: inferred`. Every block records its location on the sheet in
-`loc.range`, and a row for each row of it: row *i* of a table (from 0) is
+have `origin: inferred`. Every block of a worksheet's cells and of what is
+drawn on it records its location on the sheet in `loc.range`; a page
+header or footer, which stands at no cell, records the bytes of its
+element (`oddHeader`, `firstFooter`) in the sheet's part instead
+(`loc.path`, `loc.offset`, `loc.length`), as go-fast-odf gives the place
+of an element. A table has a row for each row of its range: row *i* of a
+table (from 0) is
 the first row of its `loc.range` plus *i*, and so `Table.RowLocs` is left
 empty for a workbook's tables (go-fast-msbin gives a `.xls` sheet's the
 same way). An area whose cells are so scattered that the rectangle around
@@ -1023,7 +1031,8 @@ block is its last (see "A table the limit ends in" above).
 A chart's table is not cells of the sheet: its `loc.range` is the cell the
 chart is anchored to, and its role is `chart` (see
 [Charts and SmartArt](#charts-and-smartart)). A chart sheet is a part with
-no cells; its chart's blocks have no `loc.range`.
+no cells; its chart's blocks have no `loc.range`: their location is the
+sheet's drawing part, which holds the chart's frame (`loc.path`).
 
 **Pivot tables.** A pivot table is the cells it fills, written when it was
 last laid out: they are read as one table, like a declared table, with the
@@ -1117,7 +1126,14 @@ included. `Width` and `Height` are the size of the slide in points, and
 every block that comes from a shape has `loc.bbox`: the shape's box on the
 slide, after the groups it is in have moved, scaled, turned and mirrored
 it. A placeholder that does not say where it is has the place of the
-placeholder it takes after, on the layout or the master.
+placeholder it takes after, on the layout or the master. A block of a
+shape with no box at all (it says none, and it takes after no
+placeholder that does) records the bytes of its shape's element in the
+slide's part instead (`loc.path`, `loc.offset`, `loc.length`). So do the
+blocks of a slide's notes page, in the notes page's part: a shape's box
+there is on the printed page, not on the slide, and is not given. A
+comment records the bytes of its element (`p:cm`, `p188:cm`; a reply,
+`p188:reply`) in the part of comments.
 
 | On the slide | In the model |
 |---|---|
@@ -1443,6 +1459,19 @@ is not judged.
 | `pivot_cache` | The records of an Excel pivot cache whose source is gone, as a table, and the formulas of calculated fields (`Margin: =Sales*0.1`) |
 | `field_code` | Every code of a Word field: a `note` of type `field` after the paragraph its field ends in (see below) |
 | `after_end` | Data appended after the end of the zip archive, where Office stops reading: its text, if it is text (UTF-8), up to 1 MiB. The stored part also carries `input.trailing_data`, which says how many bytes follow the end, whatever they are |
+
+A block of the stored part records where its data is in the file, in
+`loc.path` and, where it is one element, `loc.offset` and `loc.length`: a
+defined name the bytes of its `definedName` in the workbook's part (a
+binary workbook's, the part alone), a custom property those of its
+`property` in `docProps/custom.xml`, a document variable those of its
+`w:docVar` in Word's settings part; custom XML data its part, a VBA
+module the project's part (`vbaProject.bin`, a compound file the module
+is a stream of), an Excel 4 macro sheet its part. In a Flat OPC file the
+bytes of an element are given as every block's are there (see
+[Flat OPC](#flat-opc)), and a block whose location would be a whole part
+has none; in 2003's XML formats, whose parts are made in memory, these
+blocks have no location.
 
 **Field codes** in Word are the instructions of fields, whose results are
 the text: a page number (`PAGE`), a cross-reference, a table of contents,

@@ -50,6 +50,10 @@ type Result struct {
 	// not metadata given in the output: a Word document's pages, as
 	// Location.Page gives them, are checked against it.
 	Pages int
+	// CustomPart is the part the custom properties are read from, for
+	// the place of each (Prop.From, Prop.End); empty for those of a
+	// document of 2003's XML formats.
+	CustomPart string
 	// Custom holds the custom properties (Custom), in the order of the
 	// file: a property the author or a program defined, which
 	// go-fast-core gives as stored data (custom_property).
@@ -68,7 +72,12 @@ type KeptDate struct {
 
 // Prop is a custom property: its name as the file writes it, and its
 // value as text.
-type Prop struct{ Name, Value string }
+type Prop struct {
+	Name, Value string
+	// From and End are the bytes of its element in the part it is read
+	// from (Result.CustomPart), where they are known.
+	From, End int64
+}
 
 // Warnings returns what the bounds left out as limit.exceeded warnings,
 // one per bound.
@@ -138,6 +147,7 @@ func Custom(p *opc.Package) (Result, error) {
 	if !p.Has(custom) && p.Has(custom2003) {
 		return read(p, res, partReader{custom2003, readCustom2003})
 	}
+	res.CustomPart = custom
 	return read(p, res, partReader{custom, readCustom})
 }
 
@@ -278,7 +288,18 @@ func readApp(s *xmlscan.Scanner, res *Result) {
 
 func readCustom(s *xmlscan.Scanner, res *Result) {
 	n := 0
-	for s.Next() != xmlscan.EOF {
+	for {
+		at := s.Offset()
+		k := s.Next()
+		for k == xmlscan.Comment || k == xmlscan.PI || k == xmlscan.Doctype {
+			// Given only by a part read with Markup (opc's Again): read
+			// past, so that the place is the one a reading without it
+			// gives.
+			k = s.Next()
+		}
+		if k == xmlscan.EOF {
+			break
+		}
 		if s.Kind() != xmlscan.Start || s.Depth() != 2 || !s.Is(ns.CustomProps, "property") {
 			continue
 		}
@@ -300,7 +321,7 @@ func readCustom(s *xmlscan.Scanner, res *Result) {
 			continue
 		}
 		n++
-		res.Custom = append(res.Custom, Prop{Name: name, Value: v})
+		res.Custom = append(res.Custom, Prop{Name: name, Value: v, From: at, End: s.Offset()})
 	}
 }
 

@@ -328,6 +328,8 @@ type page struct {
 	s    xmlscan.Scanner
 	text dml.Text
 	full bool // the document has taken all the text it may hold
+	// shapeAt is where the token last read by next begins in the part.
+	shapeAt int64
 	// tableCuts is the tables of the slide the text ran out in.
 	tableCuts warn.TableCuts
 	// acts is what the actions of a master's or layout's placeholders do,
@@ -485,20 +487,28 @@ func (pg *page) onNoSlide(sh *props) bool {
 	return sh.ph.has && (pg.role == roleLayout || pg.role == roleMaster)
 }
 
-// inPart gives the blocks of a shape of a master, a layout, the notes
-// master or the handout master (from first on) its place in the part:
-// the part's name and the bytes of the shape's element, from from to
-// the scanner's offset, beside the box on the slide it has. A block
-// with a place of its own (what an action does) keeps it.
+// inPart gives the blocks of a shape (from first on) their place in the
+// part: the part's name and the bytes of the shape's element, from from
+// to the scanner's offset. A master's, a layout's, the notes master's
+// and the handout master's have it beside the box on the slide they
+// have. A notes page's blocks, whose shapes' boxes are a printed page's
+// and not the slide's, have it alone; and so has a slide's block whose
+// shape has no box (it says no place, and neither does a placeholder
+// it takes after). A block with a place of its own (what an action
+// does) keeps it.
 func (pg *page) inPart(first int, from int64) {
-	if !pg.sheetRole() || first >= len(pg.blocks) {
+	if first >= len(pg.blocks) {
 		return
 	}
+	sheet := pg.sheetRole()
 	at := partLoc(pg.p.pkg, pg.name, from, pg.s.Offset())
 	for i := first; i < len(pg.blocks); i++ {
 		b := &pg.blocks[i]
 		if b.Loc.Path != "" || b.Loc.Length != 0 {
 			continue
+		}
+		if !sheet && b.Loc.BBox != (gofastcore.Rect{}) {
+			continue // a slide's block, with its shape's box
 		}
 		b.Loc.Path, b.Loc.Offset, b.Loc.Length = at.Path, at.Offset, at.Length
 	}
@@ -673,12 +683,47 @@ func (pg *page) part() {
 	}
 }
 
+// next reads the next token of the page's part that is no comment,
+// processing instruction or declaration, and keeps where it begins
+// (shapeAt): the next unread byte before it was read, which for the
+// start tag of a shape is the end of what came before it.
+func (pg *page) next() xmlscan.Kind {
+	pg.shapeAt = pg.s.Offset()
+	k := pg.s.Next()
+	for isMarkup(k) {
+		k = pg.s.Next()
+	}
+	return k
+}
+
+// isMarkup reports whether k is a comment, a processing instruction or a
+// document type declaration, which only a part read with Markup gives
+// (opc's Again). A reader that takes the place of an element from the
+// offset before its token reads past them, so that the place is the one
+// a reading without Markup, which passes over them in the scanner,
+// gives.
+func isMarkup(k xmlscan.Kind) bool {
+	return k == xmlscan.Comment || k == xmlscan.PI || k == xmlscan.Doctype
+}
+
+// shapeFrom is where the element of the shape whose Start token is
+// current begins in the part. A master's or layout's part is read with
+// the places of its tokens; a slide's and a notes page's are not, and
+// the place is the one next kept.
+func (pg *page) shapeFrom() int64 {
+	if pg.sheetRole() {
+		from, _ := pg.s.Span()
+		return from
+	}
+	return pg.shapeAt
+}
+
 // items reads the shapes in the element whose Start token is current: a
 // shape tree, a group, or one of two alternative forms of a shape.
 func (pg *page) items(g *group) {
 	s := &pg.s
 	depth := s.Depth()
-	for s.Next() != xmlscan.EOF && s.Depth() >= depth {
+	for pg.next() != xmlscan.EOF && s.Depth() >= depth {
 		if s.Kind() != xmlscan.Start {
 			continue
 		}
@@ -769,7 +814,7 @@ func (pg *page) flat(g *group) {
 	hiddenAt := 0 // the depth of the outermost group marked hidden that is open, or 0
 	depth := s.Depth()
 	for {
-		k := s.Next()
+		k := pg.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < depth {
 			return
 		}
@@ -1031,7 +1076,7 @@ func (pg *page) sp(g *group) {
 	var sh props
 	defer pg.giveActions(&sh)
 	first := len(pg.blocks)
-	from, _ := s.Span() // the shape's element, for a master's blocks (inPart)
+	from := pg.shapeFrom() // the shape's element, for its blocks' place in the part (inPart)
 	title := false
 	var list *dml.ListStyle // of its text
 	depth := s.Depth()
@@ -1055,10 +1100,11 @@ func (pg *page) sp(g *group) {
 		}
 	}
 	pg.place(&sh, g)
+	// A master's shape: its blocks have their place in the part, and
+	// what its actions do follows them, in the same header or footer. A
+	// notes page's blocks, and a slide's with no box, have theirs too.
+	pg.inPart(first, from)
 	if pg.sheetRole() {
-		// A master's shape: its blocks have their place in the part, and
-		// what its actions do follows them, in the same header or footer.
-		pg.inPart(first, from)
 		pg.giveActions(&sh)
 	}
 	if (pg.role == roleNotesMaster || pg.role == roleHandout) && sh.ph.has && len(pg.blocks) > first {

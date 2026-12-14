@@ -83,6 +83,16 @@ func (c pair) docs(t *testing.T) (x, b string) {
 		}
 		CheckDocument(t, doc)
 		doc.Source = gofastcore.Source{}
+		// What names the file's own members is the file's, as its
+		// Source is: a block's place in a part (xl/workbook.xml and the
+		// bytes of an element there, xl/workbook.bin) is not compared.
+		// Its place on the sheet (Loc.Range) is.
+		for i := range doc.Parts {
+			for j := range doc.Parts[i].Blocks {
+				l := &doc.Parts[i].Blocks[j].Loc
+				l.Path, l.Offset, l.Length = "", 0, 0
+			}
+		}
 		out, _ := json.MarshalIndent(doc, "", " ")
 		return string(out)
 	}

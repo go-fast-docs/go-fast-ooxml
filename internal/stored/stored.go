@@ -131,15 +131,20 @@ func (s Source) Empty() bool {
 // Properties reads the custom properties into the part (go-fast-core's
 // stored kind custom_property), a block for each, "name: value", with
 // its name in Attrs["name"], in the order of the file; and says what the
-// bounds cut of them.
-func (s Source) Properties(p *Part) {
+// bounds cut of them. Each records the bytes of its element (property)
+// in the part of custom properties.
+func (s Source) Properties(pkg *opc.Package, p *Part) {
 	c := &s.custom
 	for _, prop := range c.Custom {
 		text := prop.Name + ": " + prop.Value
 		if prop.Value == "" {
 			text = prop.Name
 		}
-		if !p.Add(gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text,
+		var loc gofastcore.Location
+		if c.CustomPart != "" && prop.End > prop.From {
+			loc = pkg.PartLoc(c.CustomPart, prop.From, prop.End)
+		}
+		if !p.Add(gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Loc: loc,
 			Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredCustomProperty, gofastcore.AttrName: prop.Name}}) {
 			return
 		}
@@ -208,7 +213,9 @@ func (s Source) Macros(ctx context.Context, pkg *opc.Package, p *Part) {
 				p.Unread[warn.UnreadVBAModule]++
 				continue
 			}
-			if !p.Add(gofastcore.Block{Kind: gofastcore.KindCode, Text: code, Attrs: map[string]string{
+			// Its place: the VBA project's part, a compound file the
+			// module is a stream of.
+			if !p.Add(gofastcore.Block{Kind: gofastcore.KindCode, Text: code, Loc: pkg.PartPath(name), Attrs: map[string]string{
 				gofastcore.AttrStored: gofastcore.StoredMacro, gofastcore.AttrName: p.Lost.Name(m.Name)}, Language: "vba"}) {
 				return
 			}
@@ -231,7 +238,8 @@ func (s Source) XML(ctx context.Context, pkg *opc.Package, p *Part) {
 			continue
 		}
 		label := p.Lost.Label(path.Base(pkg.Written(name)))
-		b := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Attrs: map[string]string{
+		// Its place: the part of custom XML data, whose text it is.
+		b := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Loc: pkg.PartPath(name), Attrs: map[string]string{
 			gofastcore.AttrStored: gofastcore.StoredCustomXML, gofastcore.AttrName: label}}
 		if !p.Add(b) {
 			return

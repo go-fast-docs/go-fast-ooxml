@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 
+	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/opc"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/xmlindex"
@@ -247,4 +248,36 @@ func OpenFlat(r io.ReaderAt, size int64, lim Limits) (*Package, error) {
 		p.flatDamage = &FlatDamage{At: x.At, Parts: n, Err: x.Damage}
 	}
 	return p, nil
+}
+
+// PartLoc returns the place of the bytes from..end of the named part: in
+// the part, named, or in the file itself where the part is read where it
+// stands (a Flat OPC file's); none where the part is made in memory or
+// its name is no path. The part is named as the archive writes it, with
+// its own capitals (Written), so that a reader can open it by that name.
+func (p *Package) PartLoc(name string, from, end int64) gofastcore.Location {
+	l := gofastcore.Location{Path: p.Written(name), Offset: from, Length: max(end-from, 0)}
+	switch base, ok := p.FileOffset(name); {
+	case ok:
+		l.Path, l.Offset = "", l.Offset+base
+	case p.OneFile() && !p.Flat():
+		return gofastcore.Location{}
+	}
+	if l.Path != "" && !gofastcore.PathOK(l.Path) {
+		return gofastcore.Location{}
+	}
+	return l
+}
+
+// PartPath returns the place of the named part as a whole: its name, as
+// the archive writes it; none where the part is no member of an archive
+// (a part of a Flat OPC or Office 2003 file) or its name is no path.
+func (p *Package) PartPath(name string) gofastcore.Location {
+	if p.OneFile() {
+		return gofastcore.Location{}
+	}
+	if written := p.Written(name); gofastcore.PathOK(written) {
+		return gofastcore.Location{Path: written}
+	}
+	return gofastcore.Location{}
 }

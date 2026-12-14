@@ -1630,7 +1630,7 @@ func TestPowerPointPaperMasterActions(t *testing.T) {
 	}
 	want := []string{
 		`paragraph "Slide text"  `,
-		`note "Say this."  `,
+		`note "Say this."  ppt/notesSlides/notesSlide1.xml`,
 		`header "Run it now"  ppt/notesMasters/notesMaster1.xml`,
 		`code "Action start program: C:/tools/run.exe" macro ppt/notesMasters/notesMaster1.xml`,
 		`code "Action run macro: Notes.Hello\nAction run macro: Notes.Glow" macro ppt/notesMasters/notesMaster1.xml`,

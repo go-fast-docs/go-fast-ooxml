@@ -201,7 +201,7 @@ func Open(pkg *opc.Package, main string, opts *gofastcore.Options, cfg Config) *
 		for _, l := range b.linkParts {
 			loadBin(l.target, func(r *xlsb.Reader) { readLink(r, &wb.formulas.Links[l.index], &b.docLost) })
 		}
-		b.binaryNames(names)
+		b.binaryNames(names, main)
 	} else {
 		b.readBook(main, byID, load)
 	}
@@ -314,7 +314,7 @@ func (b *Book) readBook(main string, byID map[string]opc.Rel, load func(string, 
 				b.refs = append(b.refs, ref)
 				b.macroSheets = b.macroSheets || ref.kind == ns.RelMacrosheet || ref.kind == ns.RelIntlMacrosheet
 			case s.Depth() == 2 && s.Is(ns.Sheet, "definedNames"):
-				b.readNames(s)
+				b.readNames(s, main)
 			case s.Depth() == 2 && s.Is(ns.Sheet, "pivotCaches"):
 				b.readCaches(s, byID)
 			}
@@ -635,12 +635,18 @@ func (sh *sheet) chartContent() (sawImage bool) {
 			continue
 		}
 		var saw bool
+		first := len(blocks)
 		blocks, saw = sh.drawing(rel.Target, blocks)
 		sawImage = sawImage || saw
-	}
-	// A chart sheet has no cells: its blocks have no place on one.
-	for i := range blocks {
-		blocks[i].block.Loc.Range = ""
+		// A chart sheet has no cells: its blocks have no place on one.
+		// Their place is the drawing part of the sheet, which holds the
+		// chart's frame and what is drawn beside it.
+		for i := first; i < len(blocks); i++ {
+			l := &blocks[i].block.Loc
+			if l.Range = ""; l.Path == "" && l.Length == 0 {
+				l.Path = sh.wb.pkg.PartPath(rel.Target).Path
+			}
+		}
 	}
 	sh.part.Blocks = sh.arrange(blocks)
 	return sawImage

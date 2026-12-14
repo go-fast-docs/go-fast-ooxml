@@ -24,15 +24,29 @@ import (
 type definedName struct {
 	name    string // with its sheet in front, for a name local to a sheet
 	formula string
+	// loc is its place: the bytes of its element (definedName) in the
+	// workbook's part; a binary workbook's names have the part alone.
+	loc gofastcore.Location
 }
 
 // maxNames bounds the defined names kept from a workbook.
 const maxNames = warn.MaxNames
 
 // readNames reads definedNames in the workbook part.
-func (b *Book) readNames(s *xmlscan.Scanner) {
+func (b *Book) readNames(s *xmlscan.Scanner, main string) {
 	depth := s.Depth()
-	for s.Next() != xmlscan.EOF && s.Depth() >= depth {
+	for {
+		at := s.Offset()
+		k := s.Next()
+		for k == xmlscan.Comment || k == xmlscan.PI || k == xmlscan.Doctype {
+			// Given only by a part read with Markup (opc's Again): read
+			// past, so that the place is the one a reading without it
+			// gives.
+			k = s.Next()
+		}
+		if k == xmlscan.EOF || s.Depth() < depth {
+			break
+		}
 		if s.Kind() != xmlscan.Start || !s.Is(ns.Sheet, "definedName") {
 			continue
 		}
@@ -48,7 +62,7 @@ func (b *Book) readNames(s *xmlscan.Scanner) {
 		if name == "" || f == "" {
 			continue
 		}
-		b.names = append(b.names, definedName{name: name, formula: f})
+		b.names = append(b.names, definedName{name: name, formula: f, loc: b.wb.pkg.PartLoc(main, at, s.Offset())})
 		if isLocal {
 			b.localNames = append(b.localNames, localName{index: len(b.names) - 1, sheet: local})
 		}
@@ -83,7 +97,9 @@ func (b *Book) readStored(ctx context.Context) *unit.Result {
 			Attrs: map[string]string{gofastcore.AttrStored: what, gofastcore.AttrName: name}}
 	}
 	for _, n := range b.names {
-		if !p.Add(formula(n.name, n.name+": "+n.formula, gofastcore.StoredDefinedName)) {
+		block := formula(n.name, n.name+": "+n.formula, gofastcore.StoredDefinedName)
+		block.Loc = n.loc
+		if !p.Add(block) {
 			break
 		}
 	}
@@ -101,10 +117,11 @@ func (b *Book) readStored(ctx context.Context) *unit.Result {
 		if code == "" {
 			continue
 		}
-		p.Add(gofastcore.Block{Kind: gofastcore.KindCode, Text: code,
+		// Its place: the macro sheet's part.
+		p.Add(gofastcore.Block{Kind: gofastcore.KindCode, Text: code, Loc: b.wb.pkg.PartPath(ref.target),
 			Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro, gofastcore.AttrName: ref.name}, Language: "excel4"})
 	}
-	b.extra.Properties(p)
+	b.extra.Properties(b.wb.pkg, p)
 	b.extra.Macros(ctx, b.wb.pkg, p)
 	// The records of pivot caches whose source is gone.
 	for _, c := range b.caches {

@@ -83,13 +83,14 @@ type parser struct {
 
 	simple []simpleField // the simple fields (w:fldSimple) being read, innermost last
 
-	tables   int  // tables being read; notes wait until the outermost is out
-	inCell   int  // table cells being read: what is read in one becomes its text
-	wrote    int  // pieces of text written so far: a field whose result leaves it as it was has no result text
-	boxes    int  // text boxes being read
-	rubies   int  // rubies being read, one inside another
-	body     bool // the parser reads the main body, where a horizontal line is a thematic break
-	produced int  // text and images emitted so far, for alternate content
+	tables   int   // tables being read; notes wait until the outermost is out
+	inCell   int   // table cells being read: what is read in one becomes its text
+	wrote    int   // pieces of text written so far: a field whose result leaves it as it was has no result text
+	tokAt    int64 // where the token being read begins in the part: the next unread byte before it was read
+	boxes    int   // text boxes being read
+	rubies   int   // rubies being read, one inside another
+	body     bool  // the parser reads the main body, where a horizontal line is a thematic break
+	produced int   // text and images emitted so far, for alternate content
 	alts     []alternate
 	polls    int
 
@@ -709,6 +710,7 @@ func (p *parser) container(emit func(gofastcore.Block)) {
 	depth := s.Depth()
 	for {
 		at := s.Offset()
+		p.tokAt = at
 		k := s.Next()
 		if isMarkup(k) {
 			k = p.pastMarkup(k)
@@ -921,6 +923,7 @@ func (p *parser) paragraph(emit func(gofastcore.Block)) {
 	depth := s.Depth()
 	for {
 		at := s.Offset()
+		p.tokAt = at
 		k := s.Next()
 		if isMarkup(k) {
 			k = p.pastMarkup(k)
@@ -1425,6 +1428,7 @@ func (p *parser) run(deleted bool) {
 	depth := s.Depth()
 	for {
 		at := s.Offset()
+		p.tokAt = at
 		k := s.Next()
 		if isMarkup(k) {
 			k = p.pastMarkup(k)
@@ -1794,7 +1798,11 @@ func (p *parser) rubyRuns(deleted bool) {
 	s := &p.s
 	depth := s.Depth()
 	for {
+		p.tokAt = s.Offset()
 		k := s.Next()
+		if isMarkup(k) {
+			k = p.pastMarkup(k)
+		}
 		if k == xmlscan.EOF || (k == xmlscan.End && s.Depth() < depth) {
 			return
 		}
@@ -1901,7 +1909,11 @@ func (p *parser) deletion() {
 	p.para.bt.Flags = clean.Ligatures
 	depth := s.Depth()
 	for {
+		p.tokAt = s.Offset()
 		k := s.Next()
+		if isMarkup(k) {
+			k = p.pastMarkup(k)
+		}
 		if k == xmlscan.EOF || (k == xmlscan.End && s.Depth() < depth) {
 			break
 		}
@@ -1999,7 +2011,11 @@ func (p *parser) drawing(deleted bool) {
 	shapes := opened[:0]
 	depth := s.Depth()
 	for {
+		p.tokAt = s.Offset()
 		k := s.Next()
+		if isMarkup(k) {
+			k = p.pastMarkup(k)
+		}
 		if k == xmlscan.EOF || (k == xmlscan.End && s.Depth() < depth) {
 			break
 		}
@@ -2456,6 +2472,7 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 	depth := s.Depth()
 	for {
 		at := s.Offset()
+		p.tokAt = at
 		k := s.Next()
 		if isMarkup(k) {
 			k = p.pastMarkup(k)
@@ -2710,7 +2727,11 @@ func (p *parser) tableRow() ([]tableCell, rowProps) {
 	var props rowProps
 	depth := s.Depth()
 	for {
+		p.tokAt = s.Offset()
 		k := s.Next()
+		if isMarkup(k) {
+			k = p.pastMarkup(k)
+		}
 		if k == xmlscan.EOF || (k == xmlscan.End && s.Depth() < depth) {
 			return row, props
 		}
@@ -2830,6 +2851,7 @@ func (p *parser) formFieldData(f *formData) {
 // the block the control stands in.
 func (p *parser) sdtProps() {
 	s := &p.s
+	from := p.tokAt
 	var f formData
 	var tag string
 	depth := s.Depth()
@@ -2873,10 +2895,14 @@ func (p *parser) sdtProps() {
 	if f.name == "" {
 		f.name = tag
 	}
+	// Their place: the control's properties (w:sdtPr), which hold the
+	// entries and the state.
 	if b, ok := f.note(); ok {
+		b.Loc = p.loc(from)
 		p.after = append(p.after, b)
 	}
 	if b, ok := f.control(); ok {
+		b.Loc = p.loc(from)
 		p.after = append(p.after, b)
 	}
 }

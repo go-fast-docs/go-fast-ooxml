@@ -198,7 +198,7 @@ func (pg *page) pic(g *group) {
 	// A master's blocks have their place in the part: the bytes of the
 	// shape's element (inPart), before what its actions do.
 	shapeFirst := len(pg.blocks)
-	from, _ := s.Span()
+	from := pg.shapeFrom()
 	defer pg.inPart(shapeFirst, from)
 	depth := s.Depth()
 	for s.Next() != xmlscan.EOF && s.Depth() >= depth {
@@ -303,7 +303,7 @@ func (pg *page) frame(g *group) {
 	// A master's blocks have their place in the part: the bytes of the
 	// shape's element (inPart), before what its actions do.
 	shapeFirst := len(pg.blocks)
-	from, _ := s.Span()
+	from := pg.shapeFrom()
 	defer pg.inPart(shapeFirst, from)
 	choice := -1
 	object := false // it holds an OLE object
@@ -311,7 +311,7 @@ func (pg *page) frame(g *group) {
 	// is counted once (outside.Places.Again).
 	mark, held, holding := 0, outside.Hold{}, false
 	depth := s.Depth()
-	for s.Next() != xmlscan.EOF && s.Depth() >= depth {
+	for pg.next() != xmlscan.EOF && s.Depth() >= depth {
 		if s.Kind() != xmlscan.Start {
 			continue
 		}

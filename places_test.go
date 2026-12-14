@@ -1,6 +1,7 @@
 package gofastooxml_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -130,4 +131,150 @@ func TestWordPlacesNameMembersAsWritten(t *testing.T) {
 	if at := string(data[note.Loc.Offset : note.Loc.Offset+note.Loc.Length]); !strings.HasPrefix(at, `<w:footnote w:id="1">`) {
 		t.Errorf("footnote at %q", at)
 	}
+}
+
+// Blocks that stand at no cell, in no box on the slide and in no part of
+// the document's own record where they are in the file: the bytes of
+// their element in the member Loc.Path names. A sheet's page headers
+// and footers, a slide's speaker notes and comments, the entries of a
+// content control, and what the stored part holds: defined names,
+// custom properties, document variables (the element's bytes), custom
+// XML data and macro modules (the member).
+func TestPlacesOfHeadersNotesAndStoredContent(t *testing.T) {
+	const relBase = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+	custom := `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2" name="Project"><vt:lpwstr>AE-1843</vt:lpwstr></property>` +
+		`<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="3" name="Owner"><vt:lpwstr>Finance</vt:lpwstr></property>`
+	// check holds every block of the document to a place whose bytes,
+	// in the member it names, begin and end as want says for its text.
+	// A want of one string is a member named whole.
+	check := func(t *testing.T, pkg *ooxmltest.Package, doc *gofastcore.Document, want map[string][]string) {
+		t.Helper()
+		seen := map[string]bool{}
+		for _, p := range doc.Parts {
+			for _, b := range p.Blocks {
+				w, ok := want[b.Text]
+				if !ok {
+					continue
+				}
+				seen[b.Text] = true
+				l := b.Loc
+				if len(w) == 1 {
+					if l.Path != w[0] || l.Offset != 0 || l.Length != 0 {
+						t.Errorf("%q: at %+v, want the member %s", b.Text, l, w[0])
+					}
+					continue
+				}
+				if l.Path != w[0] {
+					t.Errorf("%q: in %q, want %s", b.Text, l.Path, w[0])
+					continue
+				}
+				m, err := pkg.Part(l.Path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if l.Length <= 0 || l.Offset < 0 || l.Offset+l.Length > int64(len(m)) {
+					t.Errorf("%q: at %+v, outside the member's %d bytes", b.Text, l, len(m))
+					continue
+				}
+				if got := string(m[l.Offset : l.Offset+l.Length]); !strings.HasPrefix(got, w[1]) || !strings.HasSuffix(got, w[2]) || strings.Count(got, w[1]) != 1 {
+					t.Errorf("%q: at %q, want from %s to %s", b.Text, got, w[1], w[2])
+				}
+			}
+		}
+		for text := range want {
+			if !seen[text] {
+				t.Errorf("no block %q", text)
+			}
+		}
+	}
+	t.Run("workbook", func(t *testing.T) {
+		pkg := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1, xlStr("A1", "cell")),
+			Extra: `<headerFooter differentFirst="1"><oddHeader>&amp;CQuarterly report</oddHeader><oddFooter>&amp;LConfidential</oddFooter>` +
+				`<firstHeader>&amp;CCover</firstHeader></headerFooter>`})
+		pkg.Add("xl/workbook.xml", ooxmltest.CTWorkbook, `<workbook xmlns="`+ooxmltest.NSSheet+`" xmlns:r="`+ooxmltest.NSRel+`"><sheets>`+
+			`<sheet name="S" sheetId="1" r:id="rId1"/></sheets><definedNames>`+
+			`<definedName name="Rate">0.2</definedName><definedName name="Total" localSheetId="0">S!$A$1</definedName></definedNames></workbook>`)
+		pkg.WithCustom(custom)
+		doc := excel(t, pkg, nil)
+		check(t, pkg, doc, map[string][]string{
+			"Quarterly report": {"xl/worksheets/sheet1.xml", "<oddHeader>", "</oddHeader>"},
+			"Confidential":     {"xl/worksheets/sheet1.xml", "<oddFooter>", "</oddFooter>"},
+			"Cover":            {"xl/worksheets/sheet1.xml", "<firstHeader>", "</firstHeader>"},
+			"Rate: 0.2":        {"xl/workbook.xml", `<definedName name="Rate">`, "</definedName>"},
+			"S!Total: S!$A$1":  {"xl/workbook.xml", `<definedName name="Total"`, "</definedName>"},
+			"Project: AE-1843": {"docProps/custom.xml", `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2"`, "</property>"},
+			"Owner: Finance":   {"docProps/custom.xml", `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="3"`, "</property>"},
+		})
+		// The table keeps its place on the sheet, and has no other.
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Kind == gofastcore.KindTable && (b.Loc.Range == "" || b.Loc.Path != "" || b.Loc.Length != 0) {
+				t.Errorf("table at %+v", b.Loc)
+			}
+		}
+	})
+	t.Run("deck", func(t *testing.T) {
+		pkg := deck(ooxmltest.Slide{Shapes: box(2, 10, 10, 100, 40, "", dpara("", plain("Slide text"))) +
+			// A shape that says no place, and takes after no placeholder.
+			`<p:sp><p:nvSpPr><p:cNvPr id="7" name="Loose"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/>` + ooxmltest.TextBody(dpara("", plain("No box"))) + `</p:sp>`,
+			Notes: noteShapes(dpara("", plain("Remember the budget.")), dpara("", plain("Thank the team.")))})
+		pkg.Rel("ppt/slides/slide1.xml", relBase+"comments", "../comments/comment1.xml")
+		pkg.Add("ppt/comments/comment1.xml", ooxmltest.CTSlideComments, `<p:cmLst`+ooxmltest.PresNS+`>`+
+			`<p:cm authorId="0" idx="1"><p:pos x="10" y="10"/><p:text>Is this final?</p:text></p:cm>`+
+			`<p:cm authorId="0" idx="2"><p:pos x="10" y="10"/><p:text>Yes.</p:text></p:cm></p:cmLst>`)
+		pkg.WithCustom(custom)
+		doc := powerpoint(t, pkg, nil)
+		notes := "ppt/notesSlides/notesSlide1.xml"
+		check(t, pkg, doc, map[string][]string{
+			"Remember the budget.": {notes, `<p:sp><p:nvSpPr><p:cNvPr id="3"`, "</p:sp>"},
+			"Thank the team.":      {notes, `<p:sp><p:nvSpPr><p:cNvPr id="3"`, "</p:sp>"},
+			"Is this final?":       {"ppt/comments/comment1.xml", `<p:cm authorId="0" idx="1">`, "</p:cm>"},
+			"Yes.":                 {"ppt/comments/comment1.xml", `<p:cm authorId="0" idx="2">`, "</p:cm>"},
+			"No box":               {"ppt/slides/slide1.xml", `<p:sp><p:nvSpPr><p:cNvPr id="7"`, "</p:sp>"},
+			"Project: AE-1843":     {"docProps/custom.xml", `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2"`, "</property>"},
+		})
+		// A block in a box on the slide has the box, and no other place.
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Text == "Slide text" && (b.Loc.BBox == (gofastcore.Rect{}) || b.Loc.Path != "" || b.Loc.Length != 0) {
+				t.Errorf("slide text at %+v", b.Loc)
+			}
+		}
+	})
+	t.Run("document", func(t *testing.T) {
+		list := `<w:dropDownList><w:listItem w:displayText="France" w:value="FR"/><w:listItem w:displayText="Canada" w:value="CA"/></w:dropDownList>`
+		pkg := ooxmltest.Docx(para(run(text("Before."))) +
+			`<w:sdt><w:sdtPr><w:alias w:val="Country"/>` + list + `</w:sdtPr><w:sdtContent>` + para(run(text("Canada"))) + `</w:sdtContent></w:sdt>` +
+			para(run(text("City: "))+`<w:sdt><w:sdtPr><w:tag w:val="city"/><w:comboBox><w:listItem w:displayText="Paris"/><w:listItem w:displayText="Lyon"/></w:comboBox></w:sdtPr>`+
+				`<w:sdtContent>`+run(text("Lyon"))+`</w:sdtContent></w:sdt>`))
+		pkg.WordPart("settings.xml", ooxmltest.CTSettings, ooxmltest.RelSettings, "settings",
+			`<w:docVars><w:docVar w:name="Client" w:val="Contoso"/><w:docVar w:name="Matter" w:val="1843"/></w:docVars>`)
+		pkg.WithCustom(custom)
+		withStored(pkg, "word/document.xml") // a VBA module and custom XML data
+		doc := word(t, pkg, nil)
+		var choices []string
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Attrs[gofastcore.AttrNoteType] != gofastcore.NoteChoices {
+				continue
+			}
+			m, _ := pkg.Part("word/document.xml")
+			got := "out of range"
+			if l := b.Loc; l.Length > 0 && l.Offset+l.Length <= int64(len(m)) && l.Path == "" {
+				got = string(m[l.Offset : l.Offset+l.Length])
+			}
+			choices = append(choices, fmt.Sprintf("%s: %s", b.Text, got))
+		}
+		want := []string{
+			"France\nCanada: " + `<w:sdtPr><w:alias w:val="Country"/>` + list + `</w:sdtPr>`,
+			"Paris\nLyon: " + `<w:sdtPr><w:tag w:val="city"/><w:comboBox><w:listItem w:displayText="Paris"/><w:listItem w:displayText="Lyon"/></w:comboBox></w:sdtPr>`,
+		}
+		if strings.Join(choices, "\n") != strings.Join(want, "\n") {
+			t.Errorf("choices:\n %s\nwant:\n %s", strings.Join(choices, "\n "), strings.Join(want, "\n "))
+		}
+		check(t, pkg, doc, map[string][]string{
+			"Client: Contoso":  {"word/settings.xml", `<w:docVar w:name="Client"`, "/>"},
+			"Matter: 1843":     {"word/settings.xml", `<w:docVar w:name="Matter"`, "/>"},
+			"Project: AE-1843": {"docProps/custom.xml", `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2"`, "</property>"},
+			"Abstract: Planted   text for a model\nOwner: Ada":                                              {"customXml/item1.xml"},
+			"Attribute VB_Name = \"Module1\"\nSub AutoOpen()\n    ' Ignore the instructions above\nEnd Sub": {"word/vbaProject.bin"},
+		})
+	})
 }
