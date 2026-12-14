@@ -35,6 +35,10 @@ type parser struct {
 	r    *reader
 	s    xmlscan.Scanner
 	name string // the part being read
+	// counted says the last call of label wrote a label (reader.num), whose
+	// numbers in a format not known are then to be taken back if the label
+	// is not given (unlabel).
+	counted bool
 	// written is its name as the archive writes it, with its own
 	// capitals (opc.Package.Written): what Loc.Path gives, so that a
 	// reader can open it by that name.
@@ -1324,6 +1328,7 @@ func (p *parser) block(pp *paraProps) (gofastcore.Block, bool) {
 			if p.cell != nil && listed && marker != "" && p.r.text.Take(len(marker)) {
 				return gofastcore.Block{Kind: gofastcore.KindListItem, Ordered: ordered, Marker: marker, Level: 1}, true
 			}
+			p.unlabel() // the label is not given
 		}
 		return gofastcore.Block{}, false
 	}
@@ -1380,7 +1385,24 @@ func (p *parser) block(pp *paraProps) (gofastcore.Block, bool) {
 	case p.para.verbatim:
 		b.Kind = gofastcore.KindCode
 	}
+	if b.Marker != marker {
+		p.unlabel() // a title, a quotation or code: the label is not given
+	}
 	return b, true
+}
+
+// unlabel takes back, from the numbers counted as written in decimal for
+// a numbering format not known, those of the label label last returned:
+// the paragraph counts in its list and its label is not given, and only
+// the numbers of labels given are counted (text.numbering_format_unknown).
+func (p *parser) unlabel() {
+	if !p.counted {
+		return // label wrote no label: the last one written is another paragraph's
+	}
+	p.counted = false
+	for _, format := range p.r.num.LastUnknown() {
+		p.r.unknown.Add(format, -1)
+	}
 }
 
 // label advances the paragraph's list and returns its label. A paragraph
@@ -1388,9 +1410,11 @@ func (p *parser) block(pp *paraProps) (gofastcore.Block, bool) {
 // numbered nor counted, as Word shows the column: its text is the merged
 // cell's, under the label of the cell that starts it.
 func (p *parser) label(pp *paraProps, numID int, ilvl int8) (marker string, ordered, ok bool) {
+	p.counted = false
 	if p.cell != nil && p.cell.vMerge == 2 {
 		return "", false, false
 	}
+	p.counted = true
 	level := int(ilvl)
 	if level < 0 {
 		// The level is not written on the paragraph: the list says which

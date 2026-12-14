@@ -77,6 +77,11 @@ const (
 //	                          characters of their values (U+0085 as the
 //	                          ellipsis), those with none replaced by
 //	                          U+FFFD
+//	text.numbering_format_unknown
+//	                          numbers of a Word document's labels (list
+//	                          items, headings, notes) are in a numbering
+//	                          format that is not known, and were written
+//	                          in decimal
 //	input.unread_content      the document holds content of a kind this
 //	                          version does not read: a sound or video
 //	                          clip, an equation object (Equation Editor,

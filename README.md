@@ -507,6 +507,31 @@ with warnings that say what could not.
   the names of the sheets of a SpreadsheetML 2003 file; the values of a
   binary workbook's pivot cache; and the alternative text of a picture
   in a cell.
+- **A label number in a numbering format that is not known is written
+  in decimal, and flagged**: `text.numbering_format_unknown` (warning),
+  in go-fast-core's words (`numbering.UnknownFormats`), as every go-fast
+  library that numbers Word's lists says it: "3 label numbers in the
+  numbering format "hebrew1" were written in decimal, as the format is
+  not known", or, for several formats, each with its number. A Word
+  document names a level's format in `w:numFmt`, and a note's in
+  `w:footnotePr` and `w:endnotePr`; go-fast-core writes 13 of them as
+  they ask (`numbering.Known`: `decimal`, `decimalZero`, `upperRoman`,
+  `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`,
+  `ordinalText`, `decimalEnclosedCircle`, `chicago`, `bullet`, `none`)
+  and any other in decimal: the third item of a list numbered in Hebrew
+  letters has the label "3.". No number is missing and each has its
+  value; it is not written as the document shows it. Only the numbers
+  of labels given are counted, of list items, numbered headings and
+  notes, each number of a label of several ("3.1)" is two): a numbered
+  paragraph that counts in its list and gives no label (one with no
+  text, a title) is not. The body says it once, of all its labels; the
+  stored part says it of a template's building blocks. A table the
+  text limit cuts short may have had the labels of the rows left out
+  counted. The numbers PowerPoint, Excel and SmartArt text give list
+  items (DrawingML's `a:buAutoNum`) are not flagged yet: a scheme this
+  library does not write as it asks (`thaiAlphaPeriod`, `hebrew2Minus`,
+  `ea1ChsPeriod` and the like) is written in digits with a full stop,
+  silently.
 - **`input.external_reference` counts the places in a file that refer
   outside it**, as every go-fast library counts them: each picture,
   object, field or action that does, and each reference of the file
@@ -774,7 +799,12 @@ What is translated:
   the document; they become their parts. A paragraph's `w:listPr`
   (`w:ilvl`, `w:ilfo`) is `w:numPr`; `w:listDef` and `w:list` are
   `w:abstractNum` and `w:num`; a level's number format is a number
-  (`w:nfc`), translated into its name.
+  (`w:nfc`), translated into its name: the name `w:numFmt` has for the
+  code ([MS-OSHARED] 2.2.1.3, MSONFC: 0 to 59, and 255 for none), so
+  that 9 is `chicago`, 18 `decimalEnclosedCircle` and 45 `hebrew1`, and
+  a code the table does not have is `nfc` and the code (`nfc60`), a
+  name that is not known, flagged as above and never passed off as
+  decimal.
 - Footnotes, endnotes and comments are written where they are cited;
   they go into their parts, with a reference where they were. Headers and
   footers are written in their section's `w:sectPr`; they become parts the

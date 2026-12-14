@@ -712,33 +712,44 @@ func (t *translator) listPr(s *xmlscan.Scanner, p *part) {
 }
 
 // numFormat names a number format given as a number (w:nfc), as Word's
-// binary format numbers them.
+// binary format numbers them: the name ST_NumberFormat has for the code
+// ([MS-OSHARED] 2.2.1.3, MSONFC, which gives each code from 0 to 59 its
+// ST_NumberFormat equivalent, and 255 as no numbering), which is the name
+// a .docx gives the same format. A code the table does not have is
+// "nfc" and the code ("nfc60"): a name go-fast-core's numbering does
+// not know, so that its numbers, written in decimal, are counted and
+// flagged under it (text.numbering_format_unknown) as those of any
+// format not known are, and not passed off as decimal. A value that is
+// not a number from 0 to 255 is read as decimal, as it was.
 func numFormat(nfc string) string {
-	switch nfc {
-	case "0":
+	n, err := strconv.Atoi(nfc)
+	switch {
+	case err != nil || n < 0 || n > 255:
 		return "decimal"
-	case "1":
-		return "upperRoman"
-	case "2":
-		return "lowerRoman"
-	case "3":
-		return "upperLetter"
-	case "4":
-		return "lowerLetter"
-	case "5":
-		return "ordinal"
-	case "6":
-		return "cardinalText"
-	case "7":
-		return "ordinalText"
-	case "22":
-		return "decimalZero"
-	case "23":
-		return "bullet"
-	case "255":
+	case n < len(nfcNames):
+		return nfcNames[n]
+	case n == 255:
 		return "none"
 	}
-	return "decimal"
+	return "nfc" + strconv.Itoa(n)
+}
+
+// nfcNames are the ST_NumberFormat names of the MSONFC codes 0 to 59, in
+// the order of [MS-OSHARED] 2.2.1.3. Code 40 (msonfcChnDbNum4) is
+// decimal there.
+var nfcNames = [...]string{
+	"decimal", "upperRoman", "lowerRoman", "upperLetter", "lowerLetter",
+	"ordinal", "cardinalText", "ordinalText", "hex", "chicago",
+	"ideographDigital", "japaneseCounting", "aiueo", "iroha", "decimalFullWidth",
+	"decimalHalfWidth", "japaneseLegal", "japaneseDigitalTenThousand", "decimalEnclosedCircle", "decimalFullWidth2",
+	"aiueoFullWidth", "irohaFullWidth", "decimalZero", "bullet", "ganada",
+	"chosung", "decimalEnclosedFullstop", "decimalEnclosedParen", "decimalEnclosedCircleChinese", "ideographEnclosedCircle",
+	"ideographTraditional", "ideographZodiac", "ideographZodiacTraditional", "taiwaneseCounting", "ideographLegalTraditional",
+	"taiwaneseCountingThousand", "taiwaneseDigital", "chineseCounting", "chineseLegalSimplified", "chineseCountingThousand",
+	"decimal", "koreanDigital", "koreanCounting", "koreanLegal", "koreanDigital2",
+	"hebrew1", "arabicAlpha", "hebrew2", "arabicAbjad", "hindiVowels",
+	"hindiConsonants", "hindiNumbers", "hindiCounting", "thaiLetters", "thaiNumbers",
+	"thaiCounting", "vietnameseCounting", "numberInDash", "russianLower", "russianUpper",
 }
 
 // lists translates w:lists into a numbering part.

@@ -82,6 +82,12 @@ type reader struct {
 	styles    *styles
 	numbering *numbering.Lists
 	num       numbering.Counter
+	// unknown counts the numbers of the labels given (of list items,
+	// headings and notes) that were written in decimal because their
+	// numbering format is not known (numbering.Known): num counts those
+	// of every label it writes, and a label that is then not given has
+	// its numbers taken back (unlabel).
+	unknown numbering.UnknownFormats
 	// levelLang is the language each numbering level's run properties
 	// tag, for the levels that tag one, and langs the language tags of
 	// the paragraph marks (labelLanguage).
@@ -167,6 +173,7 @@ func extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcor
 		delivered:     map[string]bool{},
 		children:      map[string]bool{},
 	}
+	r.num.Unknown = &r.unknown
 	rels, err := pkg.Rels(main)
 	r.noteErr(opc.RelsName(main), err)
 	byID := make(map[string]opc.Rel, len(rels))
@@ -789,6 +796,9 @@ func (r *reader) finish() {
 	if r.unmapped > 0 {
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs,
 			warn.Unmapped(r.unmapped))
+	}
+	if msg := r.unknown.Message(); msg != "" {
+		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextNumberingFormatUnknown, msg)
 	}
 	if r.clamped > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnHeadingLevelClamped, strconv.Itoa(r.clamped)+" headings deeper than level 6")

@@ -72,6 +72,7 @@ func (b *Body) buildingBlocks(ctx context.Context, p *stored.Part, res *unit.Res
 		delivered:     map[string]bool{},
 		children:      map[string]bool{},
 	}
+	r.num.Unknown = &r.unknown
 	rels, err := b.pkg.Rels(b.glossary)
 	r.noteErr(opc.RelsName(b.glossary), err)
 	byID := make(map[string]opc.Rel, len(rels))
@@ -116,6 +117,9 @@ func (b *Body) buildingBlocks(ctx context.Context, p *stored.Part, res *unit.Res
 	warn.Cleaned(p.Warn, r.cleaned, "the building blocks")
 	if r.unmapped > 0 {
 		p.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.Unmapped(r.unmapped))
+	}
+	if msg := r.unknown.Message(); msg != "" {
+		p.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextNumberingFormatUnknown, msg)
 	}
 	res.External += r.external
 	res.Programs += r.active
