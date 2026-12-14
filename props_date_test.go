@@ -60,3 +60,62 @@ func TestPropertyDateNotReadIsKept(t *testing.T) {
 		}
 	}
 }
+
+// When the document was last printed (cp:lastPrinted; o:LastPrinted in
+// Office 2003's XML formats) is in Metadata.Extra["printed"], as the
+// file writes it; one that is not a date that can be read is kept as
+// written there too, and said in the warning of the other dates. The
+// identifier of the core properties (dc:identifier) is in
+// Metadata.Extra["identifier"].
+func TestPropertyLastPrinted(t *testing.T) {
+	docx := func(printed string) []byte {
+		return ooxmltest.Docx(ooxmltest.Para("x")).
+			WithCore(`<dc:identifier>urn:uuid:1843</dc:identifier><cp:lastPrinted>` + printed + `</cp:lastPrinted>` +
+				`<dcterms:created xsi:type="dcterms:W3CDTF">2026-03-04T09:30:00Z</dcterms:created>`).Bytes()
+	}
+	ss := func(printed string) []byte {
+		return ssBook(`<DocumentProperties xmlns="urn:schemas-microsoft-com:office:office"><LastPrinted>` + printed + `</LastPrinted></DocumentProperties>` +
+			`<Worksheet ss:Name="S"><Table><Row><Cell><Data ss:Type="String">x</Data></Cell></Row></Table></Worksheet>`)
+	}
+	word := func(printed string) []byte {
+		return wordDoc(`<o:DocumentProperties><o:LastPrinted>`+printed+`</o:LastPrinted></o:DocumentProperties>`, `<w:p><w:r><w:t>x</w:t></w:r></w:p>`)
+	}
+	for _, c := range []struct {
+		name       string
+		data       []byte
+		value      string
+		identifier string
+		warning    string
+	}{
+		{"docx", docx("2026-03-01T09:21:44Z"), "2026-03-01T09:21:44Z", "urn:uuid:1843", ""},
+		{"docx, not a date", docx("1 mars 2026"), "1 mars 2026", "urn:uuid:1843", "the cp:lastPrinted of the core properties"},
+		{"SpreadsheetML 2003", ss("2005-11-02T08:15:00Z"), "2005-11-02T08:15:00Z", "", ""},
+		{"SpreadsheetML 2003, not a date", ss("02/11/2005"), "02/11/2005", "", "the o:LastPrinted of the document properties"},
+		{"WordprocessingML 2003", word("2004-06-30T17:00:00Z"), "2004-06-30T17:00:00Z", "", ""},
+	} {
+		doc, err := extract(t, c.data, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		ooxmltest.CheckDocument(t, doc)
+		if got := doc.Metadata.Extra["printed"]; got != c.value {
+			t.Errorf("%s: extra[printed] = %q, want %q", c.name, got, c.value)
+		}
+		if got := doc.Metadata.Extra["identifier"]; got != c.identifier {
+			t.Errorf("%s: extra[identifier] = %q, want %q", c.name, got, c.identifier)
+		}
+		var got []string
+		for _, w := range doc.Warnings {
+			if w.Code == gofastcore.WarnInputRepaired {
+				got = append(got, w.Message)
+			}
+		}
+		var want []string
+		if c.warning != "" {
+			want = []string{c.warning + ` is not a date that can be read; it is kept as written in Metadata.Extra["printed"]`}
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s: input.repaired %q, want %q", c.name, got, want)
+		}
+	}
+}

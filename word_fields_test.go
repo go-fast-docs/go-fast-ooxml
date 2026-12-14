@@ -276,3 +276,64 @@ func TestWordFieldType(t *testing.T) {
 	doc := word(t, ooxmltest.Docx(para(complexField(res("r"), `DDEAUTO"Excel" "C:\\book.xlsx" "R1C1"`))), nil)
 	expectWarning(t, doc, gofastcore.WarnInputActiveContent, gofastcore.SeverityInfo, "1 DDE field, which asks another program for data; none of it is run")
 }
+
+// A SYMBOL field whose result holds no text gives its character where
+// the field stands, as go-fast-rtf gives it: the font's character with
+// \f naming a symbol font, the code point with \u, the code in code
+// page 932 with \j, and else (\a or no switch) the byte in
+// windows-1252; the code in decimal, or in hexadecimal after 0x. The
+// field may have an empty result, no separator, or be a w:fldSimple. A
+// result that holds text stays as it is, and the instruction stays a
+// note. The character has the formatting of the run its field ends in.
+func TestWordSymbolFieldWithNoResult(t *testing.T) {
+	begin, sep, end := run(`<w:fldChar w:fldCharType="begin"/>`), run(`<w:fldChar w:fldCharType="separate"/>`), run(`<w:fldChar w:fldCharType="end"/>`)
+	code := func(c string) string {
+		return run(`<w:instrText xml:space="preserve">` + ooxmltest.EscapeXML(c) + `</w:instrText>`)
+	}
+	empty := func(c string) string { return begin + code(c) + sep + end }
+	sym := run(`<w:sym w:font="Wingdings" w:char="F0FC"/>`)
+	body := para(run(text("Tick "))+empty(` SYMBOL 252 \f "Wingdings" \s 11 `)+run(text(" done"))) +
+		para(run(text("No separator "))+begin+code(` SYMBOL 183 \f "Symbol" `)+end+run(text(" item"))) +
+		para(run(text("Simple "))+simpleField(` SYMBOL 254 \f "Wingdings" `, "")+run(text(" box"))) +
+		para(run(text("Euro "))+empty(` SYMBOL 8364 \u `)+run(text(", ansi "))+empty(` SYMBOL 233 \a `)+run(text(", hex "))+empty(` symbol 0xE9 `)+
+			run(text(", Shift-JIS "))+empty(` SYMBOL 0x82A0 \j `)+run(text(", ordinary font "))+empty(` SYMBOL 233 \f "Arial" `)) +
+		// A code the font has no character for; no code at all.
+		para(run(text("Unmapped "))+empty(` SYMBOL 0xF094 \f "Symbol" `)+run(text(", none "))+empty(` SYMBOL \f "Symbol" `)+run(text("."))) +
+		// A result that holds text stays as it is.
+		para(run(text("Result "))+begin+code(` SYMBOL 252 \f "Wingdings" `)+sep+sym+end+run(text(", text "))+
+			begin+code(` SYMBOL 252 \f "Wingdings" `)+sep+run(text("x"))+end+run(text(", simple "))+simpleField(` SYMBOL 252 \f "Wingdings" `, run(text("y")))) +
+		// In bold, where the field ends.
+		para(run(text("Bold "))+begin+code(` SYMBOL 183 \f "Symbol" `)+sep+run(`<w:rPr><w:b/></w:rPr><w:fldChar w:fldCharType="end"/>`)) +
+		// In the code of another field nothing is shown.
+		para(run(text("Nested "))+begin+code(` IF `)+empty(` SYMBOL 183 \f "Symbol" `)+code(` = "x" "a" "b" `)+sep+run(text("b"))+end)
+	doc := word(t, ooxmltest.Docx(body), &gofastcore.Options{Spans: true})
+	var got, notes []string
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Kind == gofastcore.KindNote {
+			notes = append(notes, b.Text)
+			continue
+		}
+		got = append(got, b.Text)
+		if b.Text == "Bold \u2022" && (len(b.Spans) != 1 || b.Spans[0].Style&gofastcore.StyleBold == 0 || b.Text[b.Spans[0].Start:b.Spans[0].End] != "\u2022") {
+			t.Errorf("the character of the field that ends in a bold run: spans %+v", b.Spans)
+		}
+	}
+	want := []string{"Tick \u2713 done", "No separator \u2022 item", "Simple \U0001f5f9 box",
+		"Euro \u20ac, ansi \u00e9, hex \u00e9, Shift-JIS \u3042, ordinary font \u00e9",
+		"Unmapped \ufffd, none .", "Result \u2713, text x, simple y", "Bold \u2022", "Nested b"}
+	if !slices.Equal(got, want) {
+		t.Errorf("text:\n %q\nwant:\n %q", got, want)
+	}
+	if len(notes) != 15 || notes[0] != `SYMBOL 252 \f "Wingdings" \s 11` {
+		t.Errorf("%d notes of field codes, the first %q", len(notes), notes)
+	}
+	var unmapped []string
+	for _, w := range doc.Parts[0].Warnings {
+		if w.Code == gofastcore.WarnTextUnmappedGlyphs {
+			unmapped = append(unmapped, w.Message)
+		}
+	}
+	if want := []string{"1 characters of a symbol font that have no character in Unicode appear as U+FFFD"}; !slices.Equal(unmapped, want) {
+		t.Errorf("text.unmapped_glyphs: %q, want %q", unmapped, want)
+	}
+}

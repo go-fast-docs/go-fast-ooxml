@@ -1,6 +1,7 @@
 package sml
 
 import (
+	"bytes"
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -23,6 +24,8 @@ type pageText struct {
 	kind   gofastcore.Kind
 	text   string
 	hidden bool // the sheet does not use it: an even page's where odd and even pages do not differ
+	// from and end are the bytes of its element in the sheet's part.
+	from, end int64
 }
 
 // readHeaderFooter reads headerFooter, whose Start is current.
@@ -35,12 +38,23 @@ func (sh *sheet) readHeaderFooter(s *xmlscan.Scanner) {
 		differFirst = isTrue(v)
 	}
 	depth := s.Depth()
-	for s.Next() != xmlscan.EOF && s.Depth() >= depth {
+	for {
+		at := s.Offset()
+		k := s.Next()
+		for k == xmlscan.Comment || k == xmlscan.PI || k == xmlscan.Doctype {
+			// Given only by a part read with Markup (opc's Again): read
+			// past, so that the place is the one a reading without it
+			// gives.
+			k = s.Next()
+		}
+		if k == xmlscan.EOF || s.Depth() < depth {
+			break
+		}
 		if s.Kind() != xmlscan.Start || s.Space() != ns.Sheet {
 			continue
 		}
 		local := string(s.Local())
-		var t pageText
+		t := pageText{from: at}
 		switch local {
 		case "oddHeader", "evenHeader", "firstHeader":
 			t.kind = gofastcore.KindHeader
@@ -51,10 +65,16 @@ func (sh *sheet) readHeaderFooter(s *xmlscan.Scanner) {
 			continue
 		}
 		t.hidden = strings.HasPrefix(local, "even") && !differOddEven || strings.HasPrefix(local, "first") && !differFirst
+		// The text is an ST_Xstring, as a cell's is: _x000D_ is a line end
+		// and _x005F_ an underscore that would otherwise start an escape.
 		sh.raw = s.AppendText(sh.raw[:0])
+		if bytes.Contains(sh.raw, []byte("_x")) {
+			var tmp [256]byte
+			sh.raw = append(sh.raw[:0], unescape(tmp[:0], sh.raw)...)
+		}
 		text, removed := clean.String([]byte(headercode.Text(string(sh.raw))), clean.Prose)
 		sh.removed += removed
-		if t.text = text; t.text != "" {
+		if t.text, t.end = text, s.Offset(); t.text != "" {
 			sh.pageTexts = append(sh.pageTexts, t)
 		}
 	}
@@ -74,7 +94,9 @@ func (sh *sheet) pageBlocks(kind gofastcore.Kind) []gofastcore.Block {
 			}
 			break
 		}
-		b := gofastcore.Block{Kind: kind, Text: t.text}
+		// Its place: the bytes of its element (oddHeader, firstFooter)
+		// in the sheet's part.
+		b := gofastcore.Block{Kind: kind, Text: t.text, Loc: sh.wb.pkg.PartLoc(sh.name, t.from, t.end)}
 		if t.hidden {
 			b.SetDisplayWhole(gofastcore.DisplayHidden)
 		}

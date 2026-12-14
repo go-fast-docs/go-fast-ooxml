@@ -668,3 +668,172 @@ func TestLongLinkTargets(t *testing.T) {
 		t.Errorf("an address of %d bytes is kept as %d bytes", len(endless), len(got))
 	}
 }
+
+// A table the text limit ends in keeps the rows read whole: the row
+// being read when the limit is reached is left out, the table is given
+// with the rows before it, and limit.exceeded says after which row it is
+// cut off, in go-fast-xml's words. A Word table's location is then its
+// element as far as the last row kept. A sheet, whose rows are read
+// before its tables are made, says "is cut off after its row N" of a
+// table that lost rows it had read, and "has its rows up to row N" of one
+// whose rows read are all there. The result is the same for any number
+// of workers.
+func TestTextLimitInATable(t *testing.T) {
+	const rows = 400
+	cell := func(r, c int) string { return fmt.Sprintf("row %04d, cell %c, %s", r, 'a'+c, strings.Repeat("x", 30)) }
+	var word, slide, sheet strings.Builder
+	for r := 1; r <= rows; r++ {
+		word.WriteString(`<w:tr>`)
+		var cells, xcells []string
+		for c := range 3 {
+			word.WriteString(`<w:tc>` + ooxmltest.Para(cell(r, c)) + `</w:tc>`)
+			cells = append(cells, tc(cell(r, c)))
+			xcells = append(xcells, xlStr(fmt.Sprintf("%c%d", 'A'+c, r), cell(r, c)))
+		}
+		word.WriteString(`</w:tr>`)
+		slide.WriteString(trow(cells...))
+		sheet.WriteString(xlRow(r, xcells...))
+	}
+	docx := ooxmltest.Docx(ooxmltest.Para("Before the table.") + `<w:tbl>` + word.String() + `</w:tbl>` + ooxmltest.Para("After the table."))
+	pptx := deck(ooxmltest.Slide{Shapes: box(2, 10, 10, 600, 40, "", dpara("", plain("Before the table."))) +
+		tableFrame(3, 10, 60, 600, 300, "", slide.String()) + box(4, 10, 400, 600, 40, "", dpara("", plain("After the table.")))})
+	xlsx := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: sheet.String()})
+	const reached = "the limit on text (Limits.MaxTextBytes) was reached; "
+	cutOff := func(n int) string { return fmt.Sprintf("the table is cut off after its row %d; ", n) }
+	stopped := func(n int) string {
+		return fmt.Sprintf("reading stopped inside a table, which has its rows up to row %d; rows after it, if the file has any, are not read; ", n)
+	}
+	// A row of the sheet takes its three cells and their text; the
+	// table's block BlockCost more.
+	rowCost := 3 * (gofastcore.CellCost + len(cell(1, 0)))
+	for _, c := range []struct {
+		name   string
+		data   []byte
+		tail   string
+		limits []int
+		// want is the sentence about the table for n rows kept; nil
+		// where the test works n out from the limit (the sheet).
+		want []func(int) string
+		kept []int
+	}{
+		{name: "Word", data: docx.Bytes(), tail: "the document is cut off there", limits: []int{3000, 8000, 20000, 40000}},
+		{name: "PowerPoint", data: pptx.Bytes(), tail: "the slide is cut off there", limits: []int{3000, 8000, 20000, 40000}},
+		// The rows read fill the limit to within the block's cost: the
+		// table loses the last of them. Then with room for the block:
+		// every row read is there.
+		{name: "Excel", data: xlsx.Bytes(), tail: "the sheet is cut off there",
+			limits: []int{100*rowCost + 100, 100*rowCost + gofastcore.BlockCost + 10},
+			want:   []func(int) string{cutOff, stopped}, kept: []int{99, 100}},
+	} {
+		last := 0
+		for i, limit := range c.limits {
+			var first string
+			for _, workers := range []int{1, 8} {
+				doc, err := extract(t, c.data, &gofastcore.Options{Workers: workers, Limits: gofastcore.Limits{MaxTextBytes: int64(limit)}})
+				if err != nil {
+					t.Fatalf("%s, limit %d: %v", c.name, limit, err)
+				}
+				ooxmltest.CheckDocument(t, doc)
+				if json := asJSON(t, doc); first == "" {
+					first = json
+				} else if json != first {
+					t.Errorf("%s, limit %d: the document differs with %d workers", c.name, limit, workers)
+				}
+				if workers != 1 {
+					continue
+				}
+				part := doc.Parts[0]
+				var table *gofastcore.Block
+				for k := range part.Blocks {
+					switch b := &part.Blocks[k]; {
+					case b.Table != nil:
+						table = b
+					case b.Text == "After the table.":
+						t.Errorf("%s, limit %d: the paragraph after the table is read", c.name, limit)
+					}
+				}
+				if table == nil {
+					t.Errorf("%s, limit %d: no table: the rows read before the limit are dropped", c.name, limit)
+					continue
+				}
+				n := len(table.Table.Rows)
+				if n == 0 || n >= rows || n < last {
+					t.Errorf("%s, limit %d: %d rows of %d (%d with a lower limit)", c.name, limit, n, rows, last)
+				}
+				last = n
+				for r, row := range table.Table.Rows {
+					if len(row) != 3 || row[0] != cell(r+1, 0) || row[1] != cell(r+1, 1) || row[2] != cell(r+1, 2) {
+						t.Errorf("%s, limit %d: row %d is %q", c.name, limit, r+1, row)
+						break
+					}
+				}
+				if got := documentCost(doc); got > limit {
+					t.Errorf("%s, limit %d: %d bytes taken", c.name, limit, got)
+				}
+				want := reached + cutOff(n) + c.tail
+				if c.want != nil {
+					want = reached + c.want[i](c.kept[i]) + c.tail
+				}
+				var got []string
+				for _, w := range part.Warnings {
+					if w.Code == gofastcore.WarnLimitExceeded {
+						got = append(got, w.Message)
+					}
+				}
+				if len(got) != 1 || got[0] != want {
+					t.Errorf("%s, limit %d, %d rows: limit.exceeded %q, want %q", c.name, limit, n, got, want)
+				}
+				if c.name == "Word" {
+					// Its bytes: the table's element as far as the last
+					// row kept.
+					xml, err := docx.Part("word/document.xml")
+					if err != nil {
+						t.Fatal(err)
+					}
+					l := table.Loc
+					if l.Offset <= 0 || l.Offset+l.Length > int64(len(xml)) {
+						t.Fatalf("Word, limit %d: table at %+v in %d bytes", limit, l, len(xml))
+					}
+					at := string(xml[l.Offset : l.Offset+l.Length])
+					if !strings.HasPrefix(at, "<w:tbl><w:tr>") || !strings.HasSuffix(at, "</w:tr>") || strings.Count(at, "<w:tr>") != n {
+						t.Errorf("Word, limit %d: the table's location holds %d rows of %d kept, from %.20q to %.20q", limit, strings.Count(at, "<w:tr>"), n, at, at[max(len(at)-20, 0):])
+					}
+					if rl := table.Table.RowLocs; len(rl) != n || rl[n-1].Offset+rl[n-1].Length != l.Offset+l.Length {
+						t.Errorf("Word, limit %d: %d row locations for %d rows, the last not where the table's ends", limit, len(rl), n)
+					}
+				}
+			}
+		}
+	}
+}
+
+// Two tables side by side on a sheet, both with every row read when the
+// reading of the rows stops at the text limit, are named together, in
+// the order of their blocks.
+func TestTextLimitInTwoTablesOfASheet(t *testing.T) {
+	const text = "forty-eight bytes of text in each of the cells.."
+	var sheet strings.Builder
+	for r := 1; r <= 300; r++ {
+		var cells []string
+		for _, c := range "ABDEF" { // column C is empty: two tables
+			cells = append(cells, xlStr(fmt.Sprintf("%c%d", c, r), text))
+		}
+		sheet.WriteString(xlRow(r, cells...))
+	}
+	// Room for 100 rows and the two blocks, not for the 101st row.
+	limit := 100*5*(gofastcore.CellCost+len(text)) + 2*gofastcore.BlockCost + 10
+	doc := excel(t, ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: sheet.String()}), &gofastcore.Options{Limits: gofastcore.Limits{MaxTextBytes: int64(limit)}})
+	var got []string
+	for _, b := range doc.Parts[0].Blocks {
+		got = append(got, fmt.Sprintf("%s %s %d rows", b.Kind, b.Loc.Range, len(b.Table.Rows)))
+	}
+	for _, w := range doc.Parts[0].Warnings {
+		got = append(got, w.Code+": "+w.Message)
+	}
+	want := []string{"table A1:B100 100 rows", "table D1:F100 100 rows",
+		"limit.exceeded: the limit on text (Limits.MaxTextBytes) was reached; reading stopped inside 2 tables, which have their rows up to rows 100, 100, " +
+			"in the order of their blocks; rows after those, if the file has any, are not read; the sheet is cut off there"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got:\n %s\nwant:\n %s", strings.Join(got, "\n "), strings.Join(want, "\n "))
+	}
+}

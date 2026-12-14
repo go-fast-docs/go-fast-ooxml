@@ -50,6 +50,10 @@ type Result struct {
 	// not metadata given in the output: a Word document's pages, as
 	// Location.Page gives them, are checked against it.
 	Pages int
+	// CustomPart is the part the custom properties are read from, for
+	// the place of each (Prop.From, Prop.End); empty for those of a
+	// document of 2003's XML formats.
+	CustomPart string
 	// Custom holds the custom properties (Custom), in the order of the
 	// file: a property the author or a program defined, which
 	// go-fast-core gives as stored data (custom_property).
@@ -68,7 +72,12 @@ type KeptDate struct {
 
 // Prop is a custom property: its name as the file writes it, and its
 // value as text.
-type Prop struct{ Name, Value string }
+type Prop struct {
+	Name, Value string
+	// From and End are the bytes of its element in the part it is read
+	// from (Result.CustomPart), where they are known.
+	From, End int64
+}
 
 // Warnings returns what the bounds left out as limit.exceeded warnings,
 // one per bound.
@@ -138,6 +147,7 @@ func Custom(p *opc.Package) (Result, error) {
 	if !p.Has(custom) && p.Has(custom2003) {
 		return read(p, res, partReader{custom2003, readCustom2003})
 	}
+	res.CustomPart = custom
 	return read(p, res, partReader{custom, readCustom})
 }
 
@@ -245,6 +255,11 @@ func readCore(s *xmlscan.Scanner, res *Result) {
 			extra(m, "category", v)
 		case space == ns.CoreProps && local == "contentStatus":
 			extra(m, "content_status", v)
+		case space == ns.CoreProps && local == "lastPrinted":
+			res.printed(v, "the cp:lastPrinted of the core properties")
+		case space == ns.DC && local == "identifier":
+			// The key go-fast-html gives an e-book's dc:identifier.
+			extra(m, "identifier", v)
 		}
 	}
 }
@@ -278,7 +293,18 @@ func readApp(s *xmlscan.Scanner, res *Result) {
 
 func readCustom(s *xmlscan.Scanner, res *Result) {
 	n := 0
-	for s.Next() != xmlscan.EOF {
+	for {
+		at := s.Offset()
+		k := s.Next()
+		for k == xmlscan.Comment || k == xmlscan.PI || k == xmlscan.Doctype {
+			// Given only by a part read with Markup (opc's Again): read
+			// past, so that the place is the one a reading without it
+			// gives.
+			k = s.Next()
+		}
+		if k == xmlscan.EOF {
+			break
+		}
 		if s.Kind() != xmlscan.Start || s.Depth() != 2 || !s.Is(ns.CustomProps, "property") {
 			continue
 		}
@@ -300,7 +326,7 @@ func readCustom(s *xmlscan.Scanner, res *Result) {
 			continue
 		}
 		n++
-		res.Custom = append(res.Custom, Prop{Name: name, Value: v})
+		res.Custom = append(res.Custom, Prop{Name: name, Value: v, From: at, End: s.Offset()})
 	}
 }
 
@@ -336,6 +362,18 @@ func (res *Result) date(v, key, what string) time.Time {
 		res.Dates = append(res.Dates, KeptDate{What: what, Key: key})
 	}
 	return t
+}
+
+// printed keeps when the document was last printed in Metadata.Extra
+// under "printed", the key go-fast-rtf gives an RTF file's \printim:
+// the date as the file writes it, in the W3CDTF form the properties
+// use. A value that is not a date that can be read is kept
+// as written too, and Warnings says so, as of the other dates.
+func (res *Result) printed(v, what string) {
+	if _, ok := parseTime(v); !ok {
+		res.Dates = append(res.Dates, KeptDate{What: what, Key: "printed"})
+	}
+	extra(&res.Metadata, "printed", v)
 }
 
 // Read2003 fills a Metadata from the properties of a document of Office
@@ -387,6 +425,8 @@ func read2003(s *xmlscan.Scanner, res *Result) {
 			extra(m, "app_version", v)
 		case "Template":
 			extra(m, "template", v)
+		case "LastPrinted":
+			res.printed(v, "the o:LastPrinted of the document properties")
 		}
 	}
 }

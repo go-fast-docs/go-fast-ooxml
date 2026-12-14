@@ -41,6 +41,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 	part := &res.Part
 	part.Kind, part.Number, part.Width, part.Height = gofastcore.PartSlide, index+1, p.width, p.height
 	pg.exceeded, pg.damaged, pg.cells, pg.full = false, nil, 0, false
+	pg.tableCuts = warn.TableCuts{}
 	// What the document may still hold of text is taken paragraph by
 	// paragraph as the slide, its notes and its comments are read.
 	room := gofastcore.TextBudgetFrom(ctx)
@@ -245,7 +246,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 
 	res.Damaged = pg.damaged
 	if pg.full {
-		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.TextLimitMessage("the slide is cut off there"))
+		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.TextLimitMessage(pg.tableCuts.Message("the slide is cut off there")))
 		res.Limited = true
 	}
 	if pg.exceeded {
@@ -427,6 +428,8 @@ func (pg *page) comments(name string, out []gofastcore.Block) []gofastcore.Block
 		depth        int
 		author, date []byte
 		modern       bool
+		at           int64 // where its element begins in the part
+		own          int   // its own block: its index in out, or among the replies held at its depth; -1 for none
 		from         int   // the comment's first block in out
 		id           int64 // the shape or group it is anchored to, if anchored
 		cp           int   // where the range of text it is anchored to begins, or -1
@@ -436,12 +439,29 @@ func (pg *page) comments(name string, out []gofastcore.Block) []gofastcore.Block
 	var held [][]gofastcore.Block
 	var raw []byte
 	for {
-		for s.Next() != xmlscan.EOF {
+		for {
+			at := s.Offset()
+			k := s.Next()
+			for isMarkup(k) {
+				k = s.Next()
+			}
+			if k == xmlscan.EOF {
+				break
+			}
 			switch s.Kind() {
 			case xmlscan.End:
 				if n := len(stack); n > 0 && s.Depth() < stack[n-1].depth {
 					o := stack[n-1]
 					stack = stack[:n-1]
+					// The comment's place: the bytes of its element (a
+					// reply's, of the reply) in the part of comments.
+					if l := partLoc(p.pkg, name, o.at, s.Offset()); o.own >= 0 {
+						if n == 1 && o.own < len(out) {
+							out[o.own].Loc = l
+						} else if n > 1 && o.own < len(held[n-1]) {
+							held[n-1][o.own].Loc = l
+						}
+					}
 					if len(stack) == 0 {
 						for _, replies := range held {
 							out = append(out, replies...)
@@ -462,7 +482,7 @@ func (pg *page) comments(name string, out []gofastcore.Block) []gofastcore.Block
 			case (s.Is(ns.Pres, "cm") || modern && (string(s.Local()) == "cm" || string(s.Local()) == "reply")) && len(stack) >= warn.MaxCommentDepth:
 				pg.lost.Add(warn.CapCommentDepth, 1)
 			case s.Is(ns.Pres, "cm") || modern && (string(s.Local()) == "cm" || string(s.Local()) == "reply"):
-				o := open{depth: s.Depth(), modern: modern, from: len(out), cp: -1}
+				o := open{depth: s.Depth(), modern: modern, from: len(out), cp: -1, at: at, own: -1}
 				if v, ok := s.Attr(xmlscan.NoSpace, "authorId"); ok {
 					if len(v) <= 64 {
 						o.author = append([]byte(nil), v...)
@@ -506,6 +526,9 @@ func (pg *page) comments(name string, out []gofastcore.Block) []gofastcore.Block
 				raw = s.AppendText(raw[:0])
 				o := &stack[len(stack)-1]
 				if b := block(raw, o.author, o.date); b.Text != "" {
+					if len(stack) == 1 {
+						o.own = len(out)
+					}
 					out = append(out, b)
 				}
 			case modern && string(s.Local()) == "txBody":
@@ -524,8 +547,10 @@ func (pg *page) comments(name string, out []gofastcore.Block) []gofastcore.Block
 				}
 				if level := len(stack); level == 1 {
 					// The comment itself: before the replies read so far.
+					o.own = len(out)
 					out = append(out, b)
 				} else {
+					o.own = len(held[level-1])
 					held[level-1] = append(held[level-1], b)
 				}
 			}

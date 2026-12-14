@@ -77,7 +77,15 @@ func (b *Body) readStored(ctx context.Context) *unit.Result {
 		} else {
 			n := 0
 			for {
-				for s.Next() != xmlscan.EOF && !p.Full() {
+				for !p.Full() {
+					at := s.Offset()
+					k := s.Next()
+					for isMarkup(k) {
+						k = s.Next()
+					}
+					if k == xmlscan.EOF {
+						break
+					}
 					if s.Kind() != xmlscan.Start || !s.Is(ns.Word, "docVar") || s.Depth() != 3 {
 						continue
 					}
@@ -99,7 +107,10 @@ func (b *Body) readStored(ctx context.Context) *unit.Result {
 					case label == "":
 						text = value
 					}
-					p.Add(gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text,
+					// Its place: the bytes of its element (w:docVar) in
+					// the settings part.
+					s.Skip()
+					p.Add(gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Loc: b.pkg.PartLoc(b.settings, at, s.Offset()),
 						Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredDocumentVariable, gofastcore.AttrName: label}})
 				}
 				if !b.pkg.Again(c) {
@@ -116,7 +127,7 @@ func (b *Body) readStored(ctx context.Context) *unit.Result {
 	if b.glossary != "" && !p.Full() {
 		b.buildingBlocks(ctx, p, res)
 	}
-	b.extra.Properties(p)
+	b.extra.Properties(b.pkg, p)
 	b.extra.Macros(ctx, b.pkg, p)
 	b.extra.XML(ctx, b.pkg, p)
 	b.extra.AfterEnd(b.pkg, p)

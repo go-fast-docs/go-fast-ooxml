@@ -87,9 +87,12 @@ type reader struct {
 	// the paragraph marks (labelLanguage).
 	levelLang map[*numbering.Level]string
 	langs     langTags
-	footnotes map[int]note
-	endnotes  map[int]note
-	comments  map[int]note
+	// separators holds what is typed in the separators and continuation
+	// notices of the footnotes and endnotes (separatorText).
+	separators []gofastcore.Block
+	footnotes  map[int]note
+	endnotes   map[int]note
+	comments   map[int]note
 
 	// How footnotes [0] and endnotes [1] are numbered: as the settings
 	// say, then as each section says, in order. A note's number is known
@@ -132,6 +135,7 @@ type reader struct {
 	text              *gofastcore.TextBudget // what the document may still hold of text
 	charts            []opc.Rel              // what the charts read embed: their workbooks
 	textCut           bool                   // the text budget ran out
+	tableCuts         warn.TableCuts         // the tables it ran out in
 	unread            map[string]int         // content of kinds that are not read
 }
 
@@ -331,6 +335,9 @@ func extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcor
 			r.part.Blocks = append(r.part.Blocks, once(r.readFurniture(f.name, gofastcore.KindFooter, off(f.name)), gofastcore.KindFooter)...)
 		}
 	}
+	// What is typed in the separators of the notes, after the footers.
+	r.part.Blocks = append(r.part.Blocks, r.separators...)
+	r.separators = nil
 	// The workbooks the charts embed are files the document embeds.
 	r.embedded(append(rels[:len(rels):len(rels)], r.charts...))
 	r.finish()
@@ -425,8 +432,10 @@ func (r *reader) readNotes(name, element string) map[int]note {
 		byID[rel.ID] = rel
 	}
 	p := r.newParser(name, byID)
+	separators := len(r.separators)
 	r.loadWith(name, &p.s, func() {
 		s := &p.s
+		r.separators = r.separators[:separators] // a part read again is read from its start
 		for {
 			at := s.Offset()
 			k := s.Next()
@@ -445,8 +454,18 @@ func (r *reader) readNotes(name, element string) map[int]note {
 			}
 			id, ok := intAttr(s, "id")
 			typ, _ := s.Attr(ns.Word, "type")
+			switch string(typ) {
+			case "separator", "continuationSeparator", "continuationNotice":
+				if element != "comment" {
+					// What stands between the text and its notes: a
+					// line Word draws (w:separator), which is layout
+					// and gives nothing, or text typed there.
+					r.separatorText(p)
+					continue
+				}
+			}
 			if !ok || len(typ) > 0 && string(typ) != "normal" {
-				s.Skip() // separators are layout, not notes
+				s.Skip() // no note that the text refers to
 				continue
 			}
 			var n note
@@ -476,6 +495,32 @@ func (r *reader) readNotes(name, element string) map[int]note {
 	})
 	r.external += p.places.Total(byID)
 	return notes
+}
+
+// separatorText reads the text typed in a footnote or endnote separator,
+// continuation separator or continuation notice (a w:footnote or
+// w:endnote of that w:type, whose Start is current):
+// "(continued on the next page)", a heading over the notes. Word prints
+// it on each page that has notes, as it prints a footer, and it is given
+// so: footer blocks after the document's footers, a block for each
+// paragraph, as a footer part's are (readFurniture), with the bytes of
+// its paragraph in the notes part. It is given as typed, a row of
+// underscores too. The line Word draws there (w:separator,
+// w:continuationSeparator) is no text and gives nothing.
+func (r *reader) separatorText(p *parser) {
+	p.container(func(b gofastcore.Block) {
+		if b.Kind == gofastcore.KindImage || b.Kind == gofastcore.KindNote || b.Kind == gofastcore.KindFootnote {
+			r.separators = append(r.separators, b)
+			return
+		}
+		text, spans, hidden := join([]gofastcore.Block{b})
+		if text == "" {
+			return
+		}
+		r.separators = append(r.separators, gofastcore.Block{Kind: gofastcore.KindFooter, Text: text, Spans: spans, Display: hidden, Loc: b.Loc})
+	})
+	r.separators = append(r.separators, p.after...)
+	p.after = p.after[:0]
 }
 
 func (r *reader) loadWith(name string, s *xmlscan.Scanner, read func()) {
@@ -659,7 +704,11 @@ func (r *reader) imageBlock(name, alt string) gofastcore.Block {
 // extractor: other Office files, and objects inserted from other programs.
 func (r *reader) embedded(rels []opc.Rel) {
 	// With no text left to take, the embedded files are listed, not read.
-	children, damaged, equations, err := media.Embedded(r.ctx, r.pkg, r.opts, rels, r.children, !r.budget && !r.text.Spent())
+	children, damaged, equations, past, err := media.Embedded(r.ctx, r.pkg, r.opts, rels, r.children, !r.budget && !r.text.Spent(), len(r.doc.Children))
+	if past > 0 {
+		// What belongs to no part is said on the document.
+		r.doc.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, warn.CapObjects.Message(int64(past)))
+	}
 	number := map[string]int{} // a member's number among the children
 	for i, c := range children {
 		if o := c.Source.Origin; o != nil {
@@ -712,7 +761,7 @@ func (r *reader) finish() {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("the document is cut off there"))
 	}
 	if r.textCut {
-		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.TextLimitMessage("the document is cut off there"))
+		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.TextLimitMessage(r.tableCuts.Message("the document is cut off there")))
 	}
 	r.lost.Say(part)
 	// The parts that could not be read to their end are said with those

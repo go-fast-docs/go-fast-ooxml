@@ -165,8 +165,16 @@ with warnings that say what could not.
   that runs a macro, however many it names, as go-fast-rtf and
   go-fast-msbin count it; one whose field has no code, and so no note,
   is counted in `input.unread_content` too ("field that runs a macro
-  (what it runs)", go-fast-rtf's words). What is
-  chosen, or typed, is the text the document shows. A ticked check box
+  (what it runs)", go-fast-rtf's words). A content control's `choices`
+  note, and the `checked` block of its check box, record as their
+  location the bytes of the control's properties (`w:sdtPr`), which
+  hold the entries and the state. What is
+  chosen, or typed, is the text the document shows: a legacy drop-down
+  field, which has no result text of its own, gives where it stands the
+  entry its data says is chosen (`w:ddList/w:result`, counted from 0),
+  else the one it starts with (`w:default`), else its first; an entry
+  the list does not have, or one with no text, gives nothing, and a
+  field that does have result text keeps that. A ticked check box
   gives a block `checked` after its paragraph, as go-fast-odf gives a form
   control's state, with its name in `field` and `control` `checkbox`: a
   legacy `FORMCHECKBOX` field (`w:ffData/w:checkBox`) and a check box
@@ -182,10 +190,29 @@ with warnings that say what could not.
   section may have parts of its own that say the same), as go-fast-msbin
   and go-fast-odf give them. One the document's settings switch off is
   given with the reason `hidden`.
+- **Text typed between a Word document's text and its notes is read**:
+  what an author typed in the separator of the footnotes or endnotes,
+  their continuation separator or their continuation notice
+  ("(continued on the next page)", a heading over the notes) is given
+  as `footer` blocks after the document's footers, a block for each
+  paragraph, with the bytes of the paragraph in the notes part
+  (`loc.path` `word/footnotes.xml` or `word/endnotes.xml`): Word prints
+  it on the pages that have notes, as it prints a footer. It is given as
+  typed, a row of underscores too; the line Word itself draws there
+  (`w:separator`, `w:continuationSeparator`) is no text and gives
+  nothing. go-fast-rtf and go-fast-msbin do not read theirs
+  (`\ftnsep`, `\ftncn` and the like).
 - **WordArt is text** (`v:textpath string`; a watermark is one): the
   shape's text, a paragraph a line after the paragraph it is anchored
   in, a line of the header in a header, as go-fast-msbin and go-fast-rtf
   give it.
+- **White space at the ends of a Word text element is kept only where
+  the element marks it**: spaces, tabs and line ends at the start and
+  the end of a `w:t` that does not itself carry `xml:space="preserve"`
+  are dropped, as ECMA-376 part 1, 17.3.3.31 states of them. Word writes
+  the attribute whenever a run begins or ends with a space; in a file
+  another program wrote without it, the words of two runs can so read
+  as one.
 - **Word paragraph styles say what a paragraph is** by go-fast-core's
   table of style names (`KindOfStyle`), the same for .docx, .doc, .rtf
   and OpenDocument: Title and Subtitle are headings of level 1 and 2
@@ -204,7 +231,12 @@ with warnings that say what could not.
   media type. An equation of Equation Editor or MathType (`Equation
   Native`) is no file: it is counted in `input.unread_content`
   ("equation"). An object is unwrapped even with no `Options.Child`, so
-  that it is listed by the name of the file it holds.
+  that it is listed by the name of the file it holds. A document lists
+  at most 4,096 embedded files, over all its parts, as go-fast-msbin,
+  go-fast-rtf, go-fast-odf and go-fast-pdf do: those past it are neither
+  listed nor read, and the document says how many with
+  `limit.exceeded`, in go-fast-msbin's words: "embedded objects past
+  4096 were not listed (204 objects)".
 - **A picture that is a link says where it links to** (`Image.Href`),
   whether or not `Options.Spans` is set: it is a field of the image, not
   a span (as go-fast-rtf gives it). It counts against the text a
@@ -259,7 +291,13 @@ with warnings that say what could not.
   with `input.repaired`, severity info: "the dcterms:created of the core
   properties is not a date that can be read; it is kept as written in
   Metadata.Extra["created"]", as go-fast-pdf and go-fast-odf say it of
-  theirs.
+  theirs. When the document was last printed (`cp:lastPrinted`;
+  `o:LastPrinted` in Office 2003's XML formats) is in
+  `Metadata.Extra["printed"]`, go-fast-rtf's key for it, as the file
+  writes it (`2026-03-01T09:21:44Z`); one that is not a date that can be
+  read is there as written too, with the same warning. The core
+  properties' `dc:identifier` is in `Metadata.Extra["identifier"]`,
+  go-fast-html's key for an e-book's; their `cp:version` is not read.
 - **A document holds at most `Limits.MaxTextBytes` of text**, 256 MiB by
   default, counted as often as it occurs and together with the files
   embedded in it. A small file can say a long text many times (one string
@@ -267,7 +305,38 @@ with warnings that say what could not.
   there with `limit.exceeded`. Every block counts 128 bytes besides its
   text, and every cell of a table 16, empty or not (core's `BlockCost` and
   `CellCost`): a file decides how many there are as freely as how long a
-  string is. A table with no room for all its rows keeps those that fit.
+  string is. **A table the limit ends in keeps the rows read whole.** A
+  table's room is taken row by row as its rows are read (a table read
+  whole has taken 128 bytes and 16 for each cell of its grid, besides
+  its text). In a Word document and on a slide the row being read when
+  the limit is reached is left out, a row being whole or not there at
+  all, and the table is given with the rows before it; the warning says
+  after which row, in go-fast-xml's words: "the limit on text
+  (Limits.MaxTextBytes) was reached; the table is cut off after its row
+  21; the document is cut off there" (on a slide "...; the slide is cut
+  off there"). N counts the rows of the block, header rows with them. A
+  table with no row before that one gives no block, and the warning
+  names no table. A Word table that is cut records as its location its
+  element as far as the last row kept (from `<w:tbl>` to that row's
+  `</w:tr>`): the bytes that were read into it. A table in a cell of
+  another table is that cell's text, so it is the outer table that is
+  cut, before the row of that cell. A sheet's rows are read before its
+  tables are made, so a sheet says one of two things, or both. Of a
+  table that lost rows it had read, for which there was no room: "the
+  table is cut off after its row 99; the sheet is cut off there". Of a
+  table that has every row read, the last of them the last row read
+  before reading stopped at the limit, where the reader does not know
+  whether the table goes on: "reading stopped inside a table, which has
+  its rows up to row 100; rows after it, if the file has any, are not
+  read; the sheet is cut off there". Several such tables (side by side
+  on a sheet) are named together, at most eight: "reading stopped inside
+  2 tables, which have their rows up to rows 100, 100, in the order of
+  their blocks; rows after those, if the file has any, are not read;
+  the sheet is cut off there". go-fast-xml ends these sentences with the
+  bytes of input left unread; this library counts no such figure (a
+  sheet's rows are all read before its tables are made) and ends them
+  with what is cut off, as it did. A chart's table, the building blocks
+  of the stored part and a Visio page keep their own sentences.
   The targets of links count as text does,
   each time a link is written: one address may be linked to any number of
   times. An address is kept whole up to 8 KiB. The other limits are in
@@ -934,6 +1003,13 @@ dialog names them (`&[Page]`, `&[Pages]`, `&[Date]`, `&[Time]`,
 `&[File]`, `&[Tab]`, `&[Path]`, `&[Picture]`), and what sets how the text
 looks (fonts, sizes, colours, bold) is left out, as go-fast-core's
 `headercode` reads the code, the same for go-fast-msbin's `.xls` sheets.
+Their text, and a sheet's name, are written as a cell's text is
+(ECMA-376's `ST_Xstring`): `_x000D_` is a line end, which the header a
+sensitivity label adds ends with, and `_x005F_` an underscore that would
+otherwise start such an escape (`_x005F_x000D_` is the text `_x000D_`).
+A name another program made that way for its own use (SharePoint's
+`Information_x0020_Type` for a property) is not such a string and is
+given as written.
 An even page's where odd and even pages do not differ, and a first page's
 where the first does not differ, are declared `hidden`.
 
@@ -957,8 +1033,13 @@ always the note's own cell or cells.
 **Tables.** A table the workbook declares is one table block, with its
 header row. The other cells are grouped into blocks separated by empty rows
 and columns; those boundaries are a reading of the layout, so such tables
-have `origin: inferred`. Every block records its location on the sheet in
-`loc.range`, and a row for each row of it: row *i* of a table (from 0) is
+have `origin: inferred`. Every block of a worksheet's cells and of what is
+drawn on it records its location on the sheet in `loc.range`; a page
+header or footer, which stands at no cell, records the bytes of its
+element (`oddHeader`, `firstFooter`) in the sheet's part instead
+(`loc.path`, `loc.offset`, `loc.length`), as go-fast-odf gives the place
+of an element. A table has a row for each row of its range: row *i* of a
+table (from 0) is
 the first row of its `loc.range` plus *i*, and so `Table.RowLocs` is left
 empty for a workbook's tables (go-fast-msbin gives a `.xls` sheet's the
 same way). An area whose cells are so scattered that the rectangle around
@@ -974,12 +1055,14 @@ of the cells is bounded by `Limits.MaxTextBytes`, counted each time it is
 used: a long string that a million cells refer to is small in the file and
 large in the result. A sheet that reaches a limit is cut off there, with
 `limit.exceeded`: a table it reaches keeps the rows that fit, as one
-block, and nothing after it continues.
+block, and nothing after it continues; the warning says which row of the
+block is its last (see "A table the limit ends in" above).
 
 A chart's table is not cells of the sheet: its `loc.range` is the cell the
 chart is anchored to, and its role is `chart` (see
 [Charts and SmartArt](#charts-and-smartart)). A chart sheet is a part with
-no cells; its chart's blocks have no `loc.range`.
+no cells; its chart's blocks have no `loc.range`: their location is the
+sheet's drawing part, which holds the chart's frame (`loc.path`).
 
 **Pivot tables.** A pivot table is the cells it fills, written when it was
 last laid out: they are read as one table, like a declared table, with the
@@ -1073,7 +1156,14 @@ included. `Width` and `Height` are the size of the slide in points, and
 every block that comes from a shape has `loc.bbox`: the shape's box on the
 slide, after the groups it is in have moved, scaled, turned and mirrored
 it. A placeholder that does not say where it is has the place of the
-placeholder it takes after, on the layout or the master.
+placeholder it takes after, on the layout or the master. A block of a
+shape with no box at all (it says none, and it takes after no
+placeholder that does) records the bytes of its shape's element in the
+slide's part instead (`loc.path`, `loc.offset`, `loc.length`). So do the
+blocks of a slide's notes page, in the notes page's part: a shape's box
+there is on the printed page, not on the slide, and is not given. A
+comment records the bytes of its element (`p:cm`, `p188:cm`; a reply,
+`p188:reply`) in the part of comments.
 
 | On the slide | In the model |
 |---|---|
@@ -1084,7 +1174,7 @@ placeholder it takes after, on the layout or the master.
 | Picture | `image`, with its description as text, unless `Options.Images` asks for none: then its description is a `note` of type `attribute` (`descr`) at the picture's place |
 | Date, footer and slide-number placeholders | `footer`. A slide-number field shows the slide's number |
 | Text the layout or the master has of its own | `header` if it is in the upper half of the slide, `footer` if in the lower; on every slide that uses it, once where layout and master repeat each other in the same place; with the reason `hidden` on a slide that switches it off (below). A slide-number field shows the slide's number |
-| Speaker's notes | The text of every shape of the slide's notes page, placeholders and text boxes alike: `note` blocks of type `speaker`, one for each paragraph, with its formatting and links (`Options.Spans`), in the order the shapes of a slide are read in (a placeholder that has no place of its own takes the notes master's). A table is a `table` block with the name of its frame, as on a slide. A slide-number field shows the slide's number. The frame of the picture of the slide, and the date and the page number, which PowerPoint fills in when it prints, are not read. go-fast-msbin reads the notes of a `.ppt` file the same way |
+| Speaker's notes | The text of every shape of the slide's notes page, placeholders and text boxes alike: `note` blocks of type `speaker`, one for each paragraph, with its formatting and links (`Options.Spans`), in the order the shapes of a slide are read in (a placeholder that has no place of its own takes the notes master's). A table is a `table` block with the name of its frame, as on a slide. A slide-number field shows the slide's number. The frame of the picture of the slide, and the date and the page number, which PowerPoint fills in when it prints, are not read: of the date placeholder, the date field (`a:fld`); text an author typed there instead, or beside the field, is read as notes. go-fast-msbin reads the notes of a `.ppt` file the same way |
 | Header and footer of the notes pages | `header` and `footer` blocks after a slide's notes: the notes page's own, or the notes master's, with the master's own text. A header or footer the master switches off (`p:hf`) has the reason `hidden`. A slide-number field in the notes master's header, footer or own text shows the number of the slide whose notes page it is behind, as go-fast-msbin fills it in; the handout master's shows what the file saved |
 | Header and footer of the handouts | `header` and `footer` blocks from the handout master, once, after the first slide. A slide-number field in them shows the first slide's number, as go-fast-msbin fills a `.ppt` file's |
 | Comments, in both the older and the threaded form | `note` blocks of type `comment`, with author and date; replies follow the comment. A threaded comment anchored to a shape or group follows that shape's or group's blocks. One anchored to a range of a shape's text follows the block holding the range's first character. Other comments come after the speaker's notes: those in the older form, placed at a point of the slide, those anchored to nothing, and those whose shape gives no block |
@@ -1400,6 +1490,19 @@ is not judged.
 | `field_code` | Every code of a Word field: a `note` of type `field` after the paragraph its field ends in (see below) |
 | `after_end` | Data appended after the end of the zip archive, where Office stops reading: its text, if it is text (UTF-8), up to 1 MiB. The stored part also carries `input.trailing_data`, which says how many bytes follow the end, whatever they are |
 
+A block of the stored part records where its data is in the file, in
+`loc.path` and, where it is one element, `loc.offset` and `loc.length`: a
+defined name the bytes of its `definedName` in the workbook's part (a
+binary workbook's, the part alone), a custom property those of its
+`property` in `docProps/custom.xml`, a document variable those of its
+`w:docVar` in Word's settings part; custom XML data its part, a VBA
+module the project's part (`vbaProject.bin`, a compound file the module
+is a stream of), an Excel 4 macro sheet its part. In a Flat OPC file the
+bytes of an element are given as every block's are there (see
+[Flat OPC](#flat-opc)), and a block whose location would be a whole part
+has none; in 2003's XML formats, whose parts are made in memory, these
+blocks have no location.
+
 **Field codes** in Word are the instructions of fields, whose results are
 the text: a page number (`PAGE`), a cross-reference, a table of contents,
 a merge field, an index entry (`XE "…"`), the branches of `IF`, a citation
@@ -1413,6 +1516,34 @@ header's or footer's. A field in another's code is written into that code
 in braces, as Word shows it (`IF { MERGEFIELD Title } = "Dr" …`), and its
 result, which nothing shows, is not text. An equation field (`EQ`) and a
 macro button (`MACROBUTTON`) show their codes' text.
+
+A `SYMBOL` field whose result holds no text, as Word writes one (an
+empty result between its separator and its end mark, no separator at
+all, or an empty `w:fldSimple`), gives its character in the text where
+the field stands, as go-fast-rtf gives it, with the formatting, the
+display reasons and the link of the run its end mark is in (a
+`w:fldSimple`, which has no run of its own, with none). The code is
+decimal, or hexadecimal after `0x`. With `\f "font"` naming Symbol,
+Wingdings, Wingdings 2, Wingdings 3 or Webdings, the character is the one
+the font draws for the code (go-fast-core's `symbol`; a code of 0x20 to
+0xFF, or of 0xF020 to 0xF0FF by its low byte), U+FFFD with
+`text.unmapped_glyphs` where the font has none; otherwise with `\u` it
+is the Unicode character of that code point, with `\j` the character of
+the code in code page 932 (one byte or two), and with `\a` or none of
+these the character of the byte in windows-1252 (a font `\f` names that
+is not one of the five is not looked at). A `.docx` states no code page
+for its document, as an RTF file's `\ansicpg` does, and Word's ANSI code
+page for the western languages is windows-1252: that is the one
+difference from go-fast-rtf, which reads the byte in the file's code
+page. `\h` and `\s` say nothing of the character. A field with no code
+that can be read, or with a code that is not a byte where a byte is
+asked for, gives no character; half of a surrogate pair with `\u` is
+U+FFFD, counted in `text.unmapped_glyphs` with the symbol fonts' codes; a
+byte windows-1252 leaves undefined (0x81, 0x8D, 0x8F, 0x90, 0x9D) is the
+control character of that number, as go-fast-core's `charset` decodes
+it, and is cleaned as all text is. A result that holds
+text stays as it is, whatever the instruction says, and the instruction
+is kept as its note either way. A field in another's code shows nothing.
 
 A field that refers outside the document or runs something is counted
 by its type, the first word of its code, whatever its case, read by

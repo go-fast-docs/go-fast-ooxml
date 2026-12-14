@@ -116,7 +116,14 @@ type sheet struct {
 	unread          map[string]int     // content of kinds that are not read
 	damaged         []string           // parts that could not be read to their end
 	cut             string             // why reading stopped early, if it did
-	ssNotes         []ssNote           // the comments of a SpreadsheetML 2003 sheet, read with its cells
+	// textStop says the reading of the rows stopped at the text limit,
+	// the row being read left out; lastKept is then the last row kept,
+	// plus one. tableCuts is the tables the limit fell in, for its
+	// warning (arrange).
+	textStop  bool
+	lastKept  int32
+	tableCuts warn.TableCuts
+	ssNotes   []ssNote // the comments of a SpreadsheetML 2003 sheet, read with its cells
 
 	// Of the row being read: the details kept, and those of them that
 	// are of cells that show nothing, which the row is charged for as
@@ -502,8 +509,10 @@ func (sh *sheet) rowDone(first int, row int32, hidden bool, textBytes int64) boo
 	// keepDetail counted of its formula and value. A cell that shows
 	// nothing has its CellCost too, in the table it is given in.
 	if sh.pending += textBytes + gofastcore.CellCost*int64(n); sh.pending > sh.room.Left() {
+		sh.textStop = true
 		return drop(gofastcore.TextLimitMessage(""))
 	}
+	sh.lastKept = max(sh.lastKept, row+1)
 	return true
 }
 

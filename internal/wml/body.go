@@ -2,6 +2,7 @@ package wml
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -82,11 +83,14 @@ type parser struct {
 
 	simple []simpleField // the simple fields (w:fldSimple) being read, innermost last
 
-	tables   int  // tables being read; notes wait until the outermost is out
-	boxes    int  // text boxes being read
-	rubies   int  // rubies being read, one inside another
-	body     bool // the parser reads the main body, where a horizontal line is a thematic break
-	produced int  // text and images emitted so far, for alternate content
+	tables   int   // tables being read; notes wait until the outermost is out
+	inCell   int   // table cells being read: what is read in one becomes its text
+	wrote    int   // pieces of text written so far: a field whose result leaves it as it was has no result text
+	tokAt    int64 // where the token being read begins in the part: the next unread byte before it was read
+	boxes    int   // text boxes being read
+	rubies   int   // rubies being read, one inside another
+	body     bool  // the parser reads the main body, where a horizontal line is a thematic break
+	produced int   // text and images emitted so far, for alternate content
 	alts     []alternate
 	polls    int
 
@@ -110,6 +114,8 @@ type field struct {
 	// form is what a form field's data (w:ffData) says: its name and the
 	// entries of a drop-down list.
 	form formData
+	// wrote is parser.wrote where the field began.
+	wrote int
 }
 
 // formData is the data of a form field or a content control that a
@@ -118,6 +124,14 @@ type field struct {
 type formData struct {
 	name    string
 	choices []string
+	// A legacy drop-down list (w:ddList): the entry it says is chosen
+	// (w:result) and the one it starts with (w:default), as counted from
+	// 0 among its entries, -1 where it does not say; entries holds the
+	// entries as the file lists them, one with no text too (choices
+	// leaves those out), up to maxChoices.
+	list            bool
+	result, initial int
+	entries         []string
 	// checkBox says it is a check box, and checked that it is ticked.
 	checkBox, checked bool
 	// entryMacro and exitMacro name the macros a legacy form field runs
@@ -199,6 +213,27 @@ func (f *formData) note() (b gofastcore.Block, ok bool) {
 	return b, true
 }
 
+// chosen is the entry a legacy drop-down list shows: the one w:result
+// names, else the one w:default names, else the first. ok is false
+// where it is no such list, or the entry named is not among those kept
+// of the list, or has no text: nothing is guessed.
+func (f *formData) chosen() (text string, ok bool) {
+	if !f.list {
+		return "", false
+	}
+	n := 0
+	switch {
+	case f.result >= 0:
+		n = f.result
+	case f.initial >= 0:
+		n = f.initial
+	}
+	if n >= len(f.entries) || f.entries[n] == "" {
+		return "", false
+	}
+	return f.entries[n], true
+}
+
 // maxChoices bounds the entries kept of one drop-down list.
 const maxChoices = warn.MaxChoices
 
@@ -212,6 +247,11 @@ type simpleField struct {
 	linked linkedResult
 	from   int64 // where its element begins in the part
 	note   int   // its note's index in parser.after, -1 for none
+	// symbol is the code of a SYMBOL field, whose character is written
+	// where the field ends if it holds no text; wrote is parser.wrote
+	// where it began.
+	symbol []byte
+	wrote  int
 }
 
 // linkedResult says what the result of a field holds that is counted in
@@ -253,7 +293,7 @@ func (p *parser) fieldChar() {
 			return
 		}
 		nested := p.inCode()
-		p.fields = append(p.fields, field{inCode: true, nested: nested, from: p.elemAt})
+		p.fields = append(p.fields, field{inCode: true, nested: nested, from: p.elemAt, wrote: p.wrote})
 	case "separate":
 		if p.deep > 0 {
 			return
@@ -298,6 +338,19 @@ func (p *parser) fieldChar() {
 		default:
 			if f.cut {
 				p.r.lost.Add(warn.CapFieldCode, 1)
+			}
+			if f.typ == "SYMBOL" && p.wrote == f.wrote && !p.inCode() {
+				// A SYMBOL field with no result text: its character,
+				// where the field stands.
+				p.symbolField(code)
+			}
+			if f.typ == "FORMDROPDOWN" && p.wrote == f.wrote && !p.inCode() {
+				// A drop-down form field has no result runs: the entry
+				// chosen is in its data, and is the text the document
+				// shows where the field stands.
+				if text, ok := f.form.chosen(); ok {
+					p.write([]byte(text))
+				}
 			}
 			at := len(p.after)
 			p.fieldNote(code)
@@ -460,6 +513,11 @@ func (p *parser) endSimple(depth int) {
 		p.simple = p.simple[:n-1]
 		if f.word != "" {
 			p.countField(f.word, f.linked, f.script)
+		}
+		if f.symbol != nil && p.wrote == f.wrote && !p.inCode() {
+			// A SYMBOL field with no result text: its character, where
+			// the field stands.
+			p.symbolField(f.symbol)
 		}
 		if f.note >= 0 && f.note < len(p.after) {
 			p.after[f.note].Loc = p.loc(f.from) // the element, its result in it
@@ -689,6 +747,7 @@ func (p *parser) container(emit func(gofastcore.Block)) {
 	depth := s.Depth()
 	for {
 		at := s.Offset()
+		p.tokAt = at
 		k := s.Next()
 		if isMarkup(k) {
 			k = p.pastMarkup(k)
@@ -901,6 +960,7 @@ func (p *parser) paragraph(emit func(gofastcore.Block)) {
 	depth := s.Depth()
 	for {
 		at := s.Offset()
+		p.tokAt = at
 		k := s.Next()
 		if isMarkup(k) {
 			k = p.pastMarkup(k)
@@ -938,7 +998,11 @@ func (p *parser) paragraph(emit func(gofastcore.Block)) {
 				// Counted when it ends, by what its result holds; its
 				// note is placed then.
 				if (w != "" || note >= 0) && len(p.simple) < maxFieldDepth {
-					p.simple = append(p.simple, simpleField{word: w, script: w == "HYPERLINK" && fieldcode.ScriptLink(code), depth: s.Depth(), from: at, note: note})
+					f := simpleField{word: w, script: w == "HYPERLINK" && fieldcode.ScriptLink(code), depth: s.Depth(), from: at, note: note, wrote: p.wrote}
+					if w == "SYMBOL" {
+						f.symbol = append([]byte(nil), code[:min(len(code), maxFieldCode)]...)
+					}
+					p.simple = append(p.simple, f)
 				}
 			}
 		}
@@ -1132,6 +1196,7 @@ func (p *parser) write(b []byte) {
 		return
 	}
 	p.open()
+	p.wrote++
 	bt := p.para.bt
 	removed := bt.Removed
 	bt.Append(b, blocktext.Keep)
@@ -1155,6 +1220,9 @@ func (p *parser) cleaned(b []byte) []byte {
 // or records it, for a ruby's guide.
 func (p *parser) writeClean(b []byte) {
 	p.open()
+	if len(b) > 0 {
+		p.wrote++
+	}
 	if p.guide != nil {
 		var span gofastcore.Span
 		if p.cur > 0 {
@@ -1397,6 +1465,7 @@ func (p *parser) run(deleted bool) {
 	depth := s.Depth()
 	for {
 		at := s.Offset()
+		p.tokAt = at
 		k := s.Next()
 		if isMarkup(k) {
 			k = p.pastMarkup(k)
@@ -1766,7 +1835,11 @@ func (p *parser) rubyRuns(deleted bool) {
 	s := &p.s
 	depth := s.Depth()
 	for {
+		p.tokAt = s.Offset()
 		k := s.Next()
+		if isMarkup(k) {
+			k = p.pastMarkup(k)
+		}
 		if k == xmlscan.EOF || (k == xmlscan.End && s.Depth() < depth) {
 			return
 		}
@@ -1873,7 +1946,11 @@ func (p *parser) deletion() {
 	p.para.bt.Flags = clean.Ligatures
 	depth := s.Depth()
 	for {
+		p.tokAt = s.Offset()
 		k := s.Next()
+		if isMarkup(k) {
+			k = p.pastMarkup(k)
+		}
 		if k == xmlscan.EOF || (k == xmlscan.End && s.Depth() < depth) {
 			break
 		}
@@ -1971,7 +2048,11 @@ func (p *parser) drawing(deleted bool) {
 	shapes := opened[:0]
 	depth := s.Depth()
 	for {
+		p.tokAt = s.Offset()
 		k := s.Next()
+		if isMarkup(k) {
+			k = p.pastMarkup(k)
+		}
 		if k == xmlscan.EOF || (k == xmlscan.End && s.Depth() < depth) {
 			break
 		}
@@ -2414,9 +2495,21 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 	var before []int
 	var hiddenRows []int // the rows whose own switch hides them, in order
 	headerRows, counting := 0, true
+	// The table is a block, and each of its cells takes room, filled or
+	// not; their text is taken paragraph by paragraph. The room is taken
+	// row by row as the rows are read (a table read whole has taken
+	// BlockCost and CellCost for each cell of its grid). Where the
+	// document has no room for a row, that row is left out, whole, the
+	// table is given with the rows before it, and the reading ends
+	// there. A grid far larger than its cells is written as text below,
+	// and is charged for no more than a grid that is not.
+	fit := warn.RowFit{Budget: p.r.text, Sparse: 4096}
+	cut := false
+	end := int64(-1) // where the last row kept ends, for a table that is cut
 	depth := s.Depth()
 	for {
 		at := s.Offset()
+		p.tokAt = at
 		k := s.Next()
 		if isMarkup(k) {
 			k = p.pastMarkup(k)
@@ -2440,6 +2533,12 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 		outer := p.firstPage
 		p.firstPage = 0
 		row, props := p.tableRow()
+		if errors.Is(s.Err(), warn.ErrText) {
+			// The text limit was reached in the row: it is left out.
+			cut = true
+			p.firstPage = max(outer, 0)
+			break
+		}
 		rowLoc := p.loc(at)
 		if p.inBody() {
 			// The page its first paragraph begins on.
@@ -2458,10 +2557,20 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 		} else {
 			counting = false
 		}
+		width := props.gridBefore
+		for _, c := range row {
+			width += c.span
+		}
+		if !fit.Add(width, len(row)) {
+			cut = true
+			s.Abort(warn.ErrText)
+			break
+		}
 		if props.hidden {
 			hiddenRows = append(hiddenRows, len(rows))
 		}
 		rows = append(rows, row)
+		end = s.Offset()
 		rowLocs = append(rowLocs, rowLoc)
 		before = append(before, props.gridBefore)
 	}
@@ -2491,6 +2600,11 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 	}
 	if cols > maxColumns || len(rows)*cols > 16*cells+4096 {
 		p.r.flattened++
+		if !cut {
+			// Written as text, its rows as paragraphs: it has no block
+			// or grid of its own to take room.
+			p.r.text.Return(fit.Taken)
+		}
 		// Each row is a line: its cells with a tab between, kept as they
 		// are (Keep), a cell the file declares not shown in a span with
 		// its reasons, which the builder places as it ends the line.
@@ -2521,19 +2635,10 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 		}
 		return
 	}
-	// The table is a block, and each of its cells takes room, filled or
-	// not; their text was taken paragraph by paragraph. A table the
-	// document has no room for in full keeps the rows that fit, and the
-	// reading ends there.
-	if fit := warn.FitRows(p.r.text, len(rows), cols); fit < len(rows) {
-		p.s.Abort(warn.ErrText)
-		if fit == 0 {
-			return
-		}
-		rows, before, rowLocs = rows[:fit], before[:fit], rowLocs[:fit]
-		headerRows = min(headerRows, fit)
-		n, _ := slices.BinarySearch(hiddenRows, fit)
-		hiddenRows = hiddenRows[:n]
+	if cut && p.inCell == 0 {
+		// A table in a cell of another is that cell's text, and the row
+		// of that cell is left out in its turn.
+		p.r.tableCuts.Cut(len(rows))
 	}
 	t := &gofastcore.Table{HeaderRows: min(headerRows, len(rows)), Rows: make([][]string, len(rows))}
 	var hidden gofastcore.Display
@@ -2637,6 +2742,11 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 	p.produced++
 	t.RowLocs = rowLocs
 	b := gofastcore.Block{Kind: gofastcore.KindTable, Table: t, Display: hidden, Loc: p.loc(from)}
+	if cut && b.Loc.Length > 0 {
+		// A table that is cut is its element as far as the last row it
+		// keeps: the bytes that were read into it.
+		b.Loc.Length = max(end-from, 0)
+	}
 	if p.inBody() {
 		b.Loc.Page = page
 	}
@@ -2654,7 +2764,11 @@ func (p *parser) tableRow() ([]tableCell, rowProps) {
 	var props rowProps
 	depth := s.Depth()
 	for {
+		p.tokAt = s.Offset()
 		k := s.Next()
+		if isMarkup(k) {
+			k = p.pastMarkup(k)
+		}
 		if k == xmlscan.EOF || (k == xmlscan.End && s.Depth() < depth) {
 			return row, props
 		}
@@ -2700,6 +2814,7 @@ func (p *parser) tableRow() ([]tableCell, rowProps) {
 		case s.Is(ns.Word, "tc"):
 			cell := cellProps{span: 1}
 			p.cell = &cell
+			p.inCell++
 			p.container(func(b gofastcore.Block) {
 				text := flatten([]gofastcore.Block{b})
 				if text == "" {
@@ -2714,6 +2829,7 @@ func (p *parser) tableRow() ([]tableCell, rowProps) {
 				// a whole when any of its text does.
 				cell.hidden |= b.Display
 			})
+			p.inCell--
 			p.cell = nil
 			row = append(row, tableCell{text: string(cell.text), span: cell.span, vMerge: cell.vMerge, hidden: cell.hidden})
 		default:
@@ -2737,17 +2853,33 @@ func (p *parser) formFieldData(f *formData) {
 			if v, ok := s.Attr(ns.Word, "val"); ok && f.name == "" {
 				f.name = p.r.lost.Name(string(v))
 			}
+		case "ddList":
+			f.list, f.result, f.initial = true, -1, -1
+		case "result":
+			// The entry chosen, counted from 0.
+			if v, ok := intAttr(s, "val"); ok && f.list && v >= 0 {
+				f.result = v
+			}
 		case "listEntry":
+			text := ""
 			if v, ok := s.Attr(ns.Word, "val"); ok {
-				p.choice(f, v)
+				text = p.choice(f, v)
+			}
+			if f.list && len(f.entries) < maxChoices {
+				// The entries are counted as the file lists them, one
+				// with no text too: w:result and w:default count so.
+				f.entries = append(f.entries, text)
 			}
 		case "checkBox":
 			f.checkBox = true
 		case "default":
-			// A check box's state where it says none of its own.
+			// A check box's state where it says none of its own; the
+			// entry a drop-down list starts with.
 			if f.checkBox {
 				v, _ := s.Attr(ns.Word, "val")
 				f.checked = f.checked || isOn(v)
+			} else if v, ok := intAttr(s, "val"); ok && f.list && v >= 0 {
+				f.initial = v
 			}
 		case "checked":
 			// Ticked, unless its value says not.
@@ -2772,6 +2904,7 @@ func (p *parser) formFieldData(f *formData) {
 // the block the control stands in.
 func (p *parser) sdtProps() {
 	s := &p.s
+	from := p.tokAt
 	var f formData
 	var tag string
 	depth := s.Depth()
@@ -2815,17 +2948,22 @@ func (p *parser) sdtProps() {
 	if f.name == "" {
 		f.name = tag
 	}
+	// Their place: the control's properties (w:sdtPr), which hold the
+	// entries and the state.
 	if b, ok := f.note(); ok {
+		b.Loc = p.loc(from)
 		p.after = append(p.after, b)
 	}
 	if b, ok := f.control(); ok {
+		b.Loc = p.loc(from)
 		p.after = append(p.after, b)
 	}
 }
 
 // choice keeps one entry of a drop-down list, cleaned; one with no text
-// is not kept, and those past maxChoices are counted.
-func (p *parser) choice(f *formData, v []byte) {
+// is not kept, and those past maxChoices are counted. It returns the
+// entry's text.
+func (p *parser) choice(f *formData, v []byte) string {
 	text := p.clean(v, clean.Prose)
 	switch {
 	case text == "":
@@ -2834,6 +2972,7 @@ func (p *parser) choice(f *formData, v []byte) {
 	default:
 		f.choices = append(f.choices, text)
 	}
+	return text
 }
 
 // wordArt adds the text of a WordArt shape (v:textpath string), a

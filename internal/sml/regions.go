@@ -57,6 +57,10 @@ const (
 // sheet are put in order.
 type placed struct {
 	row, col int32
+	// cut is the rows of a table that lost rows to the text limit; open
+	// the rows read of a table the reading of the sheet stopped in, at
+	// that limit. Zero for any other block.
+	cut, open int
 	// A table's last row and column: the cells it covers, from row, col.
 	r1, c1 int32
 	seq    int
@@ -135,6 +139,15 @@ func (sh *sheet) regions(declared []declaredTable) []placed {
 	sh.shown = len(b.out)
 	b.alone()
 	sh.nothing = len(b.out) - sh.shown
+	if last := sh.lastKept - 1; sh.textStop && last >= 0 {
+		// The reading of the rows stopped at the text limit: a table the
+		// last row kept is in may go on in the rows that were not read.
+		for i := range b.out {
+			if p := &b.out[i]; p.cut == 0 && p.row <= last && p.r1 >= last {
+				p.open = int(last-p.row) + 1
+			}
+		}
+	}
 	return b.out
 }
 
@@ -396,7 +409,11 @@ func (b *builder) table(g group, at *rect, headerRows int, name, role string) bo
 		block.Origin = gofastcore.OriginInferred
 	}
 	b.hide(&block, part)
-	b.out = append(b.out, placed{row: part.r0, col: part.c0, r1: part.r1, c1: part.c1, seq: len(b.out), block: block})
+	p := placed{row: part.r0, col: part.c0, r1: part.r1, c1: part.c1, seq: len(b.out), block: block}
+	if b.full {
+		p.cut = int(rows)
+	}
+	b.out = append(b.out, p)
 	return true
 }
 

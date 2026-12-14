@@ -152,6 +152,33 @@ func TestExcelHeadersAndFooters(t *testing.T) {
 	}
 }
 
+// A page header or footer and a sheet's name are ST_Xstring, as a cell's
+// text is: _x000D_ is a line end, as a sensitivity label writes at the
+// end of the header it adds, and _x005F_ an underscore that would
+// otherwise start such an escape. A name local to the sheet has the
+// sheet's name as it reads.
+func TestExcelEscapesInHeadersAndSheetNames(t *testing.T) {
+	hf := `<headerFooter><oddHeader>&amp;L&amp;"Arial"&amp;12&amp;K000000 OFFICIAL&amp;1#_x000D_</oddHeader>` +
+		`<oddFooter>&amp;CPage &amp;P_x000D_# OFFICIAL</oddFooter><evenFooter>8/12_x005F_x000D_</evenFooter></headerFooter>`
+	pkg := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1, xlStr("A1", "cell")), Extra: hf})
+	pkg.Add("xl/workbook.xml", ooxmltest.CTWorkbook, `<workbook xmlns="`+ooxmltest.NSSheet+`" xmlns:r="`+ooxmltest.NSRel+`"><sheets>`+
+		`<sheet name="Year_x000a_2024" sheetId="1" r:id="rId1"/></sheets><definedNames>`+
+		`<definedName name="Total" localSheetId="0">$A$1</definedName></definedNames></workbook>`)
+	doc := excel(t, pkg, nil)
+	var got []string
+	for _, p := range doc.Parts {
+		got = append(got, fmt.Sprintf("part %q", p.Name))
+		for _, b := range p.Blocks {
+			got = append(got, fmt.Sprintf("%s %q", b.Kind, b.Text))
+		}
+	}
+	want := []string{`part "Year\n2024"`, `header "OFFICIAL#"`, `table ""`, `footer "Page &[Page]\n# OFFICIAL"`, `footer "8/12_x000D_"`,
+		`part ""`, `paragraph "Year\n2024!Total: $A$1"`}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("blocks:\n %s\nwant:\n %s", strings.Join(got, "\n "), strings.Join(want, "\n "))
+	}
+}
+
 // A picture placed in a cell (Excel 365's rich values: the cell's vm,
 // xl/metadata.xml, xl/richData) is an image block at the cell, beside the
 // value the cell keeps for older programs (#VALUE!).

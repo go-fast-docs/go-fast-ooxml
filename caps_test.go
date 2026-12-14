@@ -1,11 +1,13 @@
 package gofastooxml_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-ooxml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ooxmltest"
 )
 
@@ -376,5 +378,79 @@ func TestScannerCutsAreSaid(t *testing.T) {
 	}
 	if !strings.Contains(doc.Text(), "kept") {
 		t.Errorf("text %q", doc.Text())
+	}
+}
+
+// A document lists at most 4,096 embedded files, over all its parts, as
+// go-fast-msbin, go-fast-rtf, go-fast-odf and go-fast-pdf do: those past
+// it are neither listed nor read, and the document says how many, in
+// their words. At the bound itself nothing is said.
+func TestEmbeddedObjectsCap(t *testing.T) {
+	const most = 4096
+	build := func(format string, n int) []byte {
+		var pkg *ooxmltest.Package
+		from, dir := "word/document.xml", "embeddings/"
+		switch format {
+		case "docx":
+			pkg = ooxmltest.Docx(para(run(text("Parent."))))
+		case "pptx":
+			// Two slides share the files: the bound is the document's.
+			pkg = deck(ooxmltest.Slide{Shapes: box(2, 10, 10, 600, 40, "", dpara("", plain("One")))}, ooxmltest.Slide{Shapes: box(2, 10, 10, 600, 40, "", dpara("", plain("Two")))})
+			from, dir = "ppt/slides/slide1.xml", "../embeddings/"
+		}
+		for i := range n {
+			if format == "pptx" && i == n/2 {
+				from = "ppt/slides/slide2.xml"
+			}
+			pkg.Rel(from, ooxmltest.RelOLEObject, fmt.Sprintf("%so%d.bin", dir, i))
+			pkg.AddBytes(fmt.Sprintf("%s/embeddings/o%d.bin", from[:strings.Index(from, "/")], i), "application/vnd.openxmlformats-officedocument.oleObject", fmt.Appendf(nil, "raw %d", i))
+		}
+		return pkg.Bytes()
+	}
+	for _, format := range []string{"docx", "pptx"} {
+		for _, n := range []int{most, most + 204} {
+			data := build(format, n)
+			doc, err := extract(t, data, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := ""
+			if n > most {
+				want = fmt.Sprintf("embedded objects past 4096 were not listed (%d objects)", n-most)
+			}
+			var got []string
+			for _, w := range doc.Warnings {
+				if w.Code == gofastcore.WarnLimitExceeded {
+					got = append(got, w.Message)
+				}
+			}
+			if len(doc.Children) != most || strings.Join(got, "; ") != want {
+				t.Errorf("%s, %d embedded files: %d children, limit.exceeded %q, want %d and %q", format, n, len(doc.Children), got, most, want)
+			}
+			// Read a part at a time: the same files, and the same said.
+			f, err := gofastooxml.OpenBytes(data, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, err := range f.Parts(context.Background()) {
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			children, err := f.Children(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = got[:0]
+			for _, w := range f.Warnings() {
+				if w.Code == gofastcore.WarnLimitExceeded {
+					got = append(got, w.Message)
+				}
+			}
+			if len(children) != most || strings.Join(got, "; ") != want {
+				t.Errorf("%s, %d embedded files, read by parts: %d children, limit.exceeded %q, want %d and %q", format, n, len(children), got, most, want)
+			}
+			f.Close()
+		}
 	}
 }

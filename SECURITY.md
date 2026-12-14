@@ -83,7 +83,7 @@ for each bound on the part it concerns, with how many were left out
 | SmartArt | 65,536 nodes, 131,072 connections, 64 levels |
 | Stored data | 1,024 custom XML parts; 16 VBA projects found by their content type; a VBA project, 256 MiB (and each of its streams), of 262,144 entries and 4,096 modules; the name of a defined name or document variable, 4 KiB |
 | Properties | a value, 64 KiB; 256 custom properties; a custom property's name, 4 KiB |
-| All | a link's address, 8 KiB; a name or label put in the output (an author, the name of a sheet, shape, table, picture or embedded file, a module, a defined name, a cell's stored value), 4 KiB; a paragraph identifier, 32 bytes; data after the end of the archive, 1 MiB |
+| All | a link's address, 8 KiB; a name or label put in the output (an author, the name of a sheet, shape, table, picture or embedded file, a module, a defined name, a cell's stored value), 4 KiB; a paragraph identifier, 32 bytes; data after the end of the archive, 1 MiB; 4,096 embedded files listed for a document, over all its parts |
 
 What the bounds cut is said whenever the cut string reaches the output,
 and only with `limit.exceeded`: no other code means something was cut.

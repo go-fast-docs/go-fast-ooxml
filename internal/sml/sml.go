@@ -4,6 +4,7 @@
 package sml
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sort"
@@ -200,7 +201,7 @@ func Open(pkg *opc.Package, main string, opts *gofastcore.Options, cfg Config) *
 		for _, l := range b.linkParts {
 			loadBin(l.target, func(r *xlsb.Reader) { readLink(r, &wb.formulas.Links[l.index], &b.docLost) })
 		}
-		b.binaryNames(names)
+		b.binaryNames(names, main)
 	} else {
 		b.readBook(main, byID, load)
 	}
@@ -293,6 +294,10 @@ func (b *Book) readBook(main string, byID map[string]opc.Rel, load func(string, 
 			case s.Depth() == 3 && s.Is(ns.Sheet, "sheet"):
 				var ref sheetRef
 				if v, ok := s.Attr(xmlscan.NoSpace, "name"); ok {
+					// A sheet's name is an ST_Xstring, as a cell's text is.
+					if bytes.Contains(v, []byte("_x")) {
+						v = unescape(nil, v)
+					}
 					ref.name, _ = clean.String(v, clean.Prose)
 				}
 				if v, ok := s.Attr(xmlscan.NoSpace, "state"); ok {
@@ -309,7 +314,7 @@ func (b *Book) readBook(main string, byID map[string]opc.Rel, load func(string, 
 				b.refs = append(b.refs, ref)
 				b.macroSheets = b.macroSheets || ref.kind == ns.RelMacrosheet || ref.kind == ns.RelIntlMacrosheet
 			case s.Depth() == 2 && s.Is(ns.Sheet, "definedNames"):
-				b.readNames(s)
+				b.readNames(s, main)
 			case s.Depth() == 2 && s.Is(ns.Sheet, "pivotCaches"):
 				b.readCaches(s, byID)
 			}
@@ -514,7 +519,11 @@ func (sh *sheet) limits() {
 		sh.part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("the sheet is cut off there"))
 	}
 	if sh.cut != "" && sh.cut != "cancelled" && sh.cut != "stopped" {
-		sh.part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, sh.cut+"; the sheet is cut off there")
+		tail := "the sheet is cut off there"
+		if sh.cut == gofastcore.TextLimitMessage("") {
+			tail = sh.tableCuts.Message(tail)
+		}
+		sh.part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, sh.cut+"; "+tail)
 	}
 	if sh.lost.Say(&sh.part) {
 		sh.capped = true
@@ -626,12 +635,18 @@ func (sh *sheet) chartContent() (sawImage bool) {
 			continue
 		}
 		var saw bool
+		first := len(blocks)
 		blocks, saw = sh.drawing(rel.Target, blocks)
 		sawImage = sawImage || saw
-	}
-	// A chart sheet has no cells: its blocks have no place on one.
-	for i := range blocks {
-		blocks[i].block.Loc.Range = ""
+		// A chart sheet has no cells: its blocks have no place on one.
+		// Their place is the drawing part of the sheet, which holds the
+		// chart's frame and what is drawn beside it.
+		for i := first; i < len(blocks); i++ {
+			l := &blocks[i].block.Loc
+			if l.Range = ""; l.Path == "" && l.Length == 0 {
+				l.Path = sh.wb.pkg.PartPath(rel.Target).Path
+			}
+		}
 	}
 	sh.part.Blocks = sh.arrange(blocks)
 	return sawImage
@@ -730,6 +745,14 @@ func (sh *sheet) arrange(blocks []placed) []gofastcore.Block {
 	out := make([]gofastcore.Block, len(blocks))
 	for i := range blocks {
 		out[i] = blocks[i].block
+		// The tables the text limit fell in, in the order of their
+		// blocks.
+		if n := blocks[i].cut; n > 0 {
+			sh.tableCuts.Cut(n)
+		}
+		if n := blocks[i].open; n > 0 {
+			sh.tableCuts.Open(n)
+		}
 	}
 	return out
 }

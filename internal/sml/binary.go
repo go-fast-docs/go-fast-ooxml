@@ -308,7 +308,7 @@ func (b *Book) binaryTables() map[uint32]xlsb.Table {
 }
 
 // binaryNames reads the formulas of the defined names, as readNames does.
-func (b *Book) binaryNames(names []binName) {
+func (b *Book) binaryNames(names []binName, main string) {
 	for _, n := range names {
 		if n.name == "" || len(n.rgce) == 0 {
 			continue // a name with nothing behind it: a function newer than the format
@@ -322,7 +322,7 @@ func (b *Book) binaryNames(names []binName) {
 		if f == "" {
 			continue // a formula of nothing: as readNames leaves it out
 		}
-		b.names = append(b.names, definedName{name: n.name, formula: f})
+		b.names = append(b.names, definedName{name: n.name, formula: f, loc: b.wb.pkg.PartPath(main)})
 		if n.sheet >= 0 {
 			b.localNames = append(b.localNames, localName{index: len(b.names) - 1, sheet: int(n.sheet)})
 		}

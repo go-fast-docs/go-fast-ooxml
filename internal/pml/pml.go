@@ -566,7 +566,7 @@ func (d *Deck) Limited() bool { return d.p.exceeded.Load() }
 func (d *Deck) Read(ctx context.Context, index int) *unit.Result {
 	if index == d.Stored() {
 		p := stored.NewPart(ctx, index+1)
-		d.extra.Properties(p)
+		d.extra.Properties(d.p.pkg, p)
 		for _, b := range d.sheetActs {
 			if !p.Add(b) {
 				break
@@ -714,15 +714,5 @@ func isTrue(v []byte) bool { return string(v) == "1" || string(v) == "true" }
 // its own capitals (opc.Package.Written), so that a reader can open it
 // by that name.
 func partLoc(pkg *opc.Package, name string, from, end int64) gofastcore.Location {
-	l := gofastcore.Location{Path: pkg.Written(name), Offset: from, Length: max(end-from, 0)}
-	switch base, ok := pkg.FileOffset(name); {
-	case ok:
-		l.Path, l.Offset = "", l.Offset+base
-	case pkg.OneFile() && !pkg.Flat():
-		return gofastcore.Location{}
-	}
-	if l.Path != "" && !gofastcore.PathOK(l.Path) {
-		return gofastcore.Location{}
-	}
-	return l
+	return pkg.PartLoc(name, from, end)
 }
