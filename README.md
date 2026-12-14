@@ -675,7 +675,7 @@ with each embedded file after it.
 | `-format json\|markdown\|text` | What to print. JSON is the shared document; with several inputs, or with `-children=separate`, each document is one line |
 | `-o file` | Write there instead of standard output |
 | `-parts 3`, `-parts 2-5` | Only those parts: sheets, slides or pages by number |
-| `-images meta\|data\|none` | Pictures: a block for each, with its place, size and alternative text (the default); their bytes too; or no blocks for them, their alternative text kept as notes |
+| `-images meta\|data\|none` | Pictures: a block for each, with its place, size and alternative text (the default); their bytes too; or no block for a picture, its alternative text kept as a note |
 | `-spans` | Bold, italic and the like, and links, as spans |
 | `-cells` | What the cells of a workbook hold besides what they show: formulas, types and stored values, in the JSON's `Table.Cells` (see [Excel workbooks](#excel-workbooks), "What a cell holds besides its text"); `Options.Cells`. Off by default |
 | `-unused-masters` | In a presentation, also read the layouts and masters no slide uses, into the stored part as `master` (see [PowerPoint](#powerpoint-presentations)); `Options.UnusedMasters`. Off by default |
@@ -685,7 +685,7 @@ with each embedded file after it.
 | `-stored`, `-stored=field_code,macro` | In Markdown and text, include what the file stores and shows nowhere: all of it (also `=true`, `=all`), or only the kinds named (joined by `,` or `+`; see [What a file stores](#what-a-file-stores-and-shows-nowhere)); `=false` or `=` leaves it out |
 | `-children` | In Markdown and text, the documents a file embeds, each after a line naming it (`[child 1: book.xlsx]`); on by default, `-children=false` leaves them out; `-children=separate` writes each, in every format, as a document of its own after its parent, its `source.origin` saying where it stands (JSON then a document a line) |
 | `-workers n` | Sheets, slides or pages read at a time |
-| `-max-cells n`, `-max-decoded-bytes n`, `-max-text-bytes n` | The limits; `-1` for none |
+| `-max-cells n`, `-max-decoded-bytes n`, `-max-text-bytes n` | The limits: cells kept; decompressed bytes read from a file and the files embedded in it; bytes of text a document and the files embedded in it may hold. `0` for the default, `-1` for none |
 | `-password p` | The password of an encrypted file, and of encrypted files embedded in it |
 | `-key file` | A private key (RSA; PEM or DER, PKCS #1 or #8) for a file encrypted for its certificate, and for encrypted files embedded in it; may be given more than once. An encrypted key file is not read |
 | `-max-spin-count n` | Rounds of hashing an encrypted file may ask for when a password is tried |
