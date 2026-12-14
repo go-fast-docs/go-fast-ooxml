@@ -70,6 +70,7 @@ func (d *drawing) back(index int) *backEntry {
 				// Shape data stays a table where it is.
 				e.bytes += gofastcore.BlockCost
 				for _, r := range b.Table.Rows {
+					e.bytes += gofastcore.RowCost
 					for _, c := range r {
 						e.bytes += gofastcore.CellCost + len(c)
 					}

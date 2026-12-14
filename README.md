@@ -303,12 +303,13 @@ with warnings that say what could not.
   embedded in it. A small file can say a long text many times (one string
   that every cell refers to); the part that reaches the limit is cut off
   there with `limit.exceeded`. Every block counts 128 bytes besides its
-  text, and every cell of a table 16, empty or not (core's `BlockCost` and
-  `CellCost`): a file decides how many there are as freely as how long a
-  string is. **A table the limit ends in keeps the rows read whole.** A
+  text, every row of a table 48, every cell of a table 16, empty or not,
+  and every cell's detail (`Table.Cells`) 24 besides its strings (core's
+  `BlockCost`, `RowCost`, `CellCost` and `DetailCost`): a file decides
+  how many there are as freely as how long a string is. **A table the limit ends in keeps the rows read whole.** A
   table's room is taken row by row as its rows are read (a table read
-  whole has taken 128 bytes and 16 for each cell of its grid, besides
-  its text). In a Word document and on a slide the row being read when
+  whole has taken 128 bytes, 48 for each row and 16 for each cell of its
+  grid, besides its text). In a Word document and on a slide the row being read when
   the limit is reached is left out, a row being whole or not there at
   all, and the table is given with the rows before it; the warning says
   after which row, in go-fast-xml's words: "the limit on text
@@ -328,11 +329,20 @@ with warnings that say what could not.
   before reading stopped at the limit, where the reader does not know
   whether the table goes on: "reading stopped inside a table, which has
   its rows up to row 100; rows after it, if the file has any, are not
-  read; the sheet is cut off there". Several such tables (side by side
-  on a sheet) are named together, at most eight: "reading stopped inside
-  2 tables, which have their rows up to rows 100, 100, in the order of
-  their blocks; rows after those, if the file has any, are not read;
-  the sheet is cut off there". go-fast-xml ends these sentences with the
+  read; the sheet is cut off there". Several tables of one kind are
+  named together, at most eight: "reading stopped inside 2 tables, which
+  have their rows up to rows 100, 100, in the order of their blocks;
+  rows after those, if the file has any, are not read; the sheet is cut
+  off there". While a sheet's rows are read, a row is counted as a row
+  of one table (48 bytes once): which cells make which tables is known
+  only when the rows are read. Where a row's cells make several tables
+  (tables side by side), each takes its 48 bytes for the row when it is
+  made, and the rows read can be more than the limit has room for: the
+  tables are made one after another within the limit, one made while
+  there is room keeps every row read, the one there is no more room
+  for is cut off, and any made after it is left out ("the table is cut
+  off after its row 82; reading stopped inside a table, which has its
+  rows up to row 113; ..."). go-fast-xml ends these sentences with the
   bytes of input left unread; this library counts no such figure (a
   sheet's rows are all read before its tables are made) and ends them
   with what is cut off, as it did. A chart's table, the building blocks

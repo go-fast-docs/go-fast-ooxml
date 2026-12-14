@@ -307,14 +307,15 @@ func (b *builder) table(g group, at *rect, headerRows int, name, role string) bo
 		return false
 	}
 	// What the block takes from the text budget: BlockCost, then row by
-	// row CellCost for each of its cells, filled or not, and the text of
-	// its cells. Where there is no room for all of its rows, the rows
+	// row RowCost, CellCost for each of its cells, filled or not, the
+	// text of its cells, and DetailCost and the strings of each cell's
+	// detail (detailBytes, blankDetails). Where there is no room for all of its rows, the rows
 	// that fit are kept and the sheet is cut off there.
 	fit, details := int64(0), 0
 	if b.sh.room.Take(gofastcore.BlockCost) {
 		for j := 0; fit < rows; fit++ {
 			row := r.r0 + int32(fit)
-			cost := gofastcore.CellCost * cols
+			cost := gofastcore.RowCost + gofastcore.CellCost*cols
 			for ; j < n && cells[g.index(j)].row <= row; j++ {
 				if c := &cells[g.index(j)]; c.row == row && c.col >= r.c0 && c.col <= r.c1 {
 					n, ok := b.sh.detailBytes(c)

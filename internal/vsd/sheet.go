@@ -211,7 +211,7 @@ type reader struct {
 }
 
 // hold counts what the shapes held take, each as if it were a block of its
-// text and a table of its rows (gofastcore.BlockCost and CellCost, and
+// text and a table of its rows (gofastcore.BlockCost, RowCost and CellCost, and
 // their bytes), and stops the reading of more once that is past the limit
 // on text (Limits.MaxTextBytes). A page holds the shapes of a group, a
 // master all its shapes, read whole before they are shown; the limit, not
@@ -239,7 +239,7 @@ func heldCost(sh *shape) int64 {
 			continue
 		}
 		for _, rw := range sec.rows {
-			n += int64(gofastcore.CellCost + len(rw.name))
+			n += int64(gofastcore.RowCost + gofastcore.CellCost + len(rw.name))
 			for k, v := range rw.cells {
 				n += int64(gofastcore.CellCost + len(k) + len(v))
 			}
@@ -549,7 +549,7 @@ func (r *reader) section(sec *section, id secID) {
 			s.Skip()
 		}
 		sec.rows = append(sec.rows, rw)
-		r.bytes += int64(gofastcore.CellCost + len(rw.name))
+		r.bytes += int64(gofastcore.RowCost + gofastcore.CellCost + len(rw.name))
 	}
 }
 

@@ -62,7 +62,7 @@ func (pg *page) shapeData(v view, box dml.Rect, boxed bool) {
 			hidden = true
 		}
 		t.Rows = append(t.Rows, []string{l, x})
-		cost += 2*gofastcore.CellCost + len(l) + len(x)
+		cost += gofastcore.RowCost + 2*gofastcore.CellCost + len(l) + len(x)
 	}
 	if n := 2 * int64(len(t.Rows)); d.cells.Add(-n) < 0 {
 		d.cells.Add(n)

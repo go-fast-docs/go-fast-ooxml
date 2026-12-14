@@ -499,7 +499,8 @@ func table(group []*series, hidden bool, cut *bool) Table {
 // one, and a table block for each of its tables, with name (the name the
 // source gives the chart, if any), the chart's type and its axes' titles.
 // What they hold is taken from budget: the caption and each table are
-// blocks, each cell takes gofastcore.CellCost, and the text its bytes. A
+// blocks, each row takes gofastcore.RowCost, each cell
+// gofastcore.CellCost, and the text its bytes. A
 // table there is no room for in full keeps the rows that fit; cut reports
 // that the budget ran out. taken is what was taken.
 func (c *Chart) Blocks(budget *gofastcore.TextBudget, name string) (blocks []gofastcore.Block, taken int64, cut bool) {
@@ -542,7 +543,7 @@ func (c *Chart) Blocks(budget *gofastcore.TextBudget, name string) (blocks []gof
 		if fit == 0 {
 			return blocks, taken, true
 		}
-		taken += int64(gofastcore.BlockCost + gofastcore.CellCost*fit*cols)
+		taken += warn.RowsCost(fit, cols)
 		rows := t.Rows[:fit]
 		cut = fit < len(t.Rows)
 		for i, row := range rows {

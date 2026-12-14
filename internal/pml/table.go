@@ -91,8 +91,8 @@ func (pg *page) table(sh *props) {
 
 	// The table is a block, and each of its cells takes room, filled or
 	// not: the room is taken row by row as the rows are read (a table
-	// read whole has taken BlockCost and CellCost for each cell of its
-	// grid). Where the slide has no room for a row, that row is left
+	// read whole has taken BlockCost, RowCost for each row and CellCost
+	// for each cell of its grid). Where the slide has no room for a row, that row is left
 	// out, whole, the table is given with the rows before it, and the
 	// reading of the slide ends there.
 	fit := warn.RowFit{Budget: pg.text.Budget}

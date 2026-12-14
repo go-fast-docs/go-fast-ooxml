@@ -469,14 +469,14 @@ func (b *Book) cacheTable(c pivotCache, room *gofastcore.TextBudget, lost *warn.
 		head[i] = f.name
 		text += len(f.name)
 	}
-	if !room.Take(gofastcore.BlockCost + gofastcore.CellCost*cols + text) {
+	if !room.Take(gofastcore.BlockCost + gofastcore.RowCost + gofastcore.CellCost*cols + text) {
 		return block, false, true, damaged
 	}
 	rows := [][]string{head}
-	// A row is taken from the budget when it is read: its cells and its
-	// text.
+	// A row is taken from the budget when it is read: the row, its cells
+	// and its text.
 	add := func(row []string) bool {
-		n := gofastcore.CellCost * cols
+		n := gofastcore.RowCost + gofastcore.CellCost*cols
 		for _, v := range row {
 			n += len(v)
 		}

@@ -507,10 +507,11 @@ func (sh *sheet) rowDone(first int, row int32, hidden bool, textBytes int64) boo
 	// The text is taken from the budget when the tables are made, with
 	// what their blocks and cells take; reading stops here once there
 	// could be no room for it. What is counted while reading is no more
-	// than the tables will take: each cell's CellCost and text, and what
-	// keepDetail counted of its formula and value. A cell that shows
+	// than the tables will take: the row's RowCost (a row that keeps a
+	// cell is a row of one table at least), each cell's CellCost and
+	// text, and what keepDetail counted of its detail. A cell that shows
 	// nothing has its CellCost too, in the table it is given in.
-	if sh.pending += textBytes + gofastcore.CellCost*int64(n); sh.pending > sh.room.Left() {
+	if sh.pending += gofastcore.RowCost + textBytes + gofastcore.CellCost*int64(n); sh.pending > sh.room.Left() {
 		sh.textStop = true
 		return drop(gofastcore.TextLimitMessage(""))
 	}

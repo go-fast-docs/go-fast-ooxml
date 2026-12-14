@@ -112,7 +112,7 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 			return true
 		}
 		started = true
-		n := gofastcore.BlockCost
+		n := gofastcore.BlockCost + gofastcore.RowCost
 		for _, h := range head {
 			n += gofastcore.CellCost + len(h)
 		}
@@ -164,7 +164,7 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 					continue
 				}
 				row := make([]string, len(head))
-				n := 0
+				n := gofastcore.RowCost
 				for i := 0; i < s.NumAttr(); i++ {
 					space, local, value := s.AttrAt(i)
 					if space != xmlscan.NoSpace {

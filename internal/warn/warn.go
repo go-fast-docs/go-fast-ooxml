@@ -67,11 +67,12 @@ func counted(n int, one, many string) string {
 }
 
 // RowFit takes a table's room from the text budget as its rows are read:
-// gofastcore.BlockCost for the block with its first row, and
-// gofastcore.CellCost for each cell of the grid, filled or not (the
-// cells' text is taken as it is read). A table that is read whole has
-// taken BlockCost and CellCost for each of its rows times its columns,
-// whatever the widths of its rows.
+// gofastcore.BlockCost for the block with its first row,
+// gofastcore.RowCost for each row, and gofastcore.CellCost for each cell
+// of the grid, filled or not (the cells' text is taken as it is read). A
+// table that is read whole has taken BlockCost, RowCost for each of its
+// rows and CellCost for each of its rows times its columns, whatever the
+// widths of its rows.
 type RowFit struct {
 	Budget *gofastcore.TextBudget
 	// Taken is what was taken from Budget.
@@ -94,7 +95,7 @@ func (f *RowFit) Add(width, cells int) bool {
 	if n := f.cells + int64(cells); f.Sparse > 0 && grid > 16*n+f.Sparse {
 		grid = 16*n + f.Sparse
 	}
-	cost := gofastcore.BlockCost + gofastcore.CellCost*grid - f.Taken
+	cost := gofastcore.BlockCost + gofastcore.RowCost*rows + gofastcore.CellCost*grid - f.Taken
 	if cost > 0 {
 		if f.Budget != nil && (cost > f.Budget.Left() || cost > math.MaxInt32) {
 			f.Budget.Exhaust()
@@ -170,8 +171,9 @@ func (c *TableCuts) Message(tail string) string {
 
 // FitRows returns how many of rows rows of cols cells a table block can
 // have and stay within what budget has left, taking
-// gofastcore.BlockCost for the block and gofastcore.CellCost for each
-// cell (the cells' text was taken as it was read), and takes it. A result
+// gofastcore.BlockCost for the block, gofastcore.RowCost for each row
+// and gofastcore.CellCost for each cell (the cells' text was taken as it
+// was read), and takes it. A result
 // below rows means the table is cut there; 0 means not even its block
 // fits, and nothing is taken.
 func FitRows(budget *gofastcore.TextBudget, rows, cols int) int {
@@ -181,11 +183,19 @@ func FitRows(budget *gofastcore.TextBudget, rows, cols int) int {
 	if budget == nil {
 		return rows
 	}
+	row := gofastcore.RowCost + int64(gofastcore.CellCost)*int64(cols)
 	left := budget.Left() - gofastcore.BlockCost
-	if left < int64(gofastcore.CellCost*cols) {
+	if left < row {
 		return 0
 	}
-	fit := min(int64(rows), left/int64(gofastcore.CellCost*cols))
-	budget.Take(gofastcore.BlockCost + gofastcore.CellCost*int(fit)*cols)
+	fit := min(int64(rows), left/row, (math.MaxInt32-gofastcore.BlockCost)/row)
+	budget.Take(int(RowsCost(int(fit), cols)))
 	return int(fit)
+}
+
+// RowsCost is what FitRows takes for a table of rows rows of cols cells:
+// gofastcore.BlockCost, gofastcore.RowCost for each row and
+// gofastcore.CellCost for each cell.
+func RowsCost(rows, cols int) int64 {
+	return gofastcore.BlockCost + int64(rows)*(gofastcore.RowCost+int64(gofastcore.CellCost)*int64(cols))
 }

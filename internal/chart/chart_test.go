@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/limittest"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ooxmltest"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 )
@@ -177,13 +178,16 @@ func TestChartBudget(t *testing.T) {
 	}
 	xml := `<c:chartSpace` + cNS + `><c:chart><c:plotArea><c:lineChart><c:ser><c:tx><c:v>S</c:v></c:tx><c:val>` + numCache("General", vals...) + `</c:val></c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>`
 	c := read(t, xml)
-	_, budget := gofastcore.WithTextBudget(context.Background(), gofastcore.Limits{MaxTextBytes: int64(gofastcore.BlockCost + 10*gofastcore.CellCost + 20)})
+	_, budget := gofastcore.WithTextBudget(context.Background(), gofastcore.Limits{MaxTextBytes: int64(gofastcore.BlockCost + 10*(gofastcore.RowCost+gofastcore.CellCost) + 20)})
 	blocks, taken, cut := c.Blocks(budget, "")
-	if !cut || len(blocks) != 1 || len(blocks[0].Table.Rows) == 0 || len(blocks[0].Table.Rows) >= 101 {
+	if !cut || len(blocks) != 1 || len(blocks[0].Table.Rows) == 0 || len(blocks[0].Table.Rows) > 10 {
 		t.Fatalf("cut=%v blocks=%s", cut, render(blocks))
 	}
-	if taken <= 0 {
-		t.Errorf("taken = %d", taken)
+	// What was taken is the table's cost by core's rule (BlockCost,
+	// RowCost for each row, CellCost and its text for each cell) and
+	// the text of its attributes.
+	if want := limittest.TableCost(blocks[0].Table) + int64(len(blocks[0].Attrs[gofastcore.AttrRole])+len(blocks[0].Attrs[gofastcore.AttrChart])); taken != want {
+		t.Errorf("taken = %d, want %d", taken, want)
 	}
 }
 
