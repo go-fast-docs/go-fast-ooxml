@@ -109,6 +109,7 @@ const (
 	CapParaID
 	CapPropertyValue
 	CapCustomProps
+	CapObjects
 	numCaps
 )
 
@@ -207,6 +208,7 @@ var caps = [numCaps]capInfo{
 	CapParaID:        {"paragraph identifiers longer than 32 bytes were not kept", "identifier", "identifiers"},
 	CapPropertyValue: {"document property values longer than " + itoa(MaxPropertyValue) + " bytes were cut there", "value", "values"},
 	CapCustomProps:   {"custom document properties past " + itoa(MaxCustomProps) + " were not read", "property", "properties"},
+	CapObjects:       {"embedded objects past " + itoa(MaxObjects) + " were not listed", "object", "objects"},
 }
 
 // The bounds, where the code that keeps to them and the messages above
@@ -282,8 +284,12 @@ const (
 	MaxPropertyName        = clean.MaxLabel
 	MaxPropertyValue       = 64 << 10
 	MaxCustomProps         = 256
-	MaxAddress             = clean.MaxAddress
-	MaxName                = clean.MaxLabel
+	// MaxObjects is how many embedded files a document lists, over all
+	// its parts, as go-fast-msbin, go-fast-rtf, go-fast-odf and
+	// go-fast-pdf list no more.
+	MaxObjects = 1 << 12
+	MaxAddress = clean.MaxAddress
+	MaxName    = clean.MaxLabel
 )
 
 // Cuts is what a package counts of the names and addresses it cut.

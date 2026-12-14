@@ -204,7 +204,12 @@ with warnings that say what could not.
   media type. An equation of Equation Editor or MathType (`Equation
   Native`) is no file: it is counted in `input.unread_content`
   ("equation"). An object is unwrapped even with no `Options.Child`, so
-  that it is listed by the name of the file it holds.
+  that it is listed by the name of the file it holds. A document lists
+  at most 4,096 embedded files, over all its parts, as go-fast-msbin,
+  go-fast-rtf, go-fast-odf and go-fast-pdf do: those past it are neither
+  listed nor read, and the document says how many with
+  `limit.exceeded`, in go-fast-msbin's words: "embedded objects past
+  4096 were not listed (204 objects)".
 - **A picture that is a link says where it links to** (`Image.Href`),
   whether or not `Options.Spans` is set: it is a field of the image, not
   a span (as go-fast-rtf gives it). It counts against the text a

@@ -71,6 +71,7 @@ type File struct {
 	tallies  map[int]*unit.Tally // what the parts read so far found out, by index
 	replaced opc.Replaced        // what the scanners read as U+FFFD, in the parts read so far
 	took     int64               // the text the latest reading of parts took, which their embedded files cannot have
+	past     int                 // the embedded files the latest Children left out, past the most a document lists
 }
 
 // session is one opening of the package: its archive, with its
@@ -646,9 +647,9 @@ func (f *File) known() (*session, []int, []*unit.Tally) {
 // embedded extracts the files embedded in the parts whose tallies are
 // given, through Options.Child, each file once. An embedded file that
 // could not be read is added to the damaged parts of the tally of the
-// part that embeds it.
-func (f *File) embedded(ctx context.Context, sess *session, tallies []*unit.Tally) []*gofastcore.Document {
-	var out []*gofastcore.Document
+// part that embeds it. A document lists no more than warn.MaxObjects of
+// them, over all its parts: past counts those left out.
+func (f *File) embedded(ctx context.Context, sess *session, tallies []*unit.Tally) (out []*gofastcore.Document, past int) {
 	seen := map[string]bool{}
 	limited := false
 	for _, t := range tallies {
@@ -659,7 +660,8 @@ func (f *File) embedded(ctx context.Context, sess *session, tallies []*unit.Tall
 		limited = limited || t.Limited
 		// With a limit met, or no text left to take, the embedded files
 		// are listed and not read.
-		children, bad, equations, err := media.Embedded(ctx, sess.pkg, &f.opts, t.Rels, seen, !limited && !gofastcore.TextBudgetFrom(ctx).Spent())
+		children, bad, equations, n, err := media.Embedded(ctx, sess.pkg, &f.opts, t.Rels, seen, !limited && !gofastcore.TextBudgetFrom(ctx).Spent(), len(out))
+		past += n
 		for _, c := range children {
 			if o := c.Source.Origin; o != nil && o.Part == 0 {
 				o.Part = t.Part // the part that embeds it
@@ -680,7 +682,13 @@ func (f *File) embedded(ctx context.Context, sess *session, tallies []*unit.Tall
 		}
 		limited = limited || err != nil
 	}
-	return out
+	return out, past
+}
+
+// objectsPast is the warning that past embedded files were not listed,
+// in the words go-fast-msbin and go-fast-rtf say it with.
+func objectsPast(past int) gofastcore.Warning {
+	return gofastcore.Warning{Code: gofastcore.WarnLimitExceeded, Severity: gofastcore.SeverityError, Message: warn.CapObjects.Message(int64(past))}
 }
 
 // Document reads the parts Options.Parts selects and returns the
@@ -713,8 +721,12 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc.Children = f.embedded(ctx, sess, tallies)
+	var past int
+	doc.Children, past = f.embedded(ctx, sess, tallies)
 	ws = append(ws, sess.src.Summary(tallies)...)
+	if past > 0 {
+		ws = append(ws, objectsPast(past))
+	}
 	warnAll(doc, oneEach(append(ws, f.replacedWarnings()...)))
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -878,6 +890,12 @@ func (f *File) Warnings() []gofastcore.Warning {
 	}
 	sess, _, tallies := f.known()
 	ws = append(ws, sess.src.Summary(tallies)...)
+	f.mu.Lock()
+	past := f.past
+	f.mu.Unlock()
+	if past > 0 {
+		ws = append(ws, objectsPast(past))
+	}
 	warnAll(&doc, oneEach(append(ws, f.replacedWarnings()...)))
 	return doc.Warnings
 }
@@ -1000,7 +1018,7 @@ func (f *File) Children(ctx context.Context) ([]*gofastcore.Document, error) {
 	}
 	sess, indexes, tallies := f.known()
 	sess.src.Begin()
-	out := f.embedded(ctx, sess, tallies)
+	out, past := f.embedded(ctx, sess, tallies)
 	// An embedded file that could not be read is a damaged part of the
 	// document, which Warnings reports; so is an equation object, as
 	// content that is not read.
@@ -1014,6 +1032,8 @@ func (f *File) Children(ctx context.Context) ([]*gofastcore.Document, error) {
 			t.Unread = tallies[i].Unread
 		}
 	}
+	// And the files past the most a document lists, which Warnings says.
+	f.past = past
 	f.mu.Unlock()
 	return out, ctx.Err()
 }

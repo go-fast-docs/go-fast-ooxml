@@ -20,6 +20,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/oleobject"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
 // Image describes the picture in the named part: its name in the archive,
@@ -86,7 +87,11 @@ func listed(name, mime string, size int64) *gofastcore.Document {
 // part names, as an OLE object is, as go-fast-rtf hands on the object of
 // \objocx. The error is opc.ErrBudget if the budget ran out while
 // reading one.
-func Embedded(ctx context.Context, pkg *opc.Package, opts *gofastcore.Options, rels []opc.Rel, seen map[string]bool, read bool) (out []*gofastcore.Document, damaged []string, equations int, err error) {
+//
+// A document lists no more than warn.MaxObjects embedded files, over all
+// its parts: have is how many it has already, and past counts the files
+// left out for it, which are neither listed nor read (warn.CapObjects).
+func Embedded(ctx context.Context, pkg *opc.Package, opts *gofastcore.Options, rels []opc.Rel, seen map[string]bool, read bool, have int) (out []*gofastcore.Document, damaged []string, equations, past int, err error) {
 	var failure error
 	rels, budgetErr := controls(pkg, rels, &damaged)
 	if budgetErr {
@@ -108,6 +113,10 @@ func Embedded(ctx context.Context, pkg *opc.Package, opts *gofastcore.Options, r
 			continue
 		}
 		seen[rel.Target] = true
+		if have+len(out) >= warn.MaxObjects {
+			past++
+			continue
+		}
 		name, mime, size := pkg.Label(path.Base(pkg.Written(rel.Target))), pkg.Label(pkg.ContentType(rel.Target)), pkg.Size(rel.Target)
 		// An OLE object is read to be unwrapped even with nobody to
 		// read the file it holds: what it is, and its name, are known so.
@@ -181,7 +190,7 @@ func Embedded(ctx context.Context, pkg *opc.Package, opts *gofastcore.Options, r
 			pkg.Restore(max(left, 0))
 		}
 	}
-	return out, damaged, equations, failure
+	return out, damaged, equations, past, failure
 }
 
 // unwrap takes the file out of an OLE object, named name with the media
