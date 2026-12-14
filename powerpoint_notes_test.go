@@ -49,8 +49,10 @@ func TestPowerPointNotesAreTheTextOfEveryShape(t *testing.T) {
 		// A text box of the page's own with the slide's number: it shows
 		// the number, as on a slide.
 		box(12, 40, 700, 460, 20, "", dpara("", plain("Page "), `<a:fld id="{1}" type="slidenum"><a:rPr lang="en-US"/><a:t>9</a:t></a:fld>`)) +
-		// The date and the number are filled in when the page is printed.
-		ooxmltest.Shape(8, ph("dt", 4), "", ooxmltest.TextBody(dpara("", plain("1/12/2026")))) +
+		// The date and the number are filled in when the page is printed:
+		// the date is a field (text typed there instead is read, see
+		// TestPowerPointNotesDateTypedIsRead).
+		ooxmltest.Shape(8, ph("dt", 4), "", ooxmltest.TextBody(dpara("", `<a:fld id="{3}" type="datetimeFigureOut"><a:rPr lang="en-US"/><a:t>1/12/2026</a:t></a:fld>`))) +
 		ooxmltest.Shape(9, ph("sldNum", 5), "", ooxmltest.TextBody(dpara("", plain("7"))))
 	pkg := deck(ooxmltest.Slide{Shapes: box(2, 10, 10, 100, 40, "", dpara("", plain("Slide text"))), Notes: notes})
 	notesMaster(pkg)
@@ -85,6 +87,42 @@ func TestPowerPointNotesAreTheTextOfEveryShape(t *testing.T) {
 		`  note "Then this." type=speaker`,
 		`  header "Notes header"`,
 	)
+}
+
+// Text typed in the date placeholder of a notes page is the author's
+// and is read as notes, where the shape stands among the page's shapes;
+// a date field there, which PowerPoint fills in when it prints, is not
+// read, alone or beside typed text. The number placeholder is not read.
+func TestPowerPointNotesDateTypedIsRead(t *testing.T) {
+	field := `<a:fld id="{3}" type="datetimeFigureOut"><a:rPr lang="en-US"/><a:t>1/12/2026</a:t></a:fld>`
+	page := func(date ...string) string {
+		return ooxmltest.Shape(2, ph("sldImg", 2), "", "") +
+			ooxmltest.Shape(3, ph("body", 3), "", ooxmltest.TextBody(dpara("", plain("Say this.")))) +
+			ooxmltest.Shape(8, ph("dt", 4), "", ooxmltest.TextBody(dpara("", date...))) +
+			ooxmltest.Shape(9, ph("sldNum", 5), "", ooxmltest.TextBody(dpara("", plain("7"))))
+	}
+	pkg := deck(
+		ooxmltest.Slide{Shapes: box(2, 10, 10, 100, 40, "", dpara("", plain("One"))), Notes: page(plain("Draft of March, not for release"))},
+		ooxmltest.Slide{Shapes: box(2, 10, 10, 100, 40, "", dpara("", plain("Two"))), Notes: page(field)},
+		ooxmltest.Slide{Shapes: box(2, 10, 10, 100, 40, "", dpara("", plain("Three"))), Notes: page(plain("Printed "), field, plain(" in Paris"))},
+	)
+	doc := powerpoint(t, pkg, nil)
+	expectSlides(t, doc,
+		`slide 1 ""`,
+		`  paragraph "One"`,
+		`  note "Say this." type=speaker`,
+		`  note "Draft of March, not for release" type=speaker`,
+		`slide 2 ""`,
+		`  paragraph "Two"`,
+		`  note "Say this." type=speaker`,
+		`slide 3 ""`,
+		`  paragraph "Three"`,
+		`  note "Say this." type=speaker`,
+		`  note "Printed  in Paris" type=speaker`,
+	)
+	if len(doc.Warnings) != 0 {
+		t.Errorf("warnings: %v", doc.Warnings)
+	}
 }
 
 // The notes keep their formatting and their links: the notes page's

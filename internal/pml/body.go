@@ -29,14 +29,19 @@ func bbox(sh *props) gofastcore.Rect {
 // title.
 func (pg *page) body(sh *props) (title bool) {
 	s, t := &pg.s, &pg.text
-	if pg.role == roleNotes && sh.ph.has && (sh.ph.typ == phImage || sh.ph.typ == phDate || sh.ph.typ == phNumber) {
+	if pg.role == roleNotes && sh.ph.has && (sh.ph.typ == phImage || sh.ph.typ == phNumber) {
 		// On a notes page the text of every shape is read as notes, and
 		// the page's own header and footer as those: not the frame of the
-		// picture of the slide, nor the date and the number, which
-		// PowerPoint fills in when it prints.
+		// picture of the slide, nor the number, which PowerPoint fills
+		// in when it prints.
 		s.Skip()
 		return false
 	}
+	// Nor the date PowerPoint fills in when it prints, which is a field
+	// (a:fld) of the date placeholder: text typed there instead is the
+	// author's, and is read as notes.
+	t.NoFields = pg.role == roleNotes && sh.ph.has && sh.ph.typ == phDate
+	defer func() { t.NoFields = false }()
 	if (pg.role == roleNotesMaster || pg.role == roleHandout) && sh.ph.has && sh.ph.typ != phHeader && sh.ph.typ != phFooter {
 		// Of a notes master or handout, the header and footer and its own
 		// text; not the frames the pages fill in, nor the date and number.

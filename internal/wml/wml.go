@@ -87,9 +87,12 @@ type reader struct {
 	// the paragraph marks (labelLanguage).
 	levelLang map[*numbering.Level]string
 	langs     langTags
-	footnotes map[int]note
-	endnotes  map[int]note
-	comments  map[int]note
+	// separators holds what is typed in the separators and continuation
+	// notices of the footnotes and endnotes (separatorText).
+	separators []gofastcore.Block
+	footnotes  map[int]note
+	endnotes   map[int]note
+	comments   map[int]note
 
 	// How footnotes [0] and endnotes [1] are numbered: as the settings
 	// say, then as each section says, in order. A note's number is known
@@ -332,6 +335,9 @@ func extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcor
 			r.part.Blocks = append(r.part.Blocks, once(r.readFurniture(f.name, gofastcore.KindFooter, off(f.name)), gofastcore.KindFooter)...)
 		}
 	}
+	// What is typed in the separators of the notes, after the footers.
+	r.part.Blocks = append(r.part.Blocks, r.separators...)
+	r.separators = nil
 	// The workbooks the charts embed are files the document embeds.
 	r.embedded(append(rels[:len(rels):len(rels)], r.charts...))
 	r.finish()
@@ -426,8 +432,10 @@ func (r *reader) readNotes(name, element string) map[int]note {
 		byID[rel.ID] = rel
 	}
 	p := r.newParser(name, byID)
+	separators := len(r.separators)
 	r.loadWith(name, &p.s, func() {
 		s := &p.s
+		r.separators = r.separators[:separators] // a part read again is read from its start
 		for {
 			at := s.Offset()
 			k := s.Next()
@@ -446,8 +454,18 @@ func (r *reader) readNotes(name, element string) map[int]note {
 			}
 			id, ok := intAttr(s, "id")
 			typ, _ := s.Attr(ns.Word, "type")
+			switch string(typ) {
+			case "separator", "continuationSeparator", "continuationNotice":
+				if element != "comment" {
+					// What stands between the text and its notes: a
+					// line Word draws (w:separator), which is layout
+					// and gives nothing, or text typed there.
+					r.separatorText(p)
+					continue
+				}
+			}
 			if !ok || len(typ) > 0 && string(typ) != "normal" {
-				s.Skip() // separators are layout, not notes
+				s.Skip() // no note that the text refers to
 				continue
 			}
 			var n note
@@ -477,6 +495,32 @@ func (r *reader) readNotes(name, element string) map[int]note {
 	})
 	r.external += p.places.Total(byID)
 	return notes
+}
+
+// separatorText reads the text typed in a footnote or endnote separator,
+// continuation separator or continuation notice (a w:footnote or
+// w:endnote of that w:type, whose Start is current):
+// "(continued on the next page)", a heading over the notes. Word prints
+// it on each page that has notes, as it prints a footer, and it is given
+// so: footer blocks after the document's footers, a block for each
+// paragraph, as a footer part's are (readFurniture), with the bytes of
+// its paragraph in the notes part. It is given as typed, a row of
+// underscores too. The line Word draws there (w:separator,
+// w:continuationSeparator) is no text and gives nothing.
+func (r *reader) separatorText(p *parser) {
+	p.container(func(b gofastcore.Block) {
+		if b.Kind == gofastcore.KindImage || b.Kind == gofastcore.KindNote || b.Kind == gofastcore.KindFootnote {
+			r.separators = append(r.separators, b)
+			return
+		}
+		text, spans, hidden := join([]gofastcore.Block{b})
+		if text == "" {
+			return
+		}
+		r.separators = append(r.separators, gofastcore.Block{Kind: gofastcore.KindFooter, Text: text, Spans: spans, Display: hidden, Loc: b.Loc})
+	})
+	r.separators = append(r.separators, p.after...)
+	p.after = p.after[:0]
 }
 
 func (r *reader) loadWith(name string, s *xmlscan.Scanner, read func()) {

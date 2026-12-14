@@ -278,3 +278,61 @@ func TestPlacesOfHeadersNotesAndStoredContent(t *testing.T) {
 		})
 	})
 }
+
+// Text typed in a footnote or endnote separator, continuation separator
+// or continuation notice is read: footer blocks after the document's
+// footers, with the bytes of their paragraph in the notes part. The line
+// Word draws there (w:separator, w:continuationSeparator) gives
+// nothing; a row of underscores typed there is text and is given as
+// typed. The notes themselves are read as before.
+func TestWordNoteSeparatorText(t *testing.T) {
+	line := `<w:p><w:r><w:separator/></w:r></w:p>`
+	body := `<w:p><w:r><w:t>Body.</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r><w:r><w:endnoteReference w:id="2"/></w:r></w:p>` +
+		`<w:sectPr><w:footerReference w:type="default" r:id="rIdF"/></w:sectPr>`
+	pkg := ooxmltest.Docx(body)
+	pkg.Add("word/footer1.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml",
+		`<w:ftr`+ooxmltest.WordNS+`><w:p><w:r><w:t>Running footer</w:t></w:r></w:p></w:ftr>`)
+	pkg.RelID("word/document.xml", "rIdF", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer", "footer1.xml")
+	pkg.WordPart("footnotes.xml", ooxmltest.CTFootnotes, ooxmltest.RelFootnotes, "footnotes",
+		`<w:footnote w:type="separator" w:id="-1">`+line+`</w:footnote>`+
+			`<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p><w:p><w:r><w:t>__________</w:t></w:r></w:p></w:footnote>`+
+			`<w:footnote w:type="continuationNotice" w:id="1"><w:p><w:r><w:t>(footnote continued on next page)</w:t></w:r></w:p></w:footnote>`+
+			`<w:footnote w:id="2"><w:p><w:r><w:t>A footnote.</w:t></w:r></w:p></w:footnote>`)
+	pkg.WordPart("endnotes.xml", ooxmltest.CTEndnotes, ooxmltest.RelEndnotes, "endnotes",
+		`<w:endnote w:type="separator" w:id="-1"><w:p><w:r><w:t>Notes</w:t></w:r></w:p></w:endnote>`+
+			`<w:endnote w:type="continuationSeparator" w:id="0">`+line+`</w:endnote>`+
+			`<w:endnote w:id="2"><w:p><w:r><w:t>An endnote.</w:t></w:r></w:p></w:endnote>`)
+	doc := word(t, pkg, nil)
+	member := func(name string) string {
+		b, err := pkg.Part(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	var got []string
+	for _, b := range doc.Parts[0].Blocks {
+		l := fmt.Sprintf("%s %q", b.Kind, b.Text)
+		if b.Kind == gofastcore.KindFooter && b.Loc.Path != "" {
+			m := member(b.Loc.Path)
+			l += " " + b.Loc.Path + " " + m[b.Loc.Offset:b.Loc.Offset+b.Loc.Length]
+		}
+		got = append(got, l)
+	}
+	para := func(text string) string { return `<w:p><w:r><w:t>` + text + `</w:t></w:r></w:p>` }
+	want := []string{
+		`paragraph "Body."`,
+		`footnote "A footnote."`,
+		`footnote "An endnote."`,
+		`footer "Running footer" word/footer1.xml ` + para("Running footer"),
+		`footer "__________" word/footnotes.xml ` + para("__________"),
+		`footer "(footnote continued on next page)" word/footnotes.xml ` + para("(footnote continued on next page)"),
+		`footer "Notes" word/endnotes.xml ` + para("Notes"),
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("blocks:\n %s\nwant:\n %s", strings.Join(got, "\n "), strings.Join(want, "\n "))
+	}
+	if len(doc.Warnings) != 0 {
+		t.Errorf("warnings: %v", doc.Warnings)
+	}
+}

@@ -419,6 +419,11 @@ type Text struct {
 	Link   func(id []byte) string
 	// SlideNumber, if not empty, is what a slide-number field shows.
 	SlideNumber string
+	// NoFields leaves the fields (a:fld) of the body out, and reads the
+	// text typed beside them: for a placeholder a program fills in when
+	// it prints, whose saved text is not the document's. A field left
+	// out is not counted in Positions.
+	NoFields bool
 	// Positions asks for each paragraph's Start: the place of its first
 	// character in the body's text as the file's text, in UTF-16 code
 	// units, with a line break and the end of each paragraph, empty ones
@@ -586,6 +591,9 @@ func (t *Text) para(s *xmlscan.Scanner) {
 			if shown := t.run(s, level, false); size == 0 {
 				size = shown
 			}
+		case s.Is(ns.Draw, "fld") && t.NoFields:
+			// What the program fills in when it prints: not read.
+			s.Skip()
 		case s.Is(ns.Draw, "fld"):
 			typ, _ := s.Attr(xmlscan.NoSpace, "type")
 			if shown := t.run(s, level, string(typ) == "slidenum"); size == 0 {

@@ -190,6 +190,18 @@ with warnings that say what could not.
   section may have parts of its own that say the same), as go-fast-msbin
   and go-fast-odf give them. One the document's settings switch off is
   given with the reason `hidden`.
+- **Text typed between a Word document's text and its notes is read**:
+  what an author typed in the separator of the footnotes or endnotes,
+  their continuation separator or their continuation notice
+  ("(continued on the next page)", a heading over the notes) is given
+  as `footer` blocks after the document's footers, a block for each
+  paragraph, with the bytes of the paragraph in the notes part
+  (`loc.path` `word/footnotes.xml` or `word/endnotes.xml`): Word prints
+  it on the pages that have notes, as it prints a footer. It is given as
+  typed, a row of underscores too; the line Word itself draws there
+  (`w:separator`, `w:continuationSeparator`) is no text and gives
+  nothing. go-fast-rtf and go-fast-msbin do not read theirs
+  (`\ftnsep`, `\ftncn` and the like).
 - **WordArt is text** (`v:textpath string`; a watermark is one): the
   shape's text, a paragraph a line after the paragraph it is anchored
   in, a line of the header in a header, as go-fast-msbin and go-fast-rtf
@@ -1162,7 +1174,7 @@ comment records the bytes of its element (`p:cm`, `p188:cm`; a reply,
 | Picture | `image`, with its description as text, unless `Options.Images` asks for none: then its description is a `note` of type `attribute` (`descr`) at the picture's place |
 | Date, footer and slide-number placeholders | `footer`. A slide-number field shows the slide's number |
 | Text the layout or the master has of its own | `header` if it is in the upper half of the slide, `footer` if in the lower; on every slide that uses it, once where layout and master repeat each other in the same place; with the reason `hidden` on a slide that switches it off (below). A slide-number field shows the slide's number |
-| Speaker's notes | The text of every shape of the slide's notes page, placeholders and text boxes alike: `note` blocks of type `speaker`, one for each paragraph, with its formatting and links (`Options.Spans`), in the order the shapes of a slide are read in (a placeholder that has no place of its own takes the notes master's). A table is a `table` block with the name of its frame, as on a slide. A slide-number field shows the slide's number. The frame of the picture of the slide, and the date and the page number, which PowerPoint fills in when it prints, are not read. go-fast-msbin reads the notes of a `.ppt` file the same way |
+| Speaker's notes | The text of every shape of the slide's notes page, placeholders and text boxes alike: `note` blocks of type `speaker`, one for each paragraph, with its formatting and links (`Options.Spans`), in the order the shapes of a slide are read in (a placeholder that has no place of its own takes the notes master's). A table is a `table` block with the name of its frame, as on a slide. A slide-number field shows the slide's number. The frame of the picture of the slide, and the date and the page number, which PowerPoint fills in when it prints, are not read: of the date placeholder, the date field (`a:fld`); text an author typed there instead, or beside the field, is read as notes. go-fast-msbin reads the notes of a `.ppt` file the same way |
 | Header and footer of the notes pages | `header` and `footer` blocks after a slide's notes: the notes page's own, or the notes master's, with the master's own text. A header or footer the master switches off (`p:hf`) has the reason `hidden`. A slide-number field in the notes master's header, footer or own text shows the number of the slide whose notes page it is behind, as go-fast-msbin fills it in; the handout master's shows what the file saved |
 | Header and footer of the handouts | `header` and `footer` blocks from the handout master, once, after the first slide. A slide-number field in them shows the first slide's number, as go-fast-msbin fills a `.ppt` file's |
 | Comments, in both the older and the threaded form | `note` blocks of type `comment`, with author and date; replies follow the comment. A threaded comment anchored to a shape or group follows that shape's or group's blocks. One anchored to a range of a shape's text follows the block holding the range's first character. Other comments come after the speaker's notes: those in the older form, placed at a point of the slide, those anchored to nothing, and those whose shape gives no block |
