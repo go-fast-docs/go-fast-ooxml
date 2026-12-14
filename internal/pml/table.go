@@ -1,6 +1,7 @@
 package pml
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -64,7 +65,47 @@ func (pg *page) table(sh *props) {
 		}
 		return &notes[i]
 	}
+	// join adds text, with what the file declares of it, to the merged
+	// cell a of the row at, which covers the cell it stands in: what a
+	// covered cell says is kept with the cell that covers it, and marked
+	// hidden. It is appended in a builder of the merged cell's, so a
+	// merge over many cells is not copied again for each.
+	join := func(at *[]string, a anchor, text string, reasons gofastcore.Display) {
+		j := joins[a]
+		if j == nil {
+			if joins == nil {
+				joins = map[anchor]*strings.Builder{}
+			}
+			j = &strings.Builder{}
+			j.WriteString((*at)[a.col])
+			joins[a] = j
+		}
+		if j.Len() > 0 {
+			j.WriteByte('\n')
+		}
+		j.WriteString(text)
+		(*at)[a.col] = j.String()
+		to := note(int(a.row), int(a.col))
+		to.reasons |= reasons | gofastcore.DisplayHidden
+	}
 
+	// The table is a block, and each of its cells takes room, filled or
+	// not: the room is taken row by row as the rows are read (a table
+	// read whole has taken BlockCost and CellCost for each cell of its
+	// grid). Where the slide has no room for a row, that row is left
+	// out, whole, the table is given with the rows before it, and the
+	// reading of the slide ends there.
+	fit := warn.RowFit{Budget: pg.text.Budget}
+	defer func() { pg.text.Taken += fit.Taken }()
+	cut := false
+	// What a covered cell of the row being read adds to the cell of a
+	// row above that covers it, once the row is read whole.
+	type joined struct {
+		to      anchor
+		text    string
+		reasons gofastcore.Display
+	}
+	var above []joined
 	depth := s.Depth()
 	for s.Next() != xmlscan.EOF && s.Depth() >= depth {
 		if s.Kind() != xmlscan.Start {
@@ -82,6 +123,8 @@ func (pg *page) table(sh *props) {
 			}
 			r := len(rows)
 			var row []string
+			nMerges, nNotes, nActs, wasNotText := len(merges), len(notes), len(acts), notText
+			above = above[:0]
 			inner := s.Depth()
 			for s.Next() != xmlscan.EOF && s.Depth() >= inner {
 				if s.Kind() != xmlscan.Start {
@@ -168,30 +211,10 @@ func (pg *page) table(sh *props) {
 					// declares is not shown: what it says is kept with the
 					// cell that covers it, and marked hidden.
 					row = append(row, "")
-					if text != "" {
-						a := anchors[c]
-						at := &row // the row being read, unless the cell is in one above
-						if int(a.row) != r {
-							at = &rows[a.row]
-						}
-						// Appended in a builder of the merged cell's, so a
-						// merge over many cells is not copied again for each.
-						j := joins[a]
-						if j == nil {
-							if joins == nil {
-								joins = map[anchor]*strings.Builder{}
-							}
-							j = &strings.Builder{}
-							j.WriteString((*at)[a.col])
-							joins[a] = j
-						}
-						if j.Len() > 0 {
-							j.WriteByte('\n')
-						}
-						j.WriteString(text)
-						(*at)[a.col] = j.String()
-						to := note(int(a.row), int(a.col))
-						to.reasons |= cn.reasons | gofastcore.DisplayHidden
+					if a := anchors[c]; text != "" && int(a.row) != r {
+						above = append(above, joined{to: a, text: text, reasons: cn.reasons})
+					} else if text != "" {
+						join(&row, a, text, cn.reasons)
 					}
 					continue
 				}
@@ -221,6 +244,20 @@ func (pg *page) table(sh *props) {
 					merges = append(merges, gofastcore.Merge{Row: r, Col: c, RowSpan: int(down), ColSpan: int(span)})
 				}
 			}
+			if textCut := errors.Is(s.Err(), warn.ErrText); textCut || !fit.Add(len(row), len(row)) {
+				// The text limit was reached in the row, or with it: the
+				// row is left out, with what it gave.
+				if !textCut {
+					s.Abort(warn.ErrText)
+				}
+				cut = true
+				merges, notes, acts, notText = merges[:nMerges], notes[:nNotes], acts[:nActs], wasNotText
+				index = nil
+				continue
+			}
+			for _, j := range above {
+				join(&rows[j.to.row], j.to, j.text, j.reasons)
+			}
 			cols = max(cols, len(row))
 			rows = append(rows, row)
 		default:
@@ -235,33 +272,8 @@ func (pg *page) table(sh *props) {
 			rows[r] = append(rows[r], "")
 		}
 	}
-	// The table is a block, and each of its cells takes room, filled or
-	// not. A table the slide has no room for in full keeps the rows that
-	// fit, and the reading of the slide ends there.
-	fit := warn.FitRows(pg.text.Budget, len(rows), cols)
-	if fit > 0 {
-		pg.text.Taken += int64(gofastcore.BlockCost + gofastcore.CellCost*fit*cols)
-	}
-	if fit < len(rows) {
-		pg.s.Abort(warn.ErrText)
-		if fit == 0 {
-			return
-		}
-		rows = rows[:fit]
-		kept := merges[:0]
-		for _, m := range merges {
-			if m.Row < fit {
-				kept = append(kept, m)
-			}
-		}
-		merges = kept
-		keptNotes := notes[:0]
-		for _, cn := range notes {
-			if int(cn.row) < fit {
-				keptNotes = append(keptNotes, cn)
-			}
-		}
-		notes = keptNotes
+	if cut {
+		pg.tableCuts.Cut(len(rows))
 	}
 	tb := &gofastcore.Table{Rows: rows}
 	if header {

@@ -519,7 +519,11 @@ func (sh *sheet) limits() {
 		sh.part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("the sheet is cut off there"))
 	}
 	if sh.cut != "" && sh.cut != "cancelled" && sh.cut != "stopped" {
-		sh.part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, sh.cut+"; the sheet is cut off there")
+		tail := "the sheet is cut off there"
+		if sh.cut == gofastcore.TextLimitMessage("") {
+			tail = sh.tableCuts.Message(tail)
+		}
+		sh.part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, sh.cut+"; "+tail)
 	}
 	if sh.lost.Say(&sh.part) {
 		sh.capped = true
@@ -735,6 +739,14 @@ func (sh *sheet) arrange(blocks []placed) []gofastcore.Block {
 	out := make([]gofastcore.Block, len(blocks))
 	for i := range blocks {
 		out[i] = blocks[i].block
+		// The tables the text limit fell in, in the order of their
+		// blocks.
+		if n := blocks[i].cut; n > 0 {
+			sh.tableCuts.Cut(n)
+		}
+		if n := blocks[i].open; n > 0 {
+			sh.tableCuts.Open(n)
+		}
 	}
 	return out
 }

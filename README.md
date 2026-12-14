@@ -267,7 +267,38 @@ with warnings that say what could not.
   there with `limit.exceeded`. Every block counts 128 bytes besides its
   text, and every cell of a table 16, empty or not (core's `BlockCost` and
   `CellCost`): a file decides how many there are as freely as how long a
-  string is. A table with no room for all its rows keeps those that fit.
+  string is. **A table the limit ends in keeps the rows read whole.** A
+  table's room is taken row by row as its rows are read (a table read
+  whole has taken 128 bytes and 16 for each cell of its grid, besides
+  its text). In a Word document and on a slide the row being read when
+  the limit is reached is left out, a row being whole or not there at
+  all, and the table is given with the rows before it; the warning says
+  after which row, in go-fast-xml's words: "the limit on text
+  (Limits.MaxTextBytes) was reached; the table is cut off after its row
+  21; the document is cut off there" (on a slide "...; the slide is cut
+  off there"). N counts the rows of the block, header rows with them. A
+  table with no row before that one gives no block, and the warning
+  names no table. A Word table that is cut records as its location its
+  element as far as the last row kept (from `<w:tbl>` to that row's
+  `</w:tr>`): the bytes that were read into it. A table in a cell of
+  another table is that cell's text, so it is the outer table that is
+  cut, before the row of that cell. A sheet's rows are read before its
+  tables are made, so a sheet says one of two things, or both. Of a
+  table that lost rows it had read, for which there was no room: "the
+  table is cut off after its row 99; the sheet is cut off there". Of a
+  table that has every row read, the last of them the last row read
+  before reading stopped at the limit, where the reader does not know
+  whether the table goes on: "reading stopped inside a table, which has
+  its rows up to row 100; rows after it, if the file has any, are not
+  read; the sheet is cut off there". Several such tables (side by side
+  on a sheet) are named together, at most eight: "reading stopped inside
+  2 tables, which have their rows up to rows 100, 100, in the order of
+  their blocks; rows after those, if the file has any, are not read;
+  the sheet is cut off there". go-fast-xml ends these sentences with the
+  bytes of input left unread; this library counts no such figure (a
+  sheet's rows are all read before its tables are made) and ends them
+  with what is cut off, as it did. A chart's table, the building blocks
+  of the stored part and a Visio page keep their own sentences.
   The targets of links count as text does,
   each time a link is written: one address may be linked to any number of
   times. An address is kept whole up to 8 KiB. The other limits are in
@@ -981,7 +1012,8 @@ of the cells is bounded by `Limits.MaxTextBytes`, counted each time it is
 used: a long string that a million cells refer to is small in the file and
 large in the result. A sheet that reaches a limit is cut off there, with
 `limit.exceeded`: a table it reaches keeps the rows that fit, as one
-block, and nothing after it continues.
+block, and nothing after it continues; the warning says which row of the
+block is its last (see "A table the limit ends in" above).
 
 A chart's table is not cells of the sheet: its `loc.range` is the cell the
 chart is anchored to, and its role is `chart` (see

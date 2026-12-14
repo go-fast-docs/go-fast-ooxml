@@ -2,6 +2,7 @@ package wml
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,6 +84,7 @@ type parser struct {
 	simple []simpleField // the simple fields (w:fldSimple) being read, innermost last
 
 	tables   int  // tables being read; notes wait until the outermost is out
+	inCell   int  // table cells being read: what is read in one becomes its text
 	boxes    int  // text boxes being read
 	rubies   int  // rubies being read, one inside another
 	body     bool // the parser reads the main body, where a horizontal line is a thematic break
@@ -2414,6 +2416,17 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 	var before []int
 	var hiddenRows []int // the rows whose own switch hides them, in order
 	headerRows, counting := 0, true
+	// The table is a block, and each of its cells takes room, filled or
+	// not; their text is taken paragraph by paragraph. The room is taken
+	// row by row as the rows are read (a table read whole has taken
+	// BlockCost and CellCost for each cell of its grid). Where the
+	// document has no room for a row, that row is left out, whole, the
+	// table is given with the rows before it, and the reading ends
+	// there. A grid far larger than its cells is written as text below,
+	// and is charged for no more than a grid that is not.
+	fit := warn.RowFit{Budget: p.r.text, Sparse: 4096}
+	cut := false
+	end := int64(-1) // where the last row kept ends, for a table that is cut
 	depth := s.Depth()
 	for {
 		at := s.Offset()
@@ -2440,6 +2453,12 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 		outer := p.firstPage
 		p.firstPage = 0
 		row, props := p.tableRow()
+		if errors.Is(s.Err(), warn.ErrText) {
+			// The text limit was reached in the row: it is left out.
+			cut = true
+			p.firstPage = max(outer, 0)
+			break
+		}
 		rowLoc := p.loc(at)
 		if p.inBody() {
 			// The page its first paragraph begins on.
@@ -2458,10 +2477,20 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 		} else {
 			counting = false
 		}
+		width := props.gridBefore
+		for _, c := range row {
+			width += c.span
+		}
+		if !fit.Add(width, len(row)) {
+			cut = true
+			s.Abort(warn.ErrText)
+			break
+		}
 		if props.hidden {
 			hiddenRows = append(hiddenRows, len(rows))
 		}
 		rows = append(rows, row)
+		end = s.Offset()
 		rowLocs = append(rowLocs, rowLoc)
 		before = append(before, props.gridBefore)
 	}
@@ -2491,6 +2520,11 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 	}
 	if cols > maxColumns || len(rows)*cols > 16*cells+4096 {
 		p.r.flattened++
+		if !cut {
+			// Written as text, its rows as paragraphs: it has no block
+			// or grid of its own to take room.
+			p.r.text.Return(fit.Taken)
+		}
 		// Each row is a line: its cells with a tab between, kept as they
 		// are (Keep), a cell the file declares not shown in a span with
 		// its reasons, which the builder places as it ends the line.
@@ -2521,19 +2555,10 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 		}
 		return
 	}
-	// The table is a block, and each of its cells takes room, filled or
-	// not; their text was taken paragraph by paragraph. A table the
-	// document has no room for in full keeps the rows that fit, and the
-	// reading ends there.
-	if fit := warn.FitRows(p.r.text, len(rows), cols); fit < len(rows) {
-		p.s.Abort(warn.ErrText)
-		if fit == 0 {
-			return
-		}
-		rows, before, rowLocs = rows[:fit], before[:fit], rowLocs[:fit]
-		headerRows = min(headerRows, fit)
-		n, _ := slices.BinarySearch(hiddenRows, fit)
-		hiddenRows = hiddenRows[:n]
+	if cut && p.inCell == 0 {
+		// A table in a cell of another is that cell's text, and the row
+		// of that cell is left out in its turn.
+		p.r.tableCuts.Cut(len(rows))
 	}
 	t := &gofastcore.Table{HeaderRows: min(headerRows, len(rows)), Rows: make([][]string, len(rows))}
 	var hidden gofastcore.Display
@@ -2637,6 +2662,11 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 	p.produced++
 	t.RowLocs = rowLocs
 	b := gofastcore.Block{Kind: gofastcore.KindTable, Table: t, Display: hidden, Loc: p.loc(from)}
+	if cut && b.Loc.Length > 0 {
+		// A table that is cut is its element as far as the last row it
+		// keeps: the bytes that were read into it.
+		b.Loc.Length = max(end-from, 0)
+	}
 	if p.inBody() {
 		b.Loc.Page = page
 	}
@@ -2700,6 +2730,7 @@ func (p *parser) tableRow() ([]tableCell, rowProps) {
 		case s.Is(ns.Word, "tc"):
 			cell := cellProps{span: 1}
 			p.cell = &cell
+			p.inCell++
 			p.container(func(b gofastcore.Block) {
 				text := flatten([]gofastcore.Block{b})
 				if text == "" {
@@ -2714,6 +2745,7 @@ func (p *parser) tableRow() ([]tableCell, rowProps) {
 				// a whole when any of its text does.
 				cell.hidden |= b.Display
 			})
+			p.inCell--
 			p.cell = nil
 			row = append(row, tableCell{text: string(cell.text), span: cell.span, vMerge: cell.vMerge, hidden: cell.hidden})
 		default:

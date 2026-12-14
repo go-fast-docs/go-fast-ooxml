@@ -132,6 +132,7 @@ type reader struct {
 	text              *gofastcore.TextBudget // what the document may still hold of text
 	charts            []opc.Rel              // what the charts read embed: their workbooks
 	textCut           bool                   // the text budget ran out
+	tableCuts         warn.TableCuts         // the tables it ran out in
 	unread            map[string]int         // content of kinds that are not read
 }
 
@@ -712,7 +713,7 @@ func (r *reader) finish() {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("the document is cut off there"))
 	}
 	if r.textCut {
-		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.TextLimitMessage("the document is cut off there"))
+		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.TextLimitMessage(r.tableCuts.Message("the document is cut off there")))
 	}
 	r.lost.Say(part)
 	// The parts that could not be read to their end are said with those

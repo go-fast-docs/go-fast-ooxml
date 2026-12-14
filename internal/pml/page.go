@@ -328,6 +328,8 @@ type page struct {
 	s    xmlscan.Scanner
 	text dml.Text
 	full bool // the document has taken all the text it may hold
+	// tableCuts is the tables of the slide the text ran out in.
+	tableCuts warn.TableCuts
 	// acts is what the actions of a master's or layout's placeholders do,
 	// which no slide shows, for the stored part (giveActions).
 	acts []gofastcore.Block

@@ -41,6 +41,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 	part := &res.Part
 	part.Kind, part.Number, part.Width, part.Height = gofastcore.PartSlide, index+1, p.width, p.height
 	pg.exceeded, pg.damaged, pg.cells, pg.full = false, nil, 0, false
+	pg.tableCuts = warn.TableCuts{}
 	// What the document may still hold of text is taken paragraph by
 	// paragraph as the slide, its notes and its comments are read.
 	room := gofastcore.TextBudgetFrom(ctx)
@@ -245,7 +246,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 
 	res.Damaged = pg.damaged
 	if pg.full {
-		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.TextLimitMessage("the slide is cut off there"))
+		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.TextLimitMessage(pg.tableCuts.Message("the slide is cut off there")))
 		res.Limited = true
 	}
 	if pg.exceeded {
