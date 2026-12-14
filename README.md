@@ -1453,6 +1453,34 @@ in braces, as Word shows it (`IF { MERGEFIELD Title } = "Dr" …`), and its
 result, which nothing shows, is not text. An equation field (`EQ`) and a
 macro button (`MACROBUTTON`) show their codes' text.
 
+A `SYMBOL` field whose result holds no text, as Word writes one (an
+empty result between its separator and its end mark, no separator at
+all, or an empty `w:fldSimple`), gives its character in the text where
+the field stands, as go-fast-rtf gives it, with the formatting, the
+display reasons and the link of the run its end mark is in (a
+`w:fldSimple`, which has no run of its own, with none). The code is
+decimal, or hexadecimal after `0x`. With `\f "font"` naming Symbol,
+Wingdings, Wingdings 2, Wingdings 3 or Webdings, the character is the one
+the font draws for the code (go-fast-core's `symbol`; a code of 0x20 to
+0xFF, or of 0xF020 to 0xF0FF by its low byte), U+FFFD with
+`text.unmapped_glyphs` where the font has none; otherwise with `\u` it
+is the Unicode character of that code point, with `\j` the character of
+the code in code page 932 (one byte or two), and with `\a` or none of
+these the character of the byte in windows-1252 (a font `\f` names that
+is not one of the five is not looked at). A `.docx` states no code page
+for its document, as an RTF file's `\ansicpg` does, and Word's ANSI code
+page for the western languages is windows-1252: that is the one
+difference from go-fast-rtf, which reads the byte in the file's code
+page. `\h` and `\s` say nothing of the character. A field with no code
+that can be read, or with a code that is not a byte where a byte is
+asked for, gives no character; half of a surrogate pair with `\u` is
+U+FFFD, counted in `text.unmapped_glyphs` with the symbol fonts' codes; a
+byte windows-1252 leaves undefined (0x81, 0x8D, 0x8F, 0x90, 0x9D) is the
+control character of that number, as go-fast-core's `charset` decodes
+it, and is cleaned as all text is. A result that holds
+text stays as it is, whatever the instruction says, and the instruction
+is kept as its note either way. A field in another's code shows nothing.
+
 A field that refers outside the document or runs something is counted
 by its type, the first word of its code, whatever its case, read by
 go-fast-core's `fieldcode` as go-fast-rtf and go-fast-msbin read it in

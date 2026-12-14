@@ -85,6 +85,7 @@ type parser struct {
 
 	tables   int  // tables being read; notes wait until the outermost is out
 	inCell   int  // table cells being read: what is read in one becomes its text
+	wrote    int  // pieces of text written so far: a field whose result leaves it as it was has no result text
 	boxes    int  // text boxes being read
 	rubies   int  // rubies being read, one inside another
 	body     bool // the parser reads the main body, where a horizontal line is a thematic break
@@ -112,6 +113,8 @@ type field struct {
 	// form is what a form field's data (w:ffData) says: its name and the
 	// entries of a drop-down list.
 	form formData
+	// wrote is parser.wrote where the field began.
+	wrote int
 }
 
 // formData is the data of a form field or a content control that a
@@ -214,6 +217,11 @@ type simpleField struct {
 	linked linkedResult
 	from   int64 // where its element begins in the part
 	note   int   // its note's index in parser.after, -1 for none
+	// symbol is the code of a SYMBOL field, whose character is written
+	// where the field ends if it holds no text; wrote is parser.wrote
+	// where it began.
+	symbol []byte
+	wrote  int
 }
 
 // linkedResult says what the result of a field holds that is counted in
@@ -255,7 +263,7 @@ func (p *parser) fieldChar() {
 			return
 		}
 		nested := p.inCode()
-		p.fields = append(p.fields, field{inCode: true, nested: nested, from: p.elemAt})
+		p.fields = append(p.fields, field{inCode: true, nested: nested, from: p.elemAt, wrote: p.wrote})
 	case "separate":
 		if p.deep > 0 {
 			return
@@ -300,6 +308,11 @@ func (p *parser) fieldChar() {
 		default:
 			if f.cut {
 				p.r.lost.Add(warn.CapFieldCode, 1)
+			}
+			if f.typ == "SYMBOL" && p.wrote == f.wrote && !p.inCode() {
+				// A SYMBOL field with no result text: its character,
+				// where the field stands.
+				p.symbolField(code)
 			}
 			at := len(p.after)
 			p.fieldNote(code)
@@ -462,6 +475,11 @@ func (p *parser) endSimple(depth int) {
 		p.simple = p.simple[:n-1]
 		if f.word != "" {
 			p.countField(f.word, f.linked, f.script)
+		}
+		if f.symbol != nil && p.wrote == f.wrote && !p.inCode() {
+			// A SYMBOL field with no result text: its character, where
+			// the field stands.
+			p.symbolField(f.symbol)
 		}
 		if f.note >= 0 && f.note < len(p.after) {
 			p.after[f.note].Loc = p.loc(f.from) // the element, its result in it
@@ -940,7 +958,11 @@ func (p *parser) paragraph(emit func(gofastcore.Block)) {
 				// Counted when it ends, by what its result holds; its
 				// note is placed then.
 				if (w != "" || note >= 0) && len(p.simple) < maxFieldDepth {
-					p.simple = append(p.simple, simpleField{word: w, script: w == "HYPERLINK" && fieldcode.ScriptLink(code), depth: s.Depth(), from: at, note: note})
+					f := simpleField{word: w, script: w == "HYPERLINK" && fieldcode.ScriptLink(code), depth: s.Depth(), from: at, note: note, wrote: p.wrote}
+					if w == "SYMBOL" {
+						f.symbol = append([]byte(nil), code[:min(len(code), maxFieldCode)]...)
+					}
+					p.simple = append(p.simple, f)
 				}
 			}
 		}
@@ -1134,6 +1156,7 @@ func (p *parser) write(b []byte) {
 		return
 	}
 	p.open()
+	p.wrote++
 	bt := p.para.bt
 	removed := bt.Removed
 	bt.Append(b, blocktext.Keep)
@@ -1157,6 +1180,9 @@ func (p *parser) cleaned(b []byte) []byte {
 // or records it, for a ruby's guide.
 func (p *parser) writeClean(b []byte) {
 	p.open()
+	if len(b) > 0 {
+		p.wrote++
+	}
 	if p.guide != nil {
 		var span gofastcore.Span
 		if p.cur > 0 {
