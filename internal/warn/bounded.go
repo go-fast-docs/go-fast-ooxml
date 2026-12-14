@@ -30,7 +30,10 @@ func CleanBounded(b []byte, flags clean.Flags, limit int) (s string, n clean.Cou
 	if k == 0 {
 		return "", clean.Counts{}, whole
 	}
-	_, _, m := clean.StringMapCounts(b, flags)
+	// The map is made of a copy, as it keeps its input: b then stays the
+	// caller's, which may hold it in a buffer on its stack. Text past its
+	// bound is rare, and the copy is of that text only.
+	_, _, m := clean.StringMapCounts(append([]byte(nil), b...), flags)
 	last, from := m.Source(k-1), m.Source(k)
 	if last != from {
 		_, size := utf8.DecodeRune(b[last:])
