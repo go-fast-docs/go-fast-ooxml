@@ -1,6 +1,7 @@
 package wml
 
 import (
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -254,7 +255,7 @@ func classify(name string, outline int8) (role, int8) {
 // nestedList returns the list level that one of Word's built-in list style
 // names states ("List Bullet 3" is 3), or 0.
 func nestedList(name string) uint8 {
-	n := strings.ToLower(strings.TrimSpace(name))
+	n := strings.ToLower(clean.TrimSpace(name))
 	if len(n) < 6 || !strings.HasPrefix(n, "list") {
 		return 0
 	}
@@ -262,7 +263,7 @@ func nestedList(name string) uint8 {
 	if d < '2' || d > '5' || n[len(n)-2] != ' ' {
 		return 0
 	}
-	switch strings.TrimSpace(n[4 : len(n)-2]) {
+	switch clean.TrimSpace(n[4 : len(n)-2]) {
 	case "", "bullet", "number", "continue":
 		return d - '0'
 	}

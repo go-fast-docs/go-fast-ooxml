@@ -8,7 +8,6 @@ import (
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/formula"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
-	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
@@ -140,12 +139,12 @@ func (sh *sheet) keepDetail(c *cell, typ byte, raw []byte, f string, date bool) 
 		if date {
 			d.typ = gofastcore.CellDate
 		}
-		if v := space.Trim(raw); string(v) != c.text {
+		if v := clean.TrimSpaceBytes(raw); string(v) != c.text {
 			d.value = sh.lost.Label(string(v))
 		}
 	case 'd':
 		d.typ = gofastcore.CellDate
-		if v := space.Trim(raw); string(v) != c.text {
+		if v := clean.TrimSpaceBytes(raw); string(v) != c.text {
 			d.value = sh.lost.Label(string(v))
 		}
 	case 'b':

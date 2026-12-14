@@ -16,7 +16,6 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/outside"
-	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/xlsb"
 )
@@ -738,7 +737,7 @@ func known(hasRef, hasStyle bool) int {
 func (sh *sheet) value(typ byte, style *cellStyle, raw []byte) (string, gofastcore.Display) {
 	switch typ {
 	case 's':
-		i, ok := atoi(bytes.TrimSpace(raw))
+		i, ok := atoi(clean.TrimSpaceBytes(raw))
 		if !ok {
 			return "", 0
 		}
@@ -761,7 +760,7 @@ func (sh *sheet) value(typ byte, style *cellStyle, raw []byte) (string, gofastco
 		if typ == 'e' || typ == 'd' {
 			// An error's code and a date are not text: white space
 			// around them is not the cell's.
-			raw = space.Trim(raw)
+			raw = clean.TrimSpaceBytes(raw)
 		}
 		var out []byte
 		if typ == 'i' && fontsMatter(sh.runs, sh.wb.styles.hasSymbolFont()) {
@@ -790,13 +789,13 @@ func (sh *sheet) value(typ byte, style *cellStyle, raw []byte) (string, gofastco
 		sh.out = out
 		return sh.text.put(out), hidden
 	case 'b':
-		if v := bytes.TrimSpace(raw); len(v) == 1 && v[0] == '0' || string(v) == "false" {
+		if v := clean.TrimSpaceBytes(raw); len(v) == 1 && v[0] == '0' || string(v) == "false" {
 			return textFalse, 0
 		}
 		return textTrue, 0
 	}
 	// A number.
-	raw = space.Trim(raw)
+	raw = clean.TrimSpaceBytes(raw)
 	if style.general && plainNumber(raw) {
 		return sh.text.put(raw), 0
 	}

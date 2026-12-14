@@ -317,7 +317,7 @@ func cellText(dst, raw []byte) ([]byte, clean.Counts) {
 func trimmedText(dst, raw []byte) ([]byte, clean.Counts) {
 	start := len(dst)
 	dst, counts := cellText(dst, raw)
-	trimmed := bytes.TrimSpace(dst[start:])
+	trimmed := clean.TrimSpaceBytes(dst[start:])
 	n := copy(dst[start:], trimmed)
 	return dst[:start+n], counts
 }

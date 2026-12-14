@@ -531,7 +531,7 @@ func (pg *page) hidden(v view) bool {
 	}
 	found, shown := false, false
 	for _, f := range strings.Split(member, ";") {
-		ix, err := strconv.Atoi(strings.TrimSpace(f))
+		ix, err := strconv.Atoi(clean.TrimSpace(f))
 		if err != nil {
 			continue
 		}

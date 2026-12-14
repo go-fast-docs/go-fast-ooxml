@@ -322,7 +322,7 @@ func (b *Book) binaryNames(names []binName, main string) {
 			b.unreadNames++
 			continue
 		}
-		f := strings.TrimSpace(verbatim([]byte(text), &b.lost))
+		f := clean.TrimSpace(verbatim([]byte(text), &b.lost))
 		if f == "" {
 			continue // a formula of nothing: as readNames leaves it out
 		}

@@ -274,7 +274,7 @@ func (d *Diagram) model(s *xmlscan.Scanner, places *outside.Places, own map[stri
 				x.dest = string(v)
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "srcOrd"); ok {
-				x.ord, _ = strconv.Atoi(string(bytes.TrimSpace(v)))
+				x.ord, _ = strconv.Atoi(string(clean.TrimSpaceBytes(v)))
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "parTransId"); ok {
 				x.parTrans = string(v)

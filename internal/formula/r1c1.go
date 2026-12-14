@@ -1,6 +1,10 @@
 package formula
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/go-fast-docs/go-fast-core/clean"
+)
 
 // Excel's XML spreadsheet (SpreadsheetML 2003) writes formulas in R1C1
 // notation: R2C3 is row 2, column 3 ($C$2); R[1]C[-1] is one row down and
@@ -215,7 +219,7 @@ func r1c1Reference(f string, i, row, col int) (int, string) {
 // "R1C1". Relative parts count from row and col. It returns the corners,
 // from 0, both included.
 func R1C1Range(s string, row, col int) (r0, c0, r1, c1 int, ok bool) {
-	s = strings.TrimSpace(s)
+	s = clean.TrimSpace(s)
 	n, a := readR1C1(s, 0)
 	if n == 0 {
 		return 0, 0, 0, 0, false

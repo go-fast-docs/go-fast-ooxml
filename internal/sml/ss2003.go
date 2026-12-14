@@ -16,7 +16,6 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/formula"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
-	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/stored"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/xmlindex"
@@ -168,7 +167,7 @@ func OpenSS(pkg *opc.Package, layout *SSLayout, opts *gofastcore.Options, cfg Co
 	load(ssWorkbook, func(s *xmlscan.Scanner) {
 		for s.Next() != xmlscan.EOF {
 			if s.Kind() == xmlscan.Start && s.Depth() == 2 && s.Is(ns.Excel2003, "Date1904") {
-				v := bytes.TrimSpace(s.AppendText(nil))
+				v := clean.TrimSpaceBytes(s.AppendText(nil))
 				wb.date1904 = len(v) == 0 || isTrue(v) || string(v) == "True"
 			}
 		}
@@ -178,7 +177,7 @@ func OpenSS(pkg *opc.Package, layout *SSLayout, opts *gofastcore.Options, cfg Co
 		load(ssSheetOptions(i), func(s *xmlscan.Scanner) {
 			for s.Next() != xmlscan.EOF {
 				if s.Kind() == xmlscan.Start && s.Depth() == 2 && s.Is(ns.Excel2003, "Visible") {
-					v := string(bytes.TrimSpace(s.AppendText(nil)))
+					v := string(clean.TrimSpaceBytes(s.AppendText(nil)))
 					ref.hidden = v == "SheetHidden" || v == "SheetVeryHidden"
 				}
 			}
@@ -217,7 +216,7 @@ func (b *Book) readSSNames(s *xmlscan.Scanner, sheet string) {
 		v, _ := s.Attr(ns.SS2003, "Name")
 		name := b.lost.Name(string(v))
 		refers, _ := s.Attr(ns.SS2003, "RefersTo")
-		b.raw = append(b.raw[:0], bytes.TrimPrefix(space.Trim(refers), []byte("="))...)
+		b.raw = append(b.raw[:0], bytes.TrimPrefix(clean.TrimSpaceBytes(refers), []byte("="))...)
 		f := verbatim(b.raw, &b.lost)
 		if name == "" || f == "" {
 			continue
@@ -471,7 +470,7 @@ func (sh *sheet) ssInt(local string) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	return atoi(bytes.TrimSpace(v))
+	return atoi(clean.TrimSpaceBytes(v))
 }
 
 // columnStyle is a style given to a run of columns.
@@ -648,7 +647,7 @@ func (sh *sheet) readSSRow(row int32, rowStyle *cellStyle, styleOf func(int32) *
 		if v, ok := s.Attr(ns.SS2003, "Formula"); ok && len(v) > 0 {
 			formula = true
 			if sh.wb.opts.Cells {
-				sh.fbuf = append(sh.fbuf[:0], bytes.TrimPrefix(space.Trim(v), []byte("="))...)
+				sh.fbuf = append(sh.fbuf[:0], bytes.TrimPrefix(clean.TrimSpaceBytes(v), []byte("="))...)
 				f = verbatim(sh.fbuf, &sh.lost)
 				if f != "" {
 					f = formulaText(formula2003(f, this, row))
@@ -820,7 +819,7 @@ func (sh *sheet) ssComment(row, col int32) {
 // since the workbook's epoch, with the time as a fraction. Excel counts
 // 29 February 1900, which was not a day, in the 1900 system.
 func ssSerial(raw []byte, date1904 bool) (float64, bool) {
-	v := string(bytes.TrimSpace(raw))
+	v := string(clean.TrimSpaceBytes(raw))
 	var t time.Time
 	var err error
 	for _, layout := range []string{"2006-01-02T15:04:05.999999999", "2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"} {
@@ -860,11 +859,11 @@ func (sh *sheet) readSSValidation() {
 		}
 		switch string(s.Local()) {
 		case "Type":
-			typ = string(space.Trim(s.AppendText(sh.raw[:0])))
+			typ = string(clean.TrimSpaceBytes(s.AppendText(sh.raw[:0])))
 		case "Range":
-			ranges = string(space.Trim(s.AppendText(sh.raw[:0])))
+			ranges = string(clean.TrimSpaceBytes(s.AppendText(sh.raw[:0])))
 		case "Value":
-			value = string(space.Trim(s.AppendText(sh.raw[:0])))
+			value = string(clean.TrimSpaceBytes(s.AppendText(sh.raw[:0])))
 		case "ComboHide":
 			arrow = false
 			s.Skip()

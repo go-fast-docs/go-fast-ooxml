@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"image"
 	_ "image/gif" // sizes of pictures are read from their headers
 	_ "image/jpeg"
@@ -322,7 +323,7 @@ func AltNote(alt, attribute string) gofastcore.Block {
 // HasAlt reports whether a picture's alternative text is text to keep
 // with Options.ImagesNone: one that is empty or all white space gives no
 // note.
-func HasAlt(alt string) bool { return strings.TrimSpace(alt) != "" }
+func HasAlt(alt string) bool { return clean.TrimSpace(alt) != "" }
 
 // IsAltNote reports whether b is an AltNote. It stands for a picture: a
 // part that holds pictures and nothing else is part.image_only whatever

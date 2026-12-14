@@ -1,6 +1,7 @@
 package pml
 
 import (
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -160,7 +161,7 @@ func (pg *page) body(sh *props) (title bool) {
 		}
 		pg.blocks = append(pg.blocks, b)
 		if level == 1 && pg.role == roleSlide && pg.title == "" {
-			pg.title = strings.Join(strings.Fields(b.Text), " ")
+			pg.title = strings.Join(clean.Fields(b.Text), " ")
 			return true
 		}
 		return false

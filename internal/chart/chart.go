@@ -15,7 +15,6 @@
 package chart
 
 import (
-	"bytes"
 	"strconv"
 	"strings"
 
@@ -26,7 +25,6 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/outside"
-	ws "github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
@@ -289,7 +287,7 @@ func (c *Chart) kind(k string) {
 
 // value writes a value of a point through its number format.
 func (r *reader) value(raw, code string) string {
-	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	v, err := strconv.ParseFloat(clean.TrimSpace(raw), 64)
 	if err != nil {
 		t, n := clean.StringCounts([]byte(raw), clean.Prose)
 		r.cleaned.Add(n)
@@ -339,7 +337,7 @@ func (r *reader) points(space xmlscan.Space, numeric bool, code string) []string
 			}
 		case s.Is(space, "formatCode"):
 			r.buf = s.AppendText(r.buf[:0])
-			code = string(ws.Trim(r.buf))
+			code = string(clean.TrimSpaceBytes(r.buf))
 		case s.Is(space, "pt"):
 			i := -1
 			if v, ok := s.Attr(xmlscan.NoSpace, "idx"); ok {
@@ -407,7 +405,7 @@ func (r *reader) textRaw() string {
 }
 
 func atoi(b []byte) int {
-	n, err := strconv.Atoi(string(bytes.TrimSpace(b)))
+	n, err := strconv.Atoi(string(clean.TrimSpaceBytes(b)))
 	if err != nil || n < 0 {
 		return -1
 	}

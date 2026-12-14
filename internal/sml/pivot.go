@@ -288,8 +288,8 @@ func inFile(conn string) bool {
 	}
 	for _, part := range strings.Split(conn, ";") {
 		key, value, _ := strings.Cut(part, "=")
-		if strings.EqualFold(strings.TrimSpace(key), "Data Source") {
-			switch strings.TrimSpace(value) {
+		if strings.EqualFold(clean.TrimSpace(key), "Data Source") {
+			switch clean.TrimSpace(value) {
 			case "$Workbook$", "$Embedded$":
 				return true
 			}

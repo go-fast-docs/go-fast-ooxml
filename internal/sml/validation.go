@@ -8,7 +8,6 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
-	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
@@ -50,7 +49,7 @@ func (sh *sheet) readValidation(s *xmlscan.Scanner) {
 		if v, ok := s.Attr(xmlscan.NoSpace, name); ok && len(v) > 0 {
 			text, n := trimmedText(nil, v)
 			sh.cleaned.Add(n)
-			msg.texts[i] = strings.TrimSpace(string(text))
+			msg.texts[i] = clean.TrimSpace(string(text))
 			said = said || msg.texts[i] != ""
 		}
 	}
@@ -110,12 +109,12 @@ func (sh *sheet) readValidation(s *xmlscan.Scanner) {
 		case "formula1":
 			// The older kind holds the text here; the newer an xm:f.
 			sh.raw = s.AppendText(sh.raw[:0])
-			if f := space.Trim(sh.raw); len(f) > 0 {
+			if f := clean.TrimSpaceBytes(sh.raw); len(f) > 0 {
 				v.source = string(f)
 			}
 		case "f":
 			sh.raw = s.AppendText(sh.raw[:0])
-			v.source = string(space.Trim(sh.raw))
+			v.source = string(clean.TrimSpaceBytes(sh.raw))
 		case "sqref":
 			sh.raw = s.AppendText(sh.raw[:0])
 			v.ranges = sh.appendRanges(v.ranges, sh.raw)

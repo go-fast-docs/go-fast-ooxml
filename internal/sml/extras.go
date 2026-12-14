@@ -187,7 +187,7 @@ func (sh *sheet) comments() []placed {
 		text, n := clean(sh.out[:0], raw)
 		sh.out = text
 		sh.cleaned.Add(n)
-		text = bytes.TrimSpace(text) // a comment is a block: no space at its ends
+		text = bytes.TrimSpace(text) // cleaned: a comment is a block, with no space at its ends
 		if len(text) == 0 {
 			return
 		}

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -284,7 +283,7 @@ func readApp(s *xmlscan.Scanner, res *Result) {
 		case "Template":
 			extra(m, "template", value(s, res))
 		case "Pages":
-			if n, err := strconv.Atoi(strings.TrimSpace(value(s, res))); err == nil && n > 0 {
+			if n, err := strconv.Atoi(clean.TrimSpace(value(s, res))); err == nil && n > 0 {
 				res.Pages = n
 			}
 		default:

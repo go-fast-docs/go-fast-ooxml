@@ -7,7 +7,6 @@ import (
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
-	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
@@ -379,7 +378,7 @@ func (r *reader) ref() string {
 	if len(r.buf) > maxRef {
 		return ""
 	}
-	return space.TrimString(string(r.buf))
+	return clean.TrimSpace(string(r.buf))
 }
 
 // maxRef bounds a reference kept: a range of a sheet with a long name.

@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -23,7 +22,6 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/omml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/outside"
-	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
@@ -322,7 +320,7 @@ func (p *parser) fieldChar() {
 		}
 		f := p.fields[n-1]
 		p.fields = p.fields[:n-1]
-		code := space.Trim(f.code)
+		code := clean.TrimSpaceBytes(f.code)
 		if !f.typed {
 			f.typ = fieldcode.Type(code)
 		}
@@ -994,7 +992,7 @@ func (p *parser) paragraph(emit func(gofastcore.Block)) {
 						p.href, p.hrefDepth = target, s.Depth()
 					}
 				}
-				code = space.Trim(code)
+				code = clean.TrimSpaceBytes(code)
 				note := len(p.after)
 				p.fieldNote(code)
 				if len(p.after) == note {
@@ -1074,7 +1072,7 @@ func (p *parser) paragraph(emit func(gofastcore.Block)) {
 	b, ok := p.block(&pp)
 	// A paragraph that is a display equation and nothing else is one.
 	if ok && b.Kind == gofastcore.KindParagraph && len(p.para.display) > 0 && b.Marker == "" &&
-		b.Text == string(bytes.TrimSpace(p.para.display)) {
+		b.Text == string(clean.TrimSpaceBytes(p.para.display)) {
 		b.Kind = gofastcore.KindFormula
 		if b.Attrs == nil {
 			b.Attrs = map[string]string{}
@@ -1676,7 +1674,7 @@ func (p *parser) fieldLink(code []byte, typ string) string {
 	if typ != "HYPERLINK" {
 		return "" // the code is split only for a hyperlink
 	}
-	fields := space.Fields(string(code))
+	fields := clean.Fields(string(code))
 	if len(fields) < 2 || !strings.EqualFold(fields[0], "HYPERLINK") {
 		return ""
 	}
@@ -1807,8 +1805,8 @@ func (p *parser) least(raw []byte, font symbol.Font, preserve bool) int64 {
 	if !clean.Plain(t) {
 		t, _ = clean.Append(nil, t, p.para.bt.Flags)
 	}
-	t = bytes.TrimFunc(t, unicode.IsSpace)
-	before := bytes.TrimLeftFunc(p.para.bt.Text(), unicode.IsSpace)
+	t = clean.TrimSpaceBytes(t)
+	before := bytes.TrimLeftFunc(p.para.bt.Text(), clean.IsSpace)
 	return int64(len(before) + len(t) - utf8.UTFMax)
 }
 
@@ -2439,7 +2437,7 @@ func (p *parser) horizontalLine(deleted, unseen bool) {
 	if unseen {
 		b.SetDisplayWhole(gofastcore.DisplayHidden)
 	}
-	if len(bytes.TrimSpace(p.para.bt.Text())) == 0 && p.para.lead == 0 {
+	if len(clean.TrimSpaceBytes(p.para.bt.Text())) == 0 && p.para.lead == 0 {
 		p.para.lead = len(p.after) + 1
 	}
 	p.after = append(p.after, b)
@@ -2465,7 +2463,7 @@ func vmlHidden(style []byte) bool {
 			style = nil
 		}
 		name, value, ok := bytes.Cut(decl, []byte(":"))
-		if ok && bytes.EqualFold(bytes.TrimSpace(name), []byte("visibility")) && bytes.EqualFold(bytes.TrimSpace(value), []byte("hidden")) {
+		if ok && bytes.EqualFold(clean.TrimSpaceBytes(name), []byte("visibility")) && bytes.EqualFold(clean.TrimSpaceBytes(value), []byte("hidden")) {
 			return true
 		}
 	}
@@ -3006,7 +3004,7 @@ func (p *parser) choice(f *formData, v []byte) string {
 // paragraph the shape is anchored in.
 func (p *parser) wordArt(v []byte) {
 	for _, line := range bytes.Split(bytes.ReplaceAll(v, []byte("\r\n"), []byte("\n")), []byte("\n")) {
-		text := strings.TrimSpace(p.clean(line, clean.Prose))
+		text := clean.TrimSpace(p.clean(line, clean.Prose))
 		if text == "" {
 			continue
 		}

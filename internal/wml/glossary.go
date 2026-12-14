@@ -9,7 +9,6 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
-	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/stored"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/theme"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/unit"
@@ -43,7 +42,7 @@ func findGlossary(pkg *opc.Package, rels []opc.Rel) string {
 		for {
 			for s.Next() != xmlscan.EOF {
 				if s.Kind() == xmlscan.Start && s.Is(ns.Word, "t") {
-					if buf = s.AppendText(buf[:0]); len(space.Trim(buf)) > 0 {
+					if buf = s.AppendText(buf[:0]); len(clean.TrimSpaceBytes(buf)) > 0 {
 						return rel.Target
 					}
 				}

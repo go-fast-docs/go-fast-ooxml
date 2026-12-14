@@ -30,7 +30,6 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/props"
-	"github.com/go-fast-docs/go-fast-ooxml/internal/space"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
@@ -112,7 +111,7 @@ func hasText(pkg *opc.Package, name string) bool {
 	defer c.Close()
 	for {
 		for s.Next() != xmlscan.EOF {
-			if s.Kind() == xmlscan.Text && s.Depth() > 0 && len(space.Trim(s.Text())) > 0 {
+			if s.Kind() == xmlscan.Text && s.Depth() > 0 && len(clean.TrimSpaceBytes(s.Text())) > 0 {
 				return true
 			}
 		}
@@ -313,7 +312,7 @@ func (p *Part) Room() *gofastcore.TextBudget { return p.room }
 // text left is not added.
 func (p *Part) Add(b gofastcore.Block) bool {
 	if b.Kind != gofastcore.KindCode {
-		if t := strings.TrimSpace(b.Text); len(t) != len(b.Text) {
+		if t := clean.TrimSpace(b.Text); len(t) != len(b.Text) {
 			b.Text = t
 		}
 	}
