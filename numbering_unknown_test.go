@@ -160,17 +160,14 @@ func TestWordNumberingFormatUnknownInRowsLeftOut(t *testing.T) {
 	}
 	body := `<w:tbl>` + rows.String() + `</w:tbl>`
 	count := func(doc *gofastcore.Document) (labels int, warned string) {
-		var walk func(t *gofastcore.Table)
-		walk = func(t *gofastcore.Table) {
-			for _, r := range t.Rows {
+		for _, b := range doc.AllBlocks() {
+			if b.Table == nil {
+				continue
+			}
+			for _, r := range b.Table.Rows {
 				for _, c := range r {
 					labels += strings.Count(c, ". ") // "1. first": each label is one number, then the text
 				}
-			}
-		}
-		for _, b := range doc.AllBlocks() {
-			if b.Table != nil {
-				walk(b.Table)
 			}
 		}
 		for _, w := range doc.Parts[0].Warnings {
