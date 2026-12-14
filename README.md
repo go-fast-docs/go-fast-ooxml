@@ -537,11 +537,23 @@ with warnings that say what could not.
   text, a title) is not. The body says it once, of all its labels; the
   stored part says it of a template's building blocks. A table the
   text limit cuts short may have had the labels of the rows left out
-  counted. The numbers PowerPoint, Excel and SmartArt text give list
-  items (DrawingML's `a:buAutoNum`) are not flagged yet: a scheme this
-  library does not write as it asks (`thaiAlphaPeriod`, `hebrew2Minus`,
-  `ea1ChsPeriod` and the like) is written in digits with a full stop,
-  silently.
+  counted. The automatic numbers of DrawingML's list items
+  (`a:buAutoNum`) are flagged the same way: in the text of a slide's
+  shapes and of the shapes on a sheet, the only DrawingML text whose
+  items are given their label. 19 of the 41 schemes are written as they
+  ask (`alphaLc`, `alphaUc`, `romanLc` and `romanUc` with `ParenBoth`,
+  `ParenR` or `Period`; `arabicParenBoth`, `arabicParenR`,
+  `arabicPeriod`, `arabicPlain`; `circleNumDbPlain`,
+  `circleNumWdWhitePlain`, `circleNumWdBlackPlain`); any other
+  (`thaiAlphaPeriod`, `hebrew2Minus`, `ea1ChsPeriod`, `arabicDbPlain`
+  and the like) is written in digits with a full stop, "3.", and
+  counted under the scheme's name. Each slide and each sheet counts its
+  own, and the document says it once (in `Document.Warnings`, where a
+  Word document's body says it of itself), the slides or sheets joined
+  in their order, so the warning is the same for any number of workers.
+  Text that is given no label raises no count: a cell of a slide's
+  table, SmartArt text, speaker's notes, what a layout or a master puts
+  on every slide.
 - **A part's name with a control character is a path with the character
   escaped**, as go-fast-core's `PathEscape` writes it. A path
   (`Part.Path`, a block's `loc.path`, an embedded file's

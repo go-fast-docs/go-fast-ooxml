@@ -379,7 +379,12 @@ type Para struct {
 	Listed  bool               // it has a bullet or a number
 	Ordered bool               // a number
 	Marker  string             // the bullet or number as shown
-	Size    float64            // the size its first text is shown at, in points
+	// Unknown is the paragraph's automatic numbering scheme where it is
+	// one Number does not write as it asks (KnownScheme): the number is
+	// in digits with a full stop. A reader that gives the Marker counts
+	// it under this name (text.numbering_format_unknown).
+	Unknown string
+	Size    float64 // the size its first text is shown at, in points
 	// Start is where the paragraph begins in the body's text, counted as
 	// a comment's text range counts it (Text.Positions).
 	Start int
@@ -693,19 +698,25 @@ func (t *Text) bullet(p *Para, pp *ParaProps) {
 			t.scheme[l], t.first[l], t.count[l] = scheme, first, first
 		}
 		p.Listed, p.Ordered, p.Marker = true, true, Number(int(t.count[l]), scheme)
+		if !KnownScheme(scheme) {
+			p.Unknown = scheme
+		}
 		return
 	}
 	t.scheme[l] = ""
 }
 
 // Number writes the number of a list item the way an automatic numbering
-// scheme of DrawingML shows it: "arabicPeriod" gives "3.", "alphaLcParenR"
-// gives "c)", "romanUcParenBoth" gives "(III)". A scheme this function
-// does not know is written in digits with a full stop, which keeps the
-// value if not its look.
+// scheme of DrawingML shows it (ST_TextAutonumberScheme): "arabicPeriod"
+// gives "3.", "alphaLcParenR" gives "c)", "romanUcParenBoth" gives
+// "(III)", "circleNumWdBlackPlain" the number white in a black circle. A
+// scheme it does not know (KnownScheme) is written in digits with a full
+// stop, which keeps the value if not its look.
 func Number(n int, scheme string) string {
 	body, rest := "", ""
 	switch {
+	case !KnownScheme(scheme):
+		return strconv.Itoa(n) + "."
 	case strings.HasPrefix(scheme, "alphaLc"):
 		body, rest = strings.ToLower(label.Letters(n)), scheme[7:]
 	case strings.HasPrefix(scheme, "alphaUc"):
@@ -714,6 +725,16 @@ func Number(n int, scheme string) string {
 		body, rest = strings.ToLower(label.Roman(n)), scheme[7:]
 	case strings.HasPrefix(scheme, "romanUc"):
 		body, rest = label.Roman(n), scheme[7:]
+	case scheme == "circleNumWdBlackPlain":
+		// The numbers in black circles: 1 to 10 and 11 to 20 are two
+		// runs of Unicode.
+		switch {
+		case n >= 1 && n <= 10:
+			return string(rune(0x2776 + n - 1))
+		case n >= 11 && n <= 20:
+			return string(rune(0x24EB + n - 11))
+		}
+		return strconv.Itoa(n)
 	case strings.HasPrefix(scheme, "circleNum"):
 		if n >= 1 && n <= 20 {
 			return string(rune(0x2460 + n - 1))
@@ -734,6 +755,30 @@ func Number(n int, scheme string) string {
 		return body
 	}
 	return body + "."
+}
+
+// KnownScheme reports whether scheme is an automatic numbering scheme
+// Number writes as the scheme asks: 19 of the 41 of
+// ST_TextAutonumberScheme, the letters, the Roman numerals and the
+// digits with their full stop or brackets, and the numbers in circles.
+// The name is compared as written. The others (the double-byte digits,
+// the digits between dashes, the East Asian, Hebrew, Arabic, Thai and
+// Hindi schemes) and a name that is no scheme's are written in digits
+// with a full stop: a value Number cannot write in a known scheme (a
+// Roman numeral past 3,999, a number in a circle past 20) is in digits
+// too, and KnownScheme says nothing of it, as go-fast-core's
+// numbering.Known says nothing of the like.
+func KnownScheme(scheme string) bool {
+	switch scheme {
+	case "alphaLcParenBoth", "alphaLcParenR", "alphaLcPeriod",
+		"alphaUcParenBoth", "alphaUcParenR", "alphaUcPeriod",
+		"romanLcParenBoth", "romanLcParenR", "romanLcPeriod",
+		"romanUcParenBoth", "romanUcParenR", "romanUcPeriod",
+		"arabicParenBoth", "arabicParenR", "arabicPeriod", "arabicPlain",
+		"circleNumDbPlain", "circleNumWdBlackPlain", "circleNumWdWhitePlain":
+		return true
+	}
+	return false
 }
 
 // utf16Len returns the length of UTF-8 text in UTF-16 code units.

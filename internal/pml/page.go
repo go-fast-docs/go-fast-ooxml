@@ -3,6 +3,7 @@ package pml
 import (
 	"context"
 	"errors"
+	"github.com/go-fast-docs/go-fast-core/numbering"
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/blocktext"
@@ -384,7 +385,11 @@ type page struct {
 	cut      string    // why the part was cut short, if it was
 	cells    int64     // table cells taken from the shared allowance
 	lost     warn.Lost // what the fixed bounds left out of the part
-	failure  error     // why the part itself could not be read
+	// unknown counts the list items of the slide being read whose label
+	// is an automatic number in a scheme not known (dml.Para.Unknown),
+	// written in digits.
+	unknown numbering.UnknownFormats
+	failure error // why the part itself could not be read
 	// Of a notes master or handout: whether its header [0] and footer [1]
 	// are shown, and the blocks of each, as pairs of from and to.
 	hf      [2]bool

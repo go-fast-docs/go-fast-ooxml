@@ -2,6 +2,7 @@ package sml
 
 import (
 	"bytes"
+	"github.com/go-fast-docs/go-fast-core/numbering"
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
@@ -562,6 +563,14 @@ func (sh *sheet) textBody(s *xmlscan.Scanner, out []placed, pal *dml.Palette, ro
 		b := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: p.Text, Spans: p.Spans, Display: p.Display}
 		if p.Listed {
 			b.Kind, b.Level, b.Ordered, b.Marker = gofastcore.KindListItem, uint8(p.Level+1), p.Ordered, p.Marker
+			if p.Unknown != "" {
+				// A number in a scheme not known, written in digits: the
+				// workbook says how many (Tally.Unknown).
+				if sh.unknown == nil {
+					sh.unknown = new(numbering.UnknownFormats)
+				}
+				sh.unknown.Add(p.Unknown, 1)
+			}
 		}
 		if unseen {
 			// All of it, whatever is true of parts.

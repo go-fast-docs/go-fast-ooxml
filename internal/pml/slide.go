@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/go-fast-docs/go-fast-core/numbering"
 	"slices"
 	"sort"
 	"strconv"
@@ -94,6 +95,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 		pg.number = strconv.Itoa(index + p.first)
 		pg.index(rels)
 		pg.lost.Take() // what an earlier slide left, should it have stopped short
+		pg.unknown = numbering.UnknownFormats{}
 		// A comment may be anchored to a shape or to a range of its text:
 		// a slide that has comments keeps what it needs to place them.
 		pg.anchors = len(comments) > 0
@@ -105,6 +107,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 			room.Return(pg.text.Taken)
 			pg.text.Taken = 0
 			pg.lost.Take()
+			pg.unknown = numbering.UnknownFormats{}
 			colors = *pg.found
 			pg.read(colors)
 		}
@@ -112,6 +115,10 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 		// the notes are read in their stead.
 		res.External = pg.places.Total(pg.rels) + pg.external
 		blocks := pg.arrange()
+		if pg.unknown.Count() > 0 {
+			unknown := pg.unknown
+			res.Unknown, pg.unknown = &unknown, numbering.UnknownFormats{}
+		}
 		pg.anchors = false
 		own := len(blocks) // the slide's own blocks, after which come the layout's, the notes and the comments
 		if pg.hidden {

@@ -222,11 +222,47 @@ func TestNumbers(t *testing.T) {
 	}{
 		{3, "arabicPeriod", "3."}, {3, "arabicParenR", "3)"}, {3, "arabicParenBoth", "(3)"}, {3, "arabicPlain", "3"},
 		{3, "alphaLcPeriod", "c."}, {27, "alphaUcParenR", "AA)"}, {4, "romanLcParenBoth", "(iv)"}, {1999, "romanUcPeriod", "MCMXCIX."},
-		{5, "circleNumDbPlain", "⑤"}, {21, "circleNumDbPlain", "21"},
+		{5, "circleNumDbPlain", "⑤"}, {21, "circleNumDbPlain", "21"}, {5, "circleNumWdWhitePlain", "⑤"},
+		{1, "circleNumWdBlackPlain", "\u2776"}, {10, "circleNumWdBlackPlain", "\u277f"}, {11, "circleNumWdBlackPlain", "\u24eb"},
+		{20, "circleNumWdBlackPlain", "\u24f4"}, {21, "circleNumWdBlackPlain", "21"},
 		{7, "hebrew2Minus", "7."}, {7, "", "7."}, {4000, "romanUcPeriod", "4000."}, {0, "alphaLcPeriod", "0."},
+		// A scheme that is not known is in digits with a full stop,
+		// whatever its name begins with.
+		{7, "arabicDbPlain", "7."}, {7, "arabic1Minus", "7."}, {7, "ea1JpnKorPeriod", "7."}, {3, "alphaLcDash", "3."},
 	} {
 		if got := Number(c.n, c.scheme); got != c.want {
 			t.Errorf("Number(%d, %q) = %q, want %q", c.n, c.scheme, got, c.want)
+		}
+	}
+}
+
+// The schemes Number writes as they ask are 19 of the 41 of
+// ST_TextAutonumberScheme; the others, and a name that is none, are not
+// known.
+func TestKnownScheme(t *testing.T) {
+	all := strings.Fields(`alphaLcParenBoth alphaUcParenBoth alphaLcParenR alphaUcParenR alphaLcPeriod alphaUcPeriod
+		arabicParenBoth arabicParenR arabicPeriod arabicPlain romanLcParenBoth romanUcParenBoth romanLcParenR romanUcParenR
+		romanLcPeriod romanUcPeriod circleNumDbPlain circleNumWdBlackPlain circleNumWdWhitePlain arabicDbPeriod arabicDbPlain
+		ea1ChsPeriod ea1ChsPlain ea1ChtPeriod ea1ChtPlain ea1JpnChsDbPeriod ea1JpnKorPlain ea1JpnKorPeriod arabic1Minus
+		arabic2Minus hebrew2Minus thaiAlphaPeriod thaiAlphaParenR thaiAlphaParenBoth thaiNumPeriod thaiNumParenR
+		thaiNumParenBoth hindiAlphaPeriod hindiNumPeriod hindiNumParenR hindiAlpha1Period`)
+	if len(all) != 41 {
+		t.Fatalf("%d schemes listed, want 41", len(all))
+	}
+	known := 0
+	for _, s := range all {
+		if KnownScheme(s) {
+			known++
+		} else if got := Number(7, s); got != "7." {
+			t.Errorf("Number(7, %q) = %q, want it in digits with a full stop", s, got)
+		}
+	}
+	if known != 19 {
+		t.Errorf("%d schemes known, want 19", known)
+	}
+	for _, s := range []string{"", "ArabicPeriod", "alphaLc", "bullet"} {
+		if KnownScheme(s) {
+			t.Errorf("%q is known", s)
 		}
 	}
 }

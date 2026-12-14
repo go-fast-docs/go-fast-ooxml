@@ -3,6 +3,7 @@ package sml
 import (
 	"bytes"
 	"context"
+	"github.com/go-fast-docs/go-fast-core/numbering"
 	"sort"
 	"strconv"
 	"strings"
@@ -94,12 +95,16 @@ type sheet struct {
 	// late: sheets repeat them.
 	numbers *numfmt.Cache
 
-	noValue  int           // formulas stored without a result
-	cleaned  clean.Counts  // control characters taken out, U+0080 to U+009F read as windows-1252
-	unmapped int           // codes of symbol fonts with no character
-	runs     []fontRun     // the runs of the cell's inline string being read
-	strRuns  []xlsb.StrRun // those of a binary workbook, as the record gives them
-	pending  int64         // text of the cells read and not yet in tables
+	noValue  int          // formulas stored without a result
+	cleaned  clean.Counts // control characters taken out, U+0080 to U+009F read as windows-1252
+	unmapped int          // codes of symbol fonts with no character
+	// unknown counts the automatic numbers of the list items of its
+	// drawings' text that are in a scheme not known (dml.Para.Unknown);
+	// nil where there is none.
+	unknown *numbering.UnknownFormats
+	runs    []fontRun     // the runs of the cell's inline string being read
+	strRuns []xlsb.StrRun // those of a binary workbook, as the record gives them
+	pending int64         // text of the cells read and not yet in tables
 
 	// What cells hold besides their text (details.go).
 	details         []detail // in the order of the cells, once sortDetails has run

@@ -385,6 +385,7 @@ func (sh *sheet) result() *unit.Result {
 		External: sh.external + sh.places.Total(sh.rels),
 		Actions:  sh.actions,
 		Limited:  sh.budget || sh.capped || sh.cut != "" && sh.cut != "cancelled",
+		Unknown:  sh.unknown,
 	}}
 }
 
@@ -445,6 +446,9 @@ func (b *Book) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged, msg)
 	}
 	warn.Cleaned(add, b.cleaned, "the shared strings")
+	if w, ok := unit.UnknownSchemes(tallies); ok {
+		out = append(out, w)
+	}
 	if b.budget && len(tallies) == 0 {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("no sheet was read"))
 	}
