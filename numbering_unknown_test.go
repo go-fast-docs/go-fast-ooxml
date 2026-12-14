@@ -88,13 +88,15 @@ func TestWordNumberingFormatUnknown(t *testing.T) {
 // name a .docx gives the format, so that a format go-fast-core knows is
 // written as it asks (9 is chicago, 18 the numbers in circles), and one
 // it does not know is counted and flagged under its name; a code the
-// table does not have is flagged as "nfc" and the code. None is passed
-// off as decimal.
+// table does not have is flagged as "nfc" and the code, and a value that
+// is no number as "nfc" and the value. None is passed off as decimal; an
+// empty value is decimal, as a level with no w:nfc is. The names are
+// go-fast-core's (numbering.FormatOfCode).
 func TestWordML2003NumberingFormatUnknown(t *testing.T) {
 	level := func(id int, nfc string) string {
 		return fmt.Sprintf(`<w:listDef w:listDefId="%d"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:nfc w:val="%s"/><w:lvlText w:val="%%1."/></w:lvl></w:listDef>`, id, nfc)
 	}
-	codes := []string{"45", "60", "18", "9", "40", "x", "8"}
+	codes := []string{"45", "60", "18", "9", "40", "x", "8", "", "256"}
 	lists, body := `<w:lists>`, ""
 	for i, c := range codes {
 		lists += level(i, c)
@@ -111,14 +113,16 @@ func TestWordML2003NumberingFormatUnknown(t *testing.T) {
 	for _, b := range doc.Parts[0].Blocks {
 		got = append(got, b.Marker)
 	}
-	want := []string{"1.", "2.", "1.", "2.", "\u2460.", "\u2461.", "*.", "\u2020.", "1.", "2.", "1.", "2.", "1.", "2."}
+	want := []string{"1.", "2.", "1.", "2.", "\u2460.", "\u2461.", "*.", "\u2020.", "1.", "2.", "1.", "2.", "1.", "2.", "1.", "2.", "1.", "2."}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("labels %q\nwant   %q", got, want)
 	}
 	var u numbering.UnknownFormats
 	u.Add("hebrew1", 2)
 	u.Add("nfc60", 2)
+	u.Add("nfcx", 2)
 	u.Add("hex", 2)
+	u.Add("nfc256", 2)
 	n := 0
 	for _, w := range doc.Parts[0].Warnings {
 		if w.Code == gofastcore.WarnTextNumberingFormatUnknown {

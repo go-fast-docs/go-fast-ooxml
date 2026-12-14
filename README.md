@@ -822,12 +822,15 @@ What is translated:
   the document; they become their parts. A paragraph's `w:listPr`
   (`w:ilvl`, `w:ilfo`) is `w:numPr`; `w:listDef` and `w:list` are
   `w:abstractNum` and `w:num`; a level's number format is a number
-  (`w:nfc`), translated into its name: the name `w:numFmt` has for the
-  code ([MS-OSHARED] 2.2.1.3, MSONFC: 0 to 59, and 255 for none), so
-  that 9 is `chicago`, 18 `decimalEnclosedCircle` and 45 `hebrew1`, and
-  a code the table does not have is `nfc` and the code (`nfc60`), a
-  name that is not known, flagged as above and never passed off as
-  decimal.
+  (`w:nfc`), translated into its name by go-fast-core
+  (`numbering.FormatOfCode`, as go-fast-msbin and go-fast-rtf translate
+  theirs): the name `w:numFmt` has for the code ([MS-OSHARED] 2.2.1.3,
+  MSONFC: 0 to 59, and 255 for none), so that 9 is `chicago`, 18
+  `decimalEnclosedCircle` and 45 `hebrew1`, and a code the table does
+  not have is `nfc` and the code (`nfc60`), a name that is not known,
+  flagged as above and never passed off as decimal. A value that is no
+  number is `nfc` and the value as written (`nfcx`), flagged the same
+  way; an empty one is decimal, as a level with no `w:nfc` is.
 - Footnotes, endnotes and comments are written where they are cited;
   they go into their parts, with a reference where they were. Headers and
   footers are written in their section's `w:sectPr`; they become parts the

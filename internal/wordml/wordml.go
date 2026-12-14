@@ -39,7 +39,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/inflate"
+	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
@@ -712,44 +714,27 @@ func (t *translator) listPr(s *xmlscan.Scanner, p *part) {
 }
 
 // numFormat names a number format given as a number (w:nfc), as Word's
-// binary format numbers them: the name ST_NumberFormat has for the code
-// ([MS-OSHARED] 2.2.1.3, MSONFC, which gives each code from 0 to 59 its
-// ST_NumberFormat equivalent, and 255 as no numbering), which is the name
-// a .docx gives the same format. A code the table does not have is
-// "nfc" and the code ("nfc60"): a name go-fast-core's numbering does
-// not know, so that its numbers, written in decimal, are counted and
-// flagged under it (text.numbering_format_unknown) as those of any
-// format not known are, and not passed off as decimal. A value that is
-// not a number from 0 to 255 is read as decimal, as it was.
+// binary format numbers them: the name go-fast-core's numbering has for
+// the code (numbering.FormatOfCode: the table of [MS-OSHARED] 2.2.1.3,
+// which every go-fast library that reads these codes shares), the name a
+// .docx gives the same format. A code the table does not have is "nfc"
+// and the code ("nfc60"): no format's name, so its numbers, written in
+// decimal, are counted and flagged under it
+// (text.numbering_format_unknown), and not passed off as decimal. A
+// value that is not a number is given the same way, "nfc" and the value
+// as written ("nfcx"): go-fast-rtf and go-fast-msbin read the code from
+// a number, and have no such value. An empty value is decimal, as a
+// level with no w:nfc is.
 func numFormat(nfc string) string {
-	n, err := strconv.Atoi(nfc)
-	switch {
-	case err != nil || n < 0 || n > 255:
+	nfc = clean.TrimSpace(nfc)
+	if nfc == "" {
 		return "decimal"
-	case n < len(nfcNames):
-		return nfcNames[n]
-	case n == 255:
-		return "none"
 	}
-	return "nfc" + strconv.Itoa(n)
-}
-
-// nfcNames are the ST_NumberFormat names of the MSONFC codes 0 to 59, in
-// the order of [MS-OSHARED] 2.2.1.3. Code 40 (msonfcChnDbNum4) is
-// decimal there.
-var nfcNames = [...]string{
-	"decimal", "upperRoman", "lowerRoman", "upperLetter", "lowerLetter",
-	"ordinal", "cardinalText", "ordinalText", "hex", "chicago",
-	"ideographDigital", "japaneseCounting", "aiueo", "iroha", "decimalFullWidth",
-	"decimalHalfWidth", "japaneseLegal", "japaneseDigitalTenThousand", "decimalEnclosedCircle", "decimalFullWidth2",
-	"aiueoFullWidth", "irohaFullWidth", "decimalZero", "bullet", "ganada",
-	"chosung", "decimalEnclosedFullstop", "decimalEnclosedParen", "decimalEnclosedCircleChinese", "ideographEnclosedCircle",
-	"ideographTraditional", "ideographZodiac", "ideographZodiacTraditional", "taiwaneseCounting", "ideographLegalTraditional",
-	"taiwaneseCountingThousand", "taiwaneseDigital", "chineseCounting", "chineseLegalSimplified", "chineseCountingThousand",
-	"decimal", "koreanDigital", "koreanCounting", "koreanLegal", "koreanDigital2",
-	"hebrew1", "arabicAlpha", "hebrew2", "arabicAbjad", "hindiVowels",
-	"hindiConsonants", "hindiNumbers", "hindiCounting", "thaiLetters", "thaiNumbers",
-	"thaiCounting", "vietnameseCounting", "numberInDash", "russianLower", "russianUpper",
+	n, err := strconv.Atoi(nfc)
+	if err != nil {
+		return "nfc" + nfc
+	}
+	return numbering.FormatOfCode(n)
 }
 
 // lists translates w:lists into a numbering part.
