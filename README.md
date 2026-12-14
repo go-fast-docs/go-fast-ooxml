@@ -934,6 +934,13 @@ dialog names them (`&[Page]`, `&[Pages]`, `&[Date]`, `&[Time]`,
 `&[File]`, `&[Tab]`, `&[Path]`, `&[Picture]`), and what sets how the text
 looks (fonts, sizes, colours, bold) is left out, as go-fast-core's
 `headercode` reads the code, the same for go-fast-msbin's `.xls` sheets.
+Their text, and a sheet's name, are written as a cell's text is
+(ECMA-376's `ST_Xstring`): `_x000D_` is a line end, which the header a
+sensitivity label adds ends with, and `_x005F_` an underscore that would
+otherwise start such an escape (`_x005F_x000D_` is the text `_x000D_`).
+A name another program made that way for its own use (SharePoint's
+`Information_x0020_Type` for a property) is not such a string and is
+given as written.
 An even page's where odd and even pages do not differ, and a first page's
 where the first does not differ, are declared `hidden`.
 

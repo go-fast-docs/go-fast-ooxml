@@ -138,7 +138,7 @@ func SpreadsheetML2003(data []byte) (xmlData []byte, ok bool) {
 		if !ok {
 			return nil, false
 		}
-		fmt.Fprintf(&body, "<Worksheet ss:Name=\"%s\"><Table>\n", esc(sh.Name))
+		fmt.Fprintf(&body, "<Worksheet ss:Name=\"%s\"><Table>\n", esc(unescapeX(sh.Name)))
 		for _, c := range ws.cols {
 			fmt.Fprintf(&body, "<Column ss:Index=\"%d\" ss:Span=\"%d\" ss:Hidden=\"1\"/>\n", c[0]+1, c[1]-c[0])
 		}

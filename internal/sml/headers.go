@@ -1,6 +1,7 @@
 package sml
 
 import (
+	"bytes"
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -51,7 +52,13 @@ func (sh *sheet) readHeaderFooter(s *xmlscan.Scanner) {
 			continue
 		}
 		t.hidden = strings.HasPrefix(local, "even") && !differOddEven || strings.HasPrefix(local, "first") && !differFirst
+		// The text is an ST_Xstring, as a cell's is: _x000D_ is a line end
+		// and _x005F_ an underscore that would otherwise start an escape.
 		sh.raw = s.AppendText(sh.raw[:0])
+		if bytes.Contains(sh.raw, []byte("_x")) {
+			var tmp [256]byte
+			sh.raw = append(sh.raw[:0], unescape(tmp[:0], sh.raw)...)
+		}
 		text, removed := clean.String([]byte(headercode.Text(string(sh.raw))), clean.Prose)
 		sh.removed += removed
 		if t.text = text; t.text != "" {

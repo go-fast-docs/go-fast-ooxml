@@ -4,6 +4,7 @@
 package sml
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sort"
@@ -293,6 +294,10 @@ func (b *Book) readBook(main string, byID map[string]opc.Rel, load func(string, 
 			case s.Depth() == 3 && s.Is(ns.Sheet, "sheet"):
 				var ref sheetRef
 				if v, ok := s.Attr(xmlscan.NoSpace, "name"); ok {
+					// A sheet's name is an ST_Xstring, as a cell's text is.
+					if bytes.Contains(v, []byte("_x")) {
+						v = unescape(nil, v)
+					}
 					ref.name, _ = clean.String(v, clean.Prose)
 				}
 				if v, ok := s.Attr(xmlscan.NoSpace, "state"); ok {
