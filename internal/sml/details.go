@@ -29,9 +29,11 @@ type detail struct {
 	// blank marks the detail of a cell that shows nothing (a formula
 	// whose result is the empty string or that has none, a number its
 	// format shows as nothing): no cell has it. The table whose
-	// rectangle takes in its place gives its entry, with no text; placed
-	// says one has.
-	blank, placed bool
+	// rectangle takes in its place gives its entry, with no text.
+	blank bool
+	// table is the number of that table, 0 while none has it
+	// (claimBlanks).
+	table int32
 }
 
 // sharedFormula is the first cell of a shared formula: its formula, and
@@ -201,23 +203,40 @@ func (sh *sheet) keepBlankDetail(row, col int32, typ byte, raw []byte, f string,
 	}
 }
 
-// blankDetails appends to dst the entries of the cells that show nothing
-// in the rows and columns of r that no table has yet, in order, placed
-// from r's first cell, and returns what they take from the text budget.
-// place marks them as in a table. The details are sorted.
-func (sh *sheet) blankDetails(dst []gofastcore.CellDetail, r rect, place bool) ([]gofastcore.CellDetail, int64) {
+// claimBlanks makes the entries of the cells that show nothing in r that
+// are no table's yet those of the table with the given number, from 1.
+// The details are sorted.
+func (sh *sheet) claimBlanks(r rect, table int32) {
+	if sh.blanks == 0 {
+		return
+	}
+	for i := sh.detailFrom(r); i < len(sh.details) && sh.details[i].at.row <= r.r1; i++ {
+		if d := &sh.details[i]; d.blank && d.table == 0 && d.at.col >= r.c0 && d.at.col <= r.c1 {
+			d.table = table
+		}
+	}
+}
+
+// detailFrom is the first of the details at or after the first cell of r.
+func (sh *sheet) detailFrom(r rect) int {
+	from := pos{r.r0, r.c0}
+	return sort.Search(len(sh.details), func(i int) bool { return !before(sh.details[i].at, from) })
+}
+
+// blankDetails appends to dst the entries in the rows and columns of r of
+// the cells that show nothing and are of the table with the given number,
+// in order, placed from r's first cell, and returns what they take from
+// the text budget. The details are sorted.
+func (sh *sheet) blankDetails(dst []gofastcore.CellDetail, r rect, table int32) ([]gofastcore.CellDetail, int64) {
 	if sh.blanks == 0 {
 		return dst, 0
 	}
 	var bytes int64
-	from := pos{r.r0, r.c0}
-	i := sort.Search(len(sh.details), func(i int) bool { return !before(sh.details[i].at, from) })
-	for ; i < len(sh.details) && sh.details[i].at.row <= r.r1; i++ {
+	for i := sh.detailFrom(r); i < len(sh.details) && sh.details[i].at.row <= r.r1; i++ {
 		d := &sh.details[i]
-		if !d.blank || d.placed || d.at.col < r.c0 || d.at.col > r.c1 {
+		if !d.blank || d.table != table || d.at.col < r.c0 || d.at.col > r.c1 {
 			continue
 		}
-		d.placed = place
 		e, _ := sh.cellDetail(&cell{row: d.at.row, col: d.at.col}, int(d.at.row-r.r0), int(d.at.col-r.c0)) // with its link
 		dst = append(dst, e)
 		bytes += int64(gofastcore.DetailCost + len(e.Href) + len(e.Formula) + len(e.Value))
