@@ -344,7 +344,8 @@ with warnings that say what could not.
   then from the left), one made while there is room keeps every row
   read, the one there is no more room for is cut off, and any after it
   is left out, so what a limit leaves of a sheet's tables is their
-  beginning, with no hole in it ("the table is cut
+  beginning, with no hole in it, and where a sheet is cut off no later
+  sheet takes the room that is left ("the table is cut
   off after its row 82; reading stopped inside a table, which has its
   rows up to row 113; ..."). go-fast-xml ends these sentences with the
   bytes of input left unread; this library counts no such figure (a
