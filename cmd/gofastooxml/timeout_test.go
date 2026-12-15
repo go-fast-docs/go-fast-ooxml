@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -11,10 +12,27 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 )
 
+// endInTime makes certain, for one test, that a limit of a nanosecond has
+// passed when the reading of a file begins: startFile gets the context once
+// it is done. Else a timer ends it, later than the limit where the clock
+// moves in steps (Windows) or the machine is busy, and a small file is read
+// before that.
+func endInTime(t *testing.T) {
+	old := withTimeout
+	withTimeout = func(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+		ctx, cancel := old(ctx, limit)
+		if limit <= time.Nanosecond {
+			<-ctx.Done()
+		}
+		return ctx, cancel
+	}
+	t.Cleanup(func() { withTimeout = old })
+}
+
 // -timeout: a file that takes longer fails with a line that names it and
-// the limit, and writes nothing; the next is read; 0 is no limit. No
-// file is read within a nanosecond, so this depends on no machine.
+// the limit, and writes nothing; the next is read; 0 is no limit.
 func TestTimeout(t *testing.T) {
+	endInTime(t)
 	a, b := fixture(t, "tables.docx"), fixture(t, "layout.xlsx")
 	command := func(args ...string) (string, string, int) {
 		var out, errs bytes.Buffer
@@ -53,6 +71,10 @@ func TestStartFile(t *testing.T) {
 	_, done := startFile(t.Context(), time.Hour)
 	if err := done(other); err != other {
 		t.Errorf("within the limit: %v", err)
+	}
+	_, done = startFile(t.Context(), time.Hour)
+	if err := done(fmt.Errorf("a part: %w", context.DeadlineExceeded)); !errors.Is(err, gofastcore.ErrLimitExceeded) || !strings.Contains(err.Error(), "1h0m0s") {
+		t.Errorf("past the limit, before the context says so: %v", err)
 	}
 	ctx, done := startFile(t.Context(), time.Nanosecond)
 	<-ctx.Done()
