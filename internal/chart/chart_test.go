@@ -277,3 +277,15 @@ func TestIsRange(t *testing.T) {
 		}
 	}
 }
+
+// A value with white space around it is a number; one followed by U+0085,
+// which the series reads as the windows-1252 ellipsis, is text, written
+// as it is cleaned, not taken for the number.
+func TestChartNumberBesideU0085(t *testing.T) {
+	xml := `<c:chartSpace` + cNS + `><c:chart><c:plotArea><c:lineChart><c:ser><c:tx><c:v>S</c:v></c:tx><c:val>` +
+		numCache("0.0", " 5 ", "5\u0085") + `</c:val></c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>`
+	blocks, _, _ := read(t, xml).Blocks(nil, "")
+	if got, want := render(blocks), "table role=chart chart=line [[\"S\"] [\"5.0\"] [\"5\u2026\"]]\n"; got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
