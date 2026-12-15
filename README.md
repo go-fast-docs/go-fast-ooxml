@@ -120,7 +120,9 @@ has are fields of `Extractor` (`MaxCells`, `MaxArchiveMembers`,
 `MaxSpinCount`), which implements `gofastcore.Extractor`. Errors wrap the
 shared ones (`ErrMalformed`, `ErrUnsupported`, `ErrLimitExceeded`,
 `ErrNoPartsSelected`, `ErrPasswordRequired`, `ErrWrongPassword`,
-`ErrKeyRequired`). A file
+`ErrKeyRequired`). When `Extract` fails because its input could not be
+read, `errors.Is` finds both `ErrMalformed` and the reader's own error;
+when the context is done, the error is the context's. A file
 that is damaged in part is not an error: what could be read is returned,
 with warnings that say what could not.
 

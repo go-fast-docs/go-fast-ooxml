@@ -183,8 +183,8 @@ func (e *Extractor) ExtractFile(ctx context.Context, path string, opts *gofastco
 // The format is decided from the package itself, never from a file name.
 // An error wraps one of the gofastcore errors:
 //
-//   - ErrMalformed: neither a zip archive nor XML, or a package too
-//     damaged to identify.
+//   - ErrMalformed: neither a zip archive nor XML, a package too
+//     damaged to identify, or input that cannot be read.
 //   - ErrUnsupported: a zip archive or package that is not a Word, Excel,
 //     PowerPoint or Visio file; XML that is not one of the Office formats saved
 //     as XML; a legacy binary Office file; a file encrypted in a way other
@@ -199,6 +199,10 @@ func (e *Extractor) ExtractFile(ctx context.Context, path string, opts *gofastco
 //     a limit was reached before anything could be read.
 //   - ErrNoPartsSelected: Options.Parts selects none of the document's
 //     parts.
+//
+// When Extract fails because r could not be read, errors.Is finds both
+// ErrMalformed and r's own error; when ctx is done, the error is the
+// context's.
 //
 // It is OpenReaderAt followed by Document.
 func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts *gofastcore.Options) (*gofastcore.Document, error) {

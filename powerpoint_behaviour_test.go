@@ -568,6 +568,58 @@ func TestPowerPointNotesAndComments(t *testing.T) {
 	)
 }
 
+// The text of comments counts against the text a document may hold, as
+// every block does, in the older form and in the threaded one: what there
+// is room for is given, and nothing after it.
+func TestPowerPointCommentsTextLimit(t *testing.T) {
+	const limit, each, count = 20_000, 1000, 100
+	said := strings.Repeat("word ", each/5-1) + "words"
+	var older, threaded strings.Builder
+	older.WriteString(`<p:cmLst` + ooxmltest.PresNS + `>`)
+	threaded.WriteString(`<p188:cmLst` + ooxmltest.PresNS + `>`)
+	for range count {
+		older.WriteString(`<p:cm authorId="0" idx="1"><p:pos x="10" y="10"/><p:text>` + said + `</p:text></p:cm>`)
+		threaded.WriteString(`<p188:cm id="{A}" authorId="{X}"><p188:txBody><a:bodyPr/><a:p><a:r><a:t>` + said + `</a:t></a:r></a:p></p188:txBody></p188:cm>`)
+	}
+	older.WriteString(`</p:cmLst>`)
+	threaded.WriteString(`</p188:cmLst>`)
+	for _, form := range []struct{ name, rel, part, content, xml string }{
+		{"older", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments", "comment1.xml", ooxmltest.CTSlideComments, older.String()},
+		{"threaded", "http://schemas.microsoft.com/office/2018/10/relationships/comments", "modernComment_1.xml", "application/vnd.ms-powerpoint.comments+xml", threaded.String()},
+	} {
+		pkg := deck(
+			ooxmltest.Slide{Shapes: box(2, 10, 10, 100, 40, "", dpara("", plain("Slide text")))},
+			ooxmltest.Slide{Shapes: box(2, 10, 10, 100, 40, "", dpara("", plain("Second slide")))})
+		pkg.Rel("ppt/slides/slide1.xml", form.rel, "../comments/"+form.part)
+		pkg.Add("ppt/comments/"+form.part, form.content, form.xml)
+		read := func(limit int64) (comments int, text int, doc *gofastcore.Document) {
+			doc = powerpoint(t, pkg, &gofastcore.Options{Limits: gofastcore.Limits{MaxTextBytes: limit}})
+			for i := range doc.Parts {
+				for _, b := range doc.Parts[i].Blocks {
+					text += gofastcore.BlockCost + len(b.Text)
+					if b.Attrs[gofastcore.AttrNoteType] == gofastcore.NoteComment {
+						comments++
+					}
+				}
+			}
+			return comments, text, doc
+		}
+		if comments, _, doc := read(0); comments != count || warnedWith(doc, gofastcore.WarnLimitExceeded, "") {
+			t.Errorf("%s, no limit met: %d comments, warnings %v", form.name, comments, doc.Warnings)
+		}
+		comments, text, doc := read(limit)
+		if want := (limit - gofastcore.BlockCost - len("Slide text")) / (gofastcore.BlockCost + each); comments != want {
+			t.Errorf("%s: %d comments, want the %d there is room for", form.name, comments, want)
+		}
+		if text > limit {
+			t.Errorf("%s: %d bytes of text given, the limit is %d", form.name, text, limit)
+		}
+		if !warnedWith(doc, gofastcore.WarnLimitExceeded, "") {
+			t.Errorf("%s: no warning that the limit on text was met", form.name)
+		}
+	}
+}
+
 // A threaded comment anchored to a shape, a group or a range of a
 // shape's text follows that shape's blocks, the group's, or the block of
 // the text that holds the range's first character (core's rule 9). One

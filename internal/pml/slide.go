@@ -536,7 +536,14 @@ func (pg *page) comments(name string, out []gofastcore.Block) []gofastcore.Block
 				// The older form: the text as it is.
 				raw = s.AppendText(raw[:0])
 				o := &stack[len(stack)-1]
+				before := t.Cleaned
 				if b := block(raw, o.author, o.date); b.Text != "" {
+					// The text of a threaded comment is taken from the
+					// text budget as it is read (dml.Text.Read).
+					if !pg.said(gofastcore.BlockCost + len(b.Text)) {
+						t.Cleaned = before // the comment is not given
+						continue
+					}
 					if len(stack) == 1 {
 						o.own = len(out)
 					}

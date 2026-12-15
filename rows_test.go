@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/metrics"
 	"strconv"
 	"strings"
 	"testing"
@@ -360,7 +361,7 @@ func TestRowsLimitsAndStopping(t *testing.T) {
 }
 
 // What is held while a sheet is read a band at a time does not grow with
-// the sheet.
+// the sheet, whenever the collector runs (bandMemory).
 func TestRowsMemoryDoesNotGrowWithTheSheet(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds large sheets")
@@ -374,50 +375,54 @@ func TestRowsMemoryDoesNotGrowWithTheSheet(t *testing.T) {
 		}
 		return ooxmltest.Xlsx(ooxmltest.Sheet{Name: "Long", Data: rows.String()}).Bytes()
 	}
-	read := func(data []byte) (peak uint64, cells int) {
+	ctx := context.Background()
+	read := func(data []byte) (most uint64, cells int) {
 		f, err := gofastooxml.OpenBytes(data, &gofastcore.Options{Limits: gofastcore.Limits{MaxDecodedBytes: -1}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		peak = peakHeap(func() {
-			for part, err := range f.Rows(context.Background(), 1, 1000) {
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, b := range part.Blocks {
-					cells += len(b.Table.Rows) * len(b.Table.Rows[0])
-				}
+		m := newBandMemory()
+		for part, err := range f.Rows(ctx, 1, 1000) {
+			if err != nil {
+				t.Fatal(err)
 			}
-		})
-		return peak, cells
+			for _, b := range part.Blocks {
+				cells += len(b.Table.Rows) * len(b.Table.Rows[0])
+			}
+			m.band()
+			runtime.KeepAlive(part)
+		}
+		m.band()
+		return m.most, cells
 	}
 	small, large := build(50_000), build(400_000)
 	peakSmall, cellsSmall := read(small)
 	peakLarge, cellsLarge := read(large)
-	t.Logf("%d cells: peak heap %.1f MB; %d cells: %.1f MB", cellsSmall, float64(peakSmall)/(1<<20), cellsLarge, float64(peakLarge)/(1<<20))
+	t.Logf("%d cells: at most %.1f MB; %d cells: %.1f MB", cellsSmall, float64(peakSmall)/(1<<20), cellsLarge, float64(peakLarge)/(1<<20))
 	if cellsSmall != 200_000 || cellsLarge != 1_600_000 {
 		t.Errorf("%d and %d cells", cellsSmall, cellsLarge)
 	}
 	// A band at a time takes a fraction of what the sheet takes whole, on
 	// any system. Where the numbers can be relied on, it is also under a
 	// fixed ceiling.
-	held := peakHeap(func() {
-		f, err := (&gofastooxml.Extractor{MaxCells: -1}).OpenBytes(large, &gofastcore.Options{Limits: gofastcore.Limits{MaxDecodedBytes: -1}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if part, err := f.Part(context.Background(), 1); err != nil || len(part.Blocks) == 0 {
-			t.Fatalf("the sheet whole: %v", err)
-		}
-	})
-	t.Logf("the long sheet whole: %.1f MB", float64(held)/(1<<20))
-	if peakLarge > held/3 {
-		t.Errorf("peak heap %d bytes a band at a time, %d for the whole sheet", peakLarge, held)
+	whole := newBandMemory()
+	f, err := (&gofastooxml.Extractor{MaxCells: -1}).OpenBytes(large, &gofastcore.Options{Limits: gofastcore.Limits{MaxDecodedBytes: -1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := f.Part(ctx, 1)
+	if err != nil || len(part.Blocks) == 0 {
+		t.Fatalf("the sheet whole: %v", err)
+	}
+	whole.band()
+	t.Logf("the long sheet whole: %.1f MB", float64(whole.most)/(1<<20))
+	if peakLarge > whole.most/3 {
+		t.Errorf("%d bytes a band at a time, %d for the whole sheet", peakLarge, whole.most)
 	}
 	const ceiling = 48 << 20
 	absolute := !underRace && runtime.GOOS == "linux"
 	if absolute && peakLarge > ceiling {
-		t.Errorf("peak heap %d MB for the long sheet is over the ceiling of %d MB", peakLarge>>20, ceiling>>20)
+		t.Errorf("%d MB for the long sheet is over the ceiling of %d MB", peakLarge>>20, ceiling>>20)
 	}
 
 	// The large generated workbook, if it is there: two million cells in
@@ -426,27 +431,64 @@ func TestRowsMemoryDoesNotGrowWithTheSheet(t *testing.T) {
 	if err != nil {
 		return
 	}
-	f, err := gofastooxml.OpenBytes(data, nil)
+	f, err = gofastooxml.OpenBytes(data, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cells := 0
-	peak := peakHeap(func() {
-		for n := 1; n <= f.NumParts(); n++ {
-			for part, err := range f.Rows(context.Background(), n, 1000) {
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, b := range part.Blocks {
-					cells += len(b.Table.Rows) * len(b.Table.Rows[0])
-				}
+	m := newBandMemory()
+	for n := 1; n <= f.NumParts(); n++ {
+		for part, err := range f.Rows(ctx, n, 1000) {
+			if err != nil {
+				t.Fatal(err)
 			}
+			for _, b := range part.Blocks {
+				cells += len(b.Table.Rows) * len(b.Table.Rows[0])
+			}
+			m.band()
+			runtime.KeepAlive(part)
 		}
-	})
-	t.Logf("large.xlsx a band at a time: %d cells, peak heap %.1f MB", cells, float64(peak)/(1<<20))
-	if absolute && peak > ceiling {
-		t.Errorf("large.xlsx: peak heap %d MB is over the ceiling of %d MB", peak>>20, ceiling>>20)
+		m.band()
 	}
+	t.Logf("large.xlsx a band at a time: %d cells, at most %.1f MB", cells, float64(m.most)/(1<<20))
+	if absolute && m.most > ceiling {
+		t.Errorf("large.xlsx: %d MB is over the ceiling of %d MB", m.most>>20, ceiling>>20)
+	}
+}
+
+// bandMemory finds the most a reading a band at a time can hold at once,
+// whenever the collector runs: what is live as a band is begun, and all
+// that is allocated until the next one is given. The size of the heap
+// would depend on when the collector ran (GOGC).
+type bandMemory struct {
+	base   uint64 // live before the first band
+	live   uint64 // live as the band being read was begun, over base
+	allocs uint64 // allocated by then, since the program began
+	most   uint64
+}
+
+func newBandMemory() *bandMemory {
+	m := &bandMemory{}
+	m.base, m.allocs = heapNow()
+	return m
+}
+
+// band is called as each band is given, and after the last.
+func (m *bandMemory) band() {
+	live, allocs := heapNow()
+	// What was allocated for the band is all counted by now, the
+	// little heapNow allocates too.
+	m.most = max(m.most, m.live+allocs-m.allocs)
+	m.live, m.allocs = live-min(m.base, live), allocs
+}
+
+// heapNow collects the garbage, and returns the bytes that are live and
+// those allocated since the program began.
+func heapNow() (live, allocs uint64) {
+	runtime.GC()
+	s := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}, {Name: "/gc/heap/allocs:bytes"}}
+	metrics.Read(s)
+	return s[0].Value.Uint64(), s[1].Value.Uint64()
 }
 
 // A damaged sheet may give its rows out of order, and one cell twice.
