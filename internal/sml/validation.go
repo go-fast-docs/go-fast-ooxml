@@ -128,9 +128,10 @@ func (sh *sheet) readValidation(s *xmlscan.Scanner) {
 	}
 }
 
-// appendRanges adds the ranges of a list such as "A1:B9 D4".
+// appendRanges adds the ranges of a list such as "A1:B9 D4", split at
+// white space of text not yet cleaned (clean.IsSpace: a U+0085 is text).
 func (sh *sheet) appendRanges(dst []rect, sqref []byte) []rect {
-	for _, ref := range bytes.Fields(sqref) {
+	for _, ref := range bytes.FieldsFunc(sqref, clean.IsSpace) {
 		if sh.listRanges >= maxChoiceRanges {
 			sh.lost.Add(warn.CapChoiceRanges, 1)
 			continue
