@@ -168,34 +168,3 @@ func (c *TableCuts) Message(tail string) string {
 	b.WriteString(tail)
 	return b.String()
 }
-
-// FitRows returns how many of rows rows of cols cells a table block can
-// have and stay within what budget has left, taking
-// gofastcore.BlockCost for the block, gofastcore.RowCost for each row
-// and gofastcore.CellCost for each cell (the cells' text was taken as it
-// was read), and takes it. A result
-// below rows means the table is cut there; 0 means not even its block
-// fits, and nothing is taken.
-func FitRows(budget *gofastcore.TextBudget, rows, cols int) int {
-	if cols <= 0 || rows <= 0 {
-		return rows
-	}
-	if budget == nil {
-		return rows
-	}
-	row := gofastcore.RowCost + int64(gofastcore.CellCost)*int64(cols)
-	left := budget.Left() - gofastcore.BlockCost
-	if left < row {
-		return 0
-	}
-	fit := min(int64(rows), left/row, (math.MaxInt32-gofastcore.BlockCost)/row)
-	budget.Take(int(RowsCost(int(fit), cols)))
-	return int(fit)
-}
-
-// RowsCost is what FitRows takes for a table of rows rows of cols cells:
-// gofastcore.BlockCost, gofastcore.RowCost for each row and
-// gofastcore.CellCost for each cell.
-func RowsCost(rows, cols int) int64 {
-	return gofastcore.BlockCost + int64(rows)*(gofastcore.RowCost+int64(gofastcore.CellCost)*int64(cols))
-}
