@@ -1,2 +1,0 @@
-- **With `-children=separate` the command writes the JSON of a document as it goes, not made whole first** (go-fast-core's `Document.WriteJSON`), as it does without the option. The bytes are the same.
-  - New `TestJSONWrittenInPieces`; it failed before the change.
