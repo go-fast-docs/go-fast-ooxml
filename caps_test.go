@@ -454,3 +454,121 @@ func TestEmbeddedObjectsCap(t *testing.T) {
 		}
 	}
 }
+
+// The bounds on a property value, a custom property's name, a field
+// code, a list label and a formula are on what is given. Cleaning can
+// make text longer than it was read: a code point from U+0080 to U+009F,
+// two bytes, is read as the windows-1252 character of its value, U+0080
+// as the euro sign of three. Text within its bound as read and past it
+// once cleaned is cut to the bound, where a character starts, and the
+// cut is said.
+func TestBoundsHoldAfterCleaning(t *testing.T) {
+	c1 := func(n int) string { return strings.Repeat("&#x80;", n) }
+	euros := func(n int) string { return strings.Repeat("\u20ac", n) }
+	num := `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="` +
+		c1(32) + `"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`
+	pkg := ooxmltest.Docx(para(field(instr(c1(32<<10)), "shown")) + ooxmltest.ListPara(1, 0, "item")).
+		WithNumbering(num).
+		WithCore(`<dc:title>` + c1(32<<10) + `</dc:title><dc:unread>` + c1(7) + `</dc:unread>`).
+		WithCustom(`<property fmtid="x" pid="2" name="` + c1(2048) + `"><vt:lpwstr>v</vt:lpwstr></property>` +
+			`<property fmtid="x" pid="3" name=""><vt:lpwstr>` + c1(5) + `</vt:lpwstr></property>`)
+	doc := capsExtract(t, pkg.Bytes())
+	// 65,536 bytes read, 98,304 cleaned, 65,535 kept: 21,845 euro signs.
+	saysOnce(t, doc, -1, "document property values longer than 65536 bytes were cut there", "(1 value, 32769 bytes left out)")
+	if doc.Metadata.Title != euros(21845) {
+		t.Errorf("title of %d bytes, want 65535", len(doc.Metadata.Title))
+	}
+	// 4,096 bytes read, 6,144 cleaned, 4,095 kept.
+	saysOnce(t, doc, len(doc.Parts)-1, "custom property names longer than 4096 bytes were cut there", "(1 name, 2049 bytes left out)")
+	if got := customProps(doc)[euros(1365)]; got != "v" {
+		t.Errorf("custom property %q; names of %d properties", got, len(customProps(doc)))
+	}
+	saysOnce(t, doc, 0, "field codes longer than 65536 bytes were cut there", "(1 field)")
+	saysOnce(t, doc, 0, "list labels longer than 64 bytes were cut there", "(1 label)")
+	notes, markers := 0, 0
+	for _, b := range doc.AllBlocks() {
+		if b.Attrs[gofastcore.AttrStored] == gofastcore.StoredFieldCode {
+			notes++
+			if b.Text != euros(21845) {
+				t.Errorf("field code of %d bytes, want 65535", len(b.Text))
+			}
+		}
+		if b.Marker != "" {
+			markers++
+			if b.Marker != euros(21) {
+				t.Errorf("marker of %d bytes, want 63", len(b.Marker))
+			}
+		}
+	}
+	if notes != 1 || markers != 1 {
+		t.Errorf("%d field codes and %d markers, want one of each", notes, markers)
+	}
+
+	// What cleaning did is counted of the text given: the characters cut
+	// off are not counted, nor those of a property that is not read or
+	// of a custom property with no name.
+	var c1s []string
+	for _, w := range doc.AllWarnings() {
+		if w.Code == gofastcore.WarnTextC1ReadAsWindows1252 {
+			c1s = append(c1s, strings.Join(strings.Fields(w.Message)[:1], "")+" in "+strings.SplitN(strings.SplitN(w.Message, " in the ", 3)[2], " were", 2)[0])
+		}
+	}
+	if got, want := strings.Join(c1s, "; "), "21845 in document properties; 21845 in text; 1365 in custom properties"; got != want {
+		t.Errorf("characters read as windows-1252: %s\nwant %s", got, want)
+	}
+
+	// A field written in one piece has its code in an attribute; it is
+	// held to the same bound.
+	simple := `<w:p><w:fldSimple w:instr=" QUOTE ` + strings.Repeat("q", 70<<10) + ` "><w:r><w:t>shown</w:t></w:r></w:fldSimple></w:p>`
+	doc = capsExtract(t, ooxmltest.Docx(simple).Bytes())
+	saysOnce(t, doc, 0, "field codes longer than 65536 bytes were cut there", "(1 field)")
+	for _, b := range doc.AllBlocks() {
+		if b.Attrs[gofastcore.AttrStored] == gofastcore.StoredFieldCode && len(b.Text) > 1<<16 {
+			t.Errorf("field code of %d bytes", len(b.Text))
+		}
+	}
+}
+
+// A formula is cut at 32,768 bytes where a character starts, so that the
+// cut makes no character U+FFFD and counts none as not UTF-8; and one
+// that is within the bound as read and past it once cleaned is cut too.
+func TestFormulaBoundKeepsCharacters(t *testing.T) {
+	formulas := func(f string) (*gofastcore.Document, []string) {
+		t.Helper()
+		sheet := ooxmltest.Sheet{Name: "S", Data: xlRow(1, `<c r="A1" t="str"><f>`+f+`</f><v>x</v></c>`)}
+		doc, err := extract(t, ooxmltest.Xlsx(sheet).Bytes(), &gofastcore.Options{Cells: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ooxmltest.CheckDocument(t, doc)
+		var out []string
+		for _, b := range doc.AllBlocks() {
+			if b.Table == nil {
+				continue
+			}
+			for _, d := range b.Table.Cells {
+				if d.Formula != "" {
+					out = append(out, d.Formula)
+				}
+			}
+		}
+		return doc, out
+	}
+	// The bound falls inside the two bytes of the last character.
+	doc, got := formulas(`"` + strings.Repeat("a", 32<<10-2) + "\u00e9" + `"`)
+	if want := `"` + strings.Repeat("a", 32<<10-2); len(got) != 1 || got[0] != want {
+		t.Errorf("formula cut inside a character: %d formulas, the first of %d bytes", len(got), len(strings.Join(got, "")))
+	}
+	saysOnce(t, doc, 0, "formulas longer than 32768 bytes were cut there", "(1 formula)")
+	for _, w := range doc.AllWarnings() {
+		if w.Code == gofastcore.WarnTextUnmappedGlyphs || w.Code == gofastcore.WarnTextControlCharactersRemoved {
+			t.Errorf("the cut is counted as something of the file's: %+v", w)
+		}
+	}
+	// 32,768 bytes read, 49,150 cleaned, 32,767 kept.
+	doc, got = formulas(`"` + strings.Repeat("&#x80;", 16<<10-1) + `"`)
+	if want := `"` + strings.Repeat("\u20ac", 10922); len(got) != 1 || got[0] != want {
+		t.Errorf("formula longer once cleaned: %d formulas, the first of %d bytes", len(got), len(strings.Join(got, "")))
+	}
+	saysOnce(t, doc, 0, "formulas longer than 32768 bytes were cut there", "(1 formula)")
+}

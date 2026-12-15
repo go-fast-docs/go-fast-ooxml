@@ -59,12 +59,12 @@ func records(pkg *opc.Package, name string, read func(r *xlsb.Reader)) error {
 
 // plainText is cellText for text read from records: there is nothing to
 // unescape, and "_x000D_" in such text is those seven characters.
-func plainText(dst, raw []byte) ([]byte, int) {
-	return clean.Append(dst, raw, clean.Ligatures)
+func plainText(dst, raw []byte) ([]byte, clean.Counts) {
+	return clean.AppendCounts(dst, raw, clean.Ligatures)
 }
 
 // textOf is cellText or plainText, as the sheet is XML or records.
-func (sh *sheet) textOf(dst, raw []byte) ([]byte, int) {
+func (sh *sheet) textOf(dst, raw []byte) ([]byte, clean.Counts) {
 	if sh.bin || sh.wb.ss {
 		return plainText(dst, raw)
 	}
@@ -105,7 +105,9 @@ func (b *Book) readBinaryBook(r *xlsb.Reader, byID map[string]opc.Rel) []binName
 			rel, found := byID[string(buf)]
 			buf = f.String(buf[:0])
 			ref := sheetRef{hidden: state == 1 || state == 2}
-			ref.name, _ = clean.String(buf, clean.Prose)
+			var n clean.Counts
+			ref.name, n = clean.StringCounts(buf, clean.Prose)
+			b.docLost.Cleaned(n)
 			if found && !rel.External {
 				ref.target = rel.Target
 				if i := strings.LastIndexByte(rel.Type, '/'); i >= 0 {
@@ -218,7 +220,8 @@ func readLink(r *xlsb.Reader, l *xlsb.Link, lost *warn.Lost) {
 					break
 				}
 				buf = f.String(buf[:0])
-				name, _ := clean.String(buf, clean.Prose)
+				name, n := clean.StringCounts(buf, clean.Prose)
+				lost.Cleaned(n)
 				l.Sheets = append(l.Sheets, name)
 			}
 		case xlsb.SupNameStart:
@@ -289,7 +292,8 @@ func (b *Book) binaryTables() map[uint32]xlsb.Table {
 						if in && len(t.Columns) < maxCols {
 							f.Skip(24) // its number, total, formats and query field
 							buf = f.String(buf[:0])
-							name, _ := clean.String(buf, clean.Prose)
+							name, cleaned := clean.StringCounts(buf, clean.Prose)
+							b.lost.Cleaned(cleaned)
 							t.Columns = append(t.Columns, name)
 						}
 					case xlsb.EndList:
@@ -318,7 +322,7 @@ func (b *Book) binaryNames(names []binName, main string) {
 			b.unreadNames++
 			continue
 		}
-		f := strings.TrimSpace(verbatim([]byte(text), &b.lost))
+		f := clean.TrimSpace(verbatim([]byte(text), &b.lost))
 		if f == "" {
 			continue // a formula of nothing: as readNames leaves it out
 		}
@@ -348,7 +352,9 @@ func readBinaryStyles(r *xlsb.Reader, lost *warn.Lost) *styleSheet {
 			id := int(f.U16())
 			buf = f.String(buf[:0])
 			if !f.Short {
-				codes[id], _ = clean.String(buf, clean.Ligatures)
+				var n clean.Counts
+				codes[id], n = clean.StringCounts(buf, clean.Ligatures)
+				lost.Cleaned(n)
 			}
 		case xlsb.BeginFonts:
 			inFonts = true
@@ -419,7 +425,7 @@ func binaryRuns(runs []fontRun, raw []byte, strRuns []xlsb.StrRun, st *styleShee
 
 // readBinaryStrings reads a binary shared-strings part, as readStrings
 // does an XML one; st gives the fonts its runs name.
-func readBinaryStrings(r *xlsb.Reader, st *styleSheet) (t *stringTable, removed int, full bool) {
+func readBinaryStrings(r *xlsb.Reader, st *styleSheet) (t *stringTable, counts clean.Counts, full bool) {
 	t = &stringTable{}
 	var all strings.Builder
 	var raw, cleaned []byte
@@ -432,7 +438,7 @@ func readBinaryStrings(r *xlsb.Reader, st *styleSheet) (t *stringTable, removed 
 		}
 		f := xlsb.NewFields(r.Data())
 		raw, strRuns = f.RichStringRuns(raw[:0], strRuns[:0])
-		var n int
+		var n clean.Counts
 		runs = binaryRuns(runs[:0], raw, strRuns, st)
 		if fontsMatter(runs, symbolic) {
 			cleaned, n = cleanRuns(cleaned[:0], raw, runs, false)
@@ -443,16 +449,16 @@ func readBinaryStrings(r *xlsb.Reader, st *styleSheet) (t *stringTable, removed 
 		} else {
 			cleaned, n = plainText(cleaned[:0], raw)
 		}
-		removed += n
+		counts.Add(n)
 		if int64(all.Len())+int64(len(cleaned)) > maxStringBytes {
 			t.text = all.String()
-			return t, removed, true
+			return t, counts, true
 		}
 		all.Write(cleaned)
 		t.ends = append(t.ends, uint32(all.Len()))
 	}
 	t.text = all.String()
-	return t, removed, false
+	return t, counts, false
 }
 
 // relTarget returns the part a relationship id names, if it is of the

@@ -18,7 +18,7 @@ func (sh *sheet) chart(name string, out []placed, row, col int32, frame string, 
 	if c == nil {
 		return out, false
 	}
-	sh.removed += c.Removed
+	sh.cleaned.Add(c.Cleaned)
 	sh.external += c.External
 	sh.noteErr(opc.RelsName(name), c.RelsErr)
 	sh.noteErr(opc.RelsName(c.Shapes), c.ShapesRelsErr)
@@ -52,7 +52,7 @@ func (sh *sheet) diagram(name string, rels map[string]opc.Rel, pal *dml.Palette,
 		return out, false
 	}
 	sh.noteErr(opc.RelsName(name), d.RelsErr)
-	sh.removed += d.Removed
+	sh.cleaned.Add(d.Cleaned)
 	sh.external += d.External
 	sh.lost.Merge(&d.Lost)
 	blocks, _, cut := d.Blocks(sh.room)

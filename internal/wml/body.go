@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -34,6 +33,16 @@ type parser struct {
 	r    *reader
 	s    xmlscan.Scanner
 	name string // the part being read
+	// counted says the last call of label wrote a label (reader.num), whose
+	// numbers in a format not known are then to be taken back if the label
+	// is not given (unlabel).
+	counted bool
+	// rowLabels are the formats not known of the numbers of the labels
+	// given so far in the row being read of the outermost table open,
+	// one for each number: a row that is then left out (the text limit
+	// reached in it, a row deleted with its change tracked) takes them
+	// back (unrow), so that only the numbers of labels given are counted.
+	rowLabels []string
 	// written is its name as the archive writes it, with its own
 	// capitals (opc.Package.Written): what Loc.Path gives, so that a
 	// reader can open it by that name.
@@ -317,7 +326,7 @@ func (p *parser) fieldChar() {
 		}
 		f := p.fields[n-1]
 		p.fields = p.fields[:n-1]
-		code := bytes.TrimSpace(f.code)
+		code := clean.TrimSpaceBytes(f.code)
 		if !f.typed {
 			f.typ = fieldcode.Type(code)
 		}
@@ -353,7 +362,7 @@ func (p *parser) fieldChar() {
 				}
 			}
 			at := len(p.after)
-			p.fieldNote(code)
+			p.fieldNote(code, f.cut)
 			if len(p.after) > at {
 				// Its place: from its begin mark to the end of its end
 				// mark, its result between, in however many paragraphs.
@@ -427,8 +436,20 @@ func cutCode(f *field) {
 // so (StoredFieldCode), in its place: the renderers leave it out unless
 // asked for stored data. The file declares nothing about its display, and
 // no reason is set.
-func (p *parser) fieldNote(code []byte) {
-	text := p.clean(code, clean.Prose)
+//
+// The note is no longer than maxFieldCode, the bound on what is given of
+// a code: one that is longer once cleaned is cut there, where a character
+// starts, and counted, unless cut says the code was cut and counted
+// already. A code can be longer than it was kept (cutCode) once cleaned,
+// which reads a code point from U+0080 to U+009F, two bytes, as a
+// windows-1252 character of three; and the code of a field written in
+// one piece (w:fldSimple) is an attribute, read whole.
+func (p *parser) fieldNote(code []byte, cut bool) {
+	text, n, over := warn.CleanBounded(code, clean.Prose, maxFieldCode)
+	p.r.cleaned.Add(n)
+	if over > 0 && !cut {
+		p.r.lost.Add(warn.CapFieldCode, 1)
+	}
 	if text == "" {
 		return
 	}
@@ -577,13 +598,13 @@ type rowProps struct {
 }
 
 func (r *reader) newParser(name string, rels map[string]opc.Rel) *parser {
-	return &parser{r: r, name: name, written: r.pkg.Written(name), rels: rels}
+	return &parser{r: r, name: name, written: gofastcore.PathEscape(r.pkg.Written(name)), rels: rels}
 }
 
 // clean applies the text conventions and counts what had to be removed.
 func (p *parser) clean(b []byte, flags clean.Flags) string {
-	s, removed := clean.String(b, flags)
-	p.r.removed += removed
+	s, n := clean.StringCounts(b, flags)
+	p.r.cleaned.Add(n)
 	return s
 }
 
@@ -989,9 +1010,9 @@ func (p *parser) paragraph(emit func(gofastcore.Block)) {
 						p.href, p.hrefDepth = target, s.Depth()
 					}
 				}
-				code = bytes.TrimSpace(code)
+				code = clean.TrimSpaceBytes(code)
 				note := len(p.after)
-				p.fieldNote(code)
+				p.fieldNote(code, false)
 				if len(p.after) == note {
 					note = -1
 				}
@@ -1069,7 +1090,7 @@ func (p *parser) paragraph(emit func(gofastcore.Block)) {
 	b, ok := p.block(&pp)
 	// A paragraph that is a display equation and nothing else is one.
 	if ok && b.Kind == gofastcore.KindParagraph && len(p.para.display) > 0 && b.Marker == "" &&
-		b.Text == string(bytes.TrimSpace(p.para.display)) {
+		b.Text == string(clean.TrimSpaceBytes(p.para.display)) {
 		b.Kind = gofastcore.KindFormula
 		if b.Attrs == nil {
 			b.Attrs = map[string]string{}
@@ -1198,9 +1219,9 @@ func (p *parser) write(b []byte) {
 	p.open()
 	p.wrote++
 	bt := p.para.bt
-	removed := bt.Removed
+	before := warn.Built(bt)
 	bt.Append(b, blocktext.Keep)
-	p.r.removed += bt.Removed - removed
+	p.r.cleaned.Add(warn.Since(bt, before))
 }
 
 // cleaned gives b cleaned by the conventions of the paragraph's builder,
@@ -1210,9 +1231,9 @@ func (p *parser) cleaned(b []byte) []byte {
 	if clean.Plain(b) {
 		return b
 	}
-	var removed int
-	p.scratch, removed = clean.Append(p.scratch[:0], b, p.para.bt.Flags)
-	p.r.removed += removed
+	var n clean.Counts
+	p.scratch, n = clean.AppendCounts(p.scratch[:0], b, p.para.bt.Flags)
+	p.r.cleaned.Add(n)
 	return p.scratch
 }
 
@@ -1323,6 +1344,7 @@ func (p *parser) block(pp *paraProps) (gofastcore.Block, bool) {
 			if p.cell != nil && listed && marker != "" && p.r.text.Take(len(marker)) {
 				return gofastcore.Block{Kind: gofastcore.KindListItem, Ordered: ordered, Marker: marker, Level: 1}, true
 			}
+			p.unlabel() // the label is not given
 		}
 		return gofastcore.Block{}, false
 	}
@@ -1379,7 +1401,38 @@ func (p *parser) block(pp *paraProps) (gofastcore.Block, bool) {
 	case p.para.verbatim:
 		b.Kind = gofastcore.KindCode
 	}
+	if b.Marker != marker {
+		p.unlabel() // a title, a quotation or code: the label is not given
+	}
 	return b, true
+}
+
+// unlabel takes back, from the numbers counted as written in decimal for
+// a numbering format not known, those of the label label last returned:
+// the paragraph counts in its list and its label is not given, and only
+// the numbers of labels given are counted (text.numbering_format_unknown).
+func (p *parser) unlabel() {
+	if !p.counted {
+		return // label wrote no label: the last one written is another paragraph's
+	}
+	p.counted = false
+	last := p.r.num.LastUnknown()
+	for _, format := range last {
+		p.r.unknown.Add(format, -1)
+	}
+	if p.tables > 0 {
+		p.rowLabels = p.rowLabels[:max(0, len(p.rowLabels)-len(last))]
+	}
+}
+
+// unrow takes back the numbers counted, in formats not known, for the
+// labels of a table row that is left out: those of rowLabels from mark,
+// where the row began.
+func (p *parser) unrow(mark int) {
+	for _, format := range p.rowLabels[mark:] {
+		p.r.unknown.Add(format, -1)
+	}
+	p.rowLabels = p.rowLabels[:mark]
 }
 
 // label advances the paragraph's list and returns its label. A paragraph
@@ -1387,9 +1440,11 @@ func (p *parser) block(pp *paraProps) (gofastcore.Block, bool) {
 // numbered nor counted, as Word shows the column: its text is the merged
 // cell's, under the label of the cell that starts it.
 func (p *parser) label(pp *paraProps, numID int, ilvl int8) (marker string, ordered, ok bool) {
+	p.counted = false
 	if p.cell != nil && p.cell.vMerge == 2 {
 		return "", false, false
 	}
+	p.counted = true
 	level := int(ilvl)
 	if level < 0 {
 		// The level is not written on the paragraph: the list says which
@@ -1401,7 +1456,11 @@ func (p *parser) label(pp *paraProps, numID int, ilvl int8) (marker string, orde
 	if p.r.numbering != nil {
 		p.r.numbering.Language = p.labelLanguage(pp, numID, level)
 	}
-	return p.r.num.Next(p.r.numbering, numID, level)
+	marker, ordered, ok = p.r.num.Next(p.r.numbering, numID, level)
+	if p.tables > 0 {
+		p.rowLabels = append(p.rowLabels, p.r.num.LastUnknown()...)
+	}
+	return marker, ordered, ok
 }
 
 // labelLanguage returns the language of a list item's label, which
@@ -1651,7 +1710,7 @@ func (p *parser) fieldLink(code []byte, typ string) string {
 	if typ != "HYPERLINK" {
 		return "" // the code is split only for a hyperlink
 	}
-	fields := strings.Fields(string(code))
+	fields := clean.Fields(string(code))
 	if len(fields) < 2 || !strings.EqualFold(fields[0], "HYPERLINK") {
 		return ""
 	}
@@ -1782,8 +1841,8 @@ func (p *parser) least(raw []byte, font symbol.Font, preserve bool) int64 {
 	if !clean.Plain(t) {
 		t, _ = clean.Append(nil, t, p.para.bt.Flags)
 	}
-	t = bytes.TrimFunc(t, unicode.IsSpace)
-	before := bytes.TrimLeftFunc(p.para.bt.Text(), unicode.IsSpace)
+	t = clean.TrimSpaceBytes(t)
+	before := bytes.TrimLeftFunc(p.para.bt.Text(), clean.IsSpace)
 	return int64(len(before) + len(t) - utf8.UTFMax)
 }
 
@@ -2098,7 +2157,7 @@ func (p *parser) drawing(deleted bool) {
 			id, hasID := s.Attr(ns.Rel, "id")
 			if dml.StartsProgram(act) {
 				acted = true
-				p.r.removed += actions.Add(act, p.rels[string(id)].Target)
+				p.r.cleaned.Add(actions.Add(act, p.rels[string(id)].Target))
 				continue
 			}
 			if hasID && s.Is(ns.Draw, "hlinkClick") && own == "" && media.Links(p.r.opts) {
@@ -2414,7 +2473,7 @@ func (p *parser) horizontalLine(deleted, unseen bool) {
 	if unseen {
 		b.SetDisplayWhole(gofastcore.DisplayHidden)
 	}
-	if len(bytes.TrimSpace(p.para.bt.Text())) == 0 && p.para.lead == 0 {
+	if len(clean.TrimSpaceBytes(p.para.bt.Text())) == 0 && p.para.lead == 0 {
 		p.para.lead = len(p.after) + 1
 	}
 	p.after = append(p.after, b)
@@ -2440,7 +2499,7 @@ func vmlHidden(style []byte) bool {
 			style = nil
 		}
 		name, value, ok := bytes.Cut(decl, []byte(":"))
-		if ok && bytes.EqualFold(bytes.TrimSpace(name), []byte("visibility")) && bytes.EqualFold(bytes.TrimSpace(value), []byte("hidden")) {
+		if ok && bytes.EqualFold(clean.TrimSpaceBytes(name), []byte("visibility")) && bytes.EqualFold(clean.TrimSpaceBytes(value), []byte("hidden")) {
 			return true
 		}
 	}
@@ -2498,11 +2557,11 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 	// The table is a block, and each of its cells takes room, filled or
 	// not; their text is taken paragraph by paragraph. The room is taken
 	// row by row as the rows are read (a table read whole has taken
-	// BlockCost and CellCost for each cell of its grid). Where the
-	// document has no room for a row, that row is left out, whole, the
-	// table is given with the rows before it, and the reading ends
-	// there. A grid far larger than its cells is written as text below,
-	// and is charged for no more than a grid that is not.
+	// BlockCost, RowCost for each row and CellCost for each cell of its
+	// grid). Where the document has no room for a row, that row is left
+	// out, whole, the table is given with the rows before it, and the
+	// reading ends there. A grid far larger than its cells is written as
+	// text below, and is charged for no more than a grid that is not.
 	fit := warn.RowFit{Budget: p.r.text, Sparse: 4096}
 	cut := false
 	end := int64(-1) // where the last row kept ends, for a table that is cut
@@ -2532,9 +2591,12 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 		}
 		outer := p.firstPage
 		p.firstPage = 0
+		labels := len(p.rowLabels)
 		row, props := p.tableRow()
 		if errors.Is(s.Err(), warn.ErrText) {
-			// The text limit was reached in the row: it is left out.
+			// The text limit was reached in the row: it is left out, and
+			// the numbers of its labels are not counted.
+			p.unrow(labels)
 			cut = true
 			p.firstPage = max(outer, 0)
 			break
@@ -2550,6 +2612,7 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 		p.firstPage = max(outer, 0)
 		if props.deleted {
 			p.r.deleted++
+			p.unrow(labels)
 			continue
 		}
 		if counting && props.header {
@@ -2562,9 +2625,15 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 			width += c.span
 		}
 		if !fit.Add(width, len(row)) {
+			p.unrow(labels)
 			cut = true
 			s.Abort(warn.ErrText)
 			break
+		}
+		if p.tables == 1 {
+			// Kept, and in no row of a table around this one that may
+			// yet be left out.
+			p.rowLabels = p.rowLabels[:labels]
 		}
 		if props.hidden {
 			hiddenRows = append(hiddenRows, len(rows))
@@ -2980,7 +3049,7 @@ func (p *parser) choice(f *formData, v []byte) string {
 // paragraph the shape is anchored in.
 func (p *parser) wordArt(v []byte) {
 	for _, line := range bytes.Split(bytes.ReplaceAll(v, []byte("\r\n"), []byte("\n")), []byte("\n")) {
-		text := strings.TrimSpace(p.clean(line, clean.Prose))
+		text := clean.TrimSpace(p.clean(line, clean.Prose))
 		if text == "" {
 			continue
 		}
@@ -3017,7 +3086,8 @@ func (p *parser) loc(from int64) gofastcore.Location {
 		l.Path = p.written
 	}
 	if l.Path != "" && !gofastcore.PathOK(l.Path) {
-		// A part whose name is no path (gofastcore.PathOK): its bytes
+		// A part whose name is no path (gofastcore.PathOK: it is not
+		// valid UTF-8; a control character in it is escaped): its bytes
 		// cannot be named, and the block has no place.
 		return gofastcore.Location{}
 	}

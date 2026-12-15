@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/cfb"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/oleobject"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
@@ -101,8 +102,8 @@ func Embedded(ctx context.Context, pkg *opc.Package, opts *gofastcore.Options, r
 		// Each document handed on stands in the package as its member
 		// (Source.Origin; the caller gives the part that embeds it).
 		add := func(d *gofastcore.Document) {
-			if path := pkg.Written(rel.Target); d != nil && d.Source.Origin == nil && gofastcore.PathOK(path) {
-				d.Source.Origin = &gofastcore.ChildPlace{Loc: gofastcore.Location{Path: path}} // as the file names it
+			if path := gofastcore.PathEscape(pkg.Written(rel.Target)); d != nil && d.Source.Origin == nil && gofastcore.PathOK(path) {
+				d.Source.Origin = &gofastcore.ChildPlace{Loc: gofastcore.Location{Path: path}} // as the file names it, a control character escaped
 			}
 			out = append(out, d)
 		}
@@ -322,7 +323,7 @@ func AltNote(alt, attribute string) gofastcore.Block {
 // HasAlt reports whether a picture's alternative text is text to keep
 // with Options.ImagesNone: one that is empty or all white space gives no
 // note.
-func HasAlt(alt string) bool { return strings.TrimSpace(alt) != "" }
+func HasAlt(alt string) bool { return clean.TrimSpace(alt) != "" }
 
 // IsAltNote reports whether b is an AltNote. It stands for a picture: a
 // part that holds pictures and nothing else is part.image_only whatever

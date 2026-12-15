@@ -42,7 +42,7 @@ func (pg *page) chart(sh *props, g *group) {
 	if c == nil {
 		return
 	}
-	pg.text.Removed += c.Removed
+	pg.text.Cleaned.Add(c.Cleaned)
 	pg.external += c.External
 	pg.fail(opc.RelsName(rel.Target), c.RelsErr, false)
 	pg.fail(opc.RelsName(c.Shapes), c.ShapesRelsErr, false)
@@ -101,7 +101,7 @@ func (pg *page) diagram(sh *props, g *group) {
 		return
 	}
 	pg.fail(opc.RelsName(rel.Target), d.RelsErr, false)
-	pg.text.Removed += d.Removed
+	pg.text.Cleaned.Add(d.Cleaned)
 	pg.external += d.External
 	pg.lost.Merge(&d.Lost)
 	pg.place(sh, g)

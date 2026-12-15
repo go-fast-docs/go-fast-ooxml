@@ -864,7 +864,7 @@ func TestWordControlCharacters(t *testing.T) {
 	)
 	found := false
 	for _, w := range doc.Parts[0].Warnings {
-		found = found || (w.Code == gofastcore.WarnTextControlCharactersRemoved && w.Message == "7")
+		found = found || (w.Code == gofastcore.WarnTextControlCharactersRemoved && w.Message == gofastcore.ControlCharactersRemovedMessage(7, ""))
 	}
 	if !found {
 		t.Errorf("no warning of 7 control characters removed: %+v", doc.Parts[0].Warnings)

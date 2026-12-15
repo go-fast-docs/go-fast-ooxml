@@ -56,10 +56,10 @@ type page struct {
 	ends    map[int64]int
 
 	room     *gofastcore.TextBudget
-	removed  int
-	full     bool // the text budget is spent
-	repeat   bool // the bound on text taken from masters left some out
-	cellsOut bool // the limit on table cells left shape data out
+	cleaned  clean.Counts // control characters removed, U+0080 to U+009F read as windows-1252
+	full     bool         // the text budget is spent
+	repeat   bool         // the bound on text taken from masters left some out
+	cellsOut bool         // the limit on table cells left shape data out
 	sawImage bool
 	failure  error
 	damaged  []string
@@ -80,7 +80,7 @@ func (pg *page) reset(ref *pageRef, room *gofastcore.TextBudget) {
 	pg.ref, pg.room = ref, room
 	pg.blocks, pg.placed, pg.unit = pg.blocks[:0], pg.placed[:0], 0
 	pg.anchors, pg.ids, pg.ends = pg.d.comment != "", pg.ids[:0], nil
-	pg.removed, pg.full, pg.repeat, pg.cellsOut, pg.sawImage, pg.failure = 0, false, false, false, false, nil
+	pg.cleaned, pg.full, pg.repeat, pg.cellsOut, pg.sawImage, pg.failure = clean.Counts{}, false, false, false, false, nil
 	pg.held = false
 	pg.hold.limit = pg.d.textLimit
 	pg.hold.held.Store(0)
@@ -165,6 +165,8 @@ func (pg *page) read(ctx context.Context, index int, ref *pageRef) *unit.Result 
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, "the limit on table cells was reached; the data of shapes past it is left out")
 		res.Limited = true
 	}
+	// What cleaning counted in names and values is said with the text's.
+	pg.cleaned.Add(pg.lost.TakeCleaned())
 	if pg.lost.Say(part) {
 		res.Limited = true
 	}
@@ -183,9 +185,7 @@ func (pg *page) read(ctx context.Context, index int, ref *pageRef) *unit.Result 
 			part.Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "")
 		}
 	}
-	if pg.removed > 0 {
-		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, strconv.Itoa(pg.removed))
-	}
+	warn.Cleaned(part.Warn, pg.cleaned, "")
 	part.Finish()
 	return res
 }
@@ -289,8 +289,8 @@ func usePlaces(p *outside.Places, list []*shape, rels map[string]opc.Rel) {
 // prompt puts first what a stencil says of a master: its prompt, the
 // description Visio shows for it in the Shapes pane.
 func (pg *page) prompt(blocks []gofastcore.Block, ref *pageRef) []gofastcore.Block {
-	text, removed := clean.String([]byte(ref.prompt), clean.Prose)
-	pg.removed += removed
+	text, n := clean.StringCounts([]byte(ref.prompt), clean.Prose)
+	pg.cleaned.Add(n)
 	if text == "" {
 		return blocks
 	}
@@ -531,7 +531,7 @@ func (pg *page) hidden(v view) bool {
 	}
 	found, shown := false, false
 	for _, f := range strings.Split(member, ";") {
-		ix, err := strconv.Atoi(strings.TrimSpace(f))
+		ix, err := strconv.Atoi(clean.TrimSpace(f))
 		if err != nil {
 			continue
 		}

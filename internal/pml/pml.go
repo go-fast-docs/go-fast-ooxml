@@ -494,7 +494,8 @@ func (d *Deck) sections(s *xmlscan.Scanner, slideOf map[string]int) {
 				continue
 			}
 			v, _ := s.Attr(xmlscan.NoSpace, "name")
-			title, _ := clean.String(v, clean.Prose)
+			title, n := clean.StringCounts(v, clean.Prose)
+			d.lost.Cleaned(n)
 			d.outline = append(d.outline, gofastcore.OutlineItem{Title: d.lost.Name(title), Level: 1})
 			cur = &d.outline[len(d.outline)-1]
 		case "sldId":
@@ -645,6 +646,9 @@ func (d *Deck) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	}
 	out = append(out, d.lost.Warnings()...)
 	out = append(out, d.p.lost.Warnings()...)
+	if w, ok := unit.UnknownSchemes(tallies); ok {
+		out = append(out, w)
+	}
 	out = append(out, warn.Package(d.p.pkg)...)
 	if w, ok := warn.Active(d.p.pkg.HasContentType(warn.VBAContentType), append(warn.Actions(programs, unread[warn.UnreadActions]),
 		warn.ActiveCount{Kind: warn.ActiveScriptLink, N: d.p.pkg.ScriptLinks()}, warn.ActiveCount{Kind: warn.ActiveXControl, N: d.p.pkg.Controls()})...); ok {

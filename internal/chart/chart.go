@@ -15,7 +15,6 @@
 package chart
 
 import (
-	"bytes"
 	"strconv"
 	"strings"
 
@@ -63,8 +62,10 @@ type Chart struct {
 	// the caller to note under opc.RelsName of the chart part.
 	Rels    []opc.Rel
 	RelsErr error
-	// Removed counts control characters taken out of its text.
-	Removed int
+	// Cleaned counts what cleaning did to its text: control characters
+	// removed, and code points from U+0080 to U+009F read as
+	// windows-1252 characters or replaced by U+FFFD.
+	Cleaned clean.Counts
 	// Lost counts what the reader's fixed bounds left out.
 	Lost warn.Lost
 	// Unread counts what the chart holds of kinds that are not read, by
@@ -158,7 +159,7 @@ type series struct {
 type reader struct {
 	s        xmlscan.Scanner
 	date1904 bool
-	removed  int
+	cleaned  clean.Counts
 	buf      []byte
 	formats  map[string]*numfmt.Format
 	total    int  // points held so far
@@ -248,10 +249,10 @@ func Read(pkg *opc.Package, name string) (*Chart, error) {
 			break
 		}
 	}
-	c.Removed = r.removed
+	c.Cleaned = r.cleaned
 	c.External = r.places.Total(r.rels)
 	if r.data != "" {
-		c.Data = pkg.Written(r.data) // as the file names it
+		c.Data = gofastcore.PathEscape(pkg.Written(r.data)) // as the file names it, a control character escaped
 	}
 	c.DataOutside = r.dataOut
 	c.Texts = r.labels
@@ -286,10 +287,10 @@ func (c *Chart) kind(k string) {
 
 // value writes a value of a point through its number format.
 func (r *reader) value(raw, code string) string {
-	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	v, err := strconv.ParseFloat(clean.TrimSpace(raw), 64)
 	if err != nil {
-		t, n := clean.String([]byte(raw), clean.Prose)
-		r.removed += n
+		t, n := clean.StringCounts([]byte(raw), clean.Prose)
+		r.cleaned.Add(n)
 		return t
 	}
 	f := numfmt.General()
@@ -305,7 +306,8 @@ func (r *reader) value(raw, code string) string {
 		}
 	}
 	r.buf, _ = f.Number(r.buf[:0], v, r.date1904)
-	t, _ := clean.String(r.buf, clean.Prose)
+	t, n := clean.StringCounts(r.buf, clean.Prose)
+	r.cleaned.Add(n)
 	return t
 }
 
@@ -335,7 +337,7 @@ func (r *reader) points(space xmlscan.Space, numeric bool, code string) []string
 			}
 		case s.Is(space, "formatCode"):
 			r.buf = s.AppendText(r.buf[:0])
-			code = string(bytes.TrimSpace(r.buf))
+			code = string(clean.TrimSpaceBytes(r.buf))
 		case s.Is(space, "pt"):
 			i := -1
 			if v, ok := s.Attr(xmlscan.NoSpace, "idx"); ok {
@@ -366,8 +368,8 @@ func (r *reader) points(space xmlscan.Space, numeric bool, code string) []string
 			if numeric {
 				raw = r.value(raw, own)
 			} else {
-				t, n := clean.String([]byte(raw), clean.Prose)
-				r.removed += n
+				t, n := clean.StringCounts([]byte(raw), clean.Prose)
+				r.cleaned.Add(n)
 				raw = t
 			}
 			idx, vals = append(idx, i), append(vals, raw)
@@ -403,7 +405,7 @@ func (r *reader) textRaw() string {
 }
 
 func atoi(b []byte) int {
-	n, err := strconv.Atoi(string(bytes.TrimSpace(b)))
+	n, err := strconv.Atoi(string(clean.TrimSpaceBytes(b)))
 	if err != nil || n < 0 {
 		return -1
 	}
@@ -495,9 +497,10 @@ func table(group []*series, hidden bool, cut *bool) Table {
 // one, and a table block for each of its tables, with name (the name the
 // source gives the chart, if any), the chart's type and its axes' titles.
 // What they hold is taken from budget: the caption and each table are
-// blocks, each cell takes gofastcore.CellCost, and the text its bytes. A
-// table there is no room for in full keeps the rows that fit; cut reports
-// that the budget ran out. taken is what was taken.
+// blocks, each row takes gofastcore.RowCost, each cell
+// gofastcore.CellCost, and the text its bytes. A table there is no room
+// for in full keeps the rows that fit; cut reports that the budget ran
+// out. taken is what was taken.
 func (c *Chart) Blocks(budget *gofastcore.TextBudget, name string) (blocks []gofastcore.Block, taken int64, cut bool) {
 	if c.Title != "" {
 		n := gofastcore.BlockCost + len(c.Title)
@@ -538,7 +541,7 @@ func (c *Chart) Blocks(budget *gofastcore.TextBudget, name string) (blocks []gof
 		if fit == 0 {
 			return blocks, taken, true
 		}
-		taken += int64(gofastcore.BlockCost + gofastcore.CellCost*fit*cols)
+		taken += warn.RowsCost(fit, cols)
 		rows := t.Rows[:fit]
 		cut = fit < len(t.Rows)
 		for i, row := range rows {
@@ -649,8 +652,8 @@ func (c *Chart) userShapes(pkg *opc.Package, id string) {
 							buf = s.AppendText(buf)
 						}
 					}
-					line, removed := clean.String(bytes.TrimSpace(buf), clean.Prose)
-					c.Removed += removed
+					line, n := clean.StringCounts(buf, clean.Prose)
+					c.Cleaned.Add(n)
 					if line != "" {
 						lines = append(lines, line)
 					}

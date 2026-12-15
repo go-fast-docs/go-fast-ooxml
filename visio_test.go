@@ -175,7 +175,7 @@ func TestVisioControlCharacters(t *testing.T) {
 	}
 	found := false
 	for _, w := range p.Warnings {
-		found = found || (w.Code == gofastcore.WarnTextControlCharactersRemoved && w.Message == "3")
+		found = found || (w.Code == gofastcore.WarnTextControlCharactersRemoved && w.Message == gofastcore.ControlCharactersRemovedMessage(3, ""))
 	}
 	if !found {
 		t.Errorf("no warning of 3 control characters removed: %+v", p.Warnings)

@@ -82,6 +82,12 @@ type reader struct {
 	styles    *styles
 	numbering *numbering.Lists
 	num       numbering.Counter
+	// unknown counts the numbers of the labels given (of list items,
+	// headings and notes) that were written in decimal because their
+	// numbering format is not known (numbering.Known): num counts those
+	// of every label it writes, and a label that is then not given has
+	// its numbers taken back (unlabel).
+	unknown numbering.UnknownFormats
 	// levelLang is the language each numbering level's run properties
 	// tag, for the levels that tag one, and langs the language tags of
 	// the paragraph marks (labelLanguage).
@@ -118,12 +124,12 @@ type reader struct {
 	delivered      map[string]bool              // image data already given once
 	children       map[string]bool              // embedded parts already handed on
 
-	inserted, deleted int  // tracked changes seen
-	removed           int  // control characters removed
-	unmapped          int  // symbol-font characters with no known Unicode equivalent
-	flattened         int  // tables written as text
-	clamped           int  // headings deeper than six levels
-	sawImage          bool // the body has a picture, whether or not pictures are extracted
+	inserted, deleted int          // tracked changes seen
+	cleaned           clean.Counts // control characters removed, U+0080 to U+009F read as windows-1252
+	unmapped          int          // symbol-font characters with no known Unicode equivalent
+	flattened         int          // tables written as text
+	clamped           int          // headings deeper than six levels
+	sawImage          bool         // the body has a picture, whether or not pictures are extracted
 	external          int
 	active            int                    // DDE fields, which ask another program for data
 	actions           int                    // actions of drawings that start a program, open a file or run a macro
@@ -167,6 +173,7 @@ func extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcor
 		delivered:     map[string]bool{},
 		children:      map[string]bool{},
 	}
+	r.num.Unknown = &r.unknown
 	rels, err := pkg.Rels(main)
 	r.noteErr(opc.RelsName(main), err)
 	byID := make(map[string]opc.Rel, len(rels))
@@ -763,6 +770,8 @@ func (r *reader) finish() {
 	if r.textCut {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.TextLimitMessage(r.tableCuts.Message("the document is cut off there")))
 	}
+	// What cleaning counted in names and values is said with the text's.
+	r.cleaned.Add(r.lost.TakeCleaned())
 	r.lost.Say(part)
 	// The parts that could not be read to their end are said with those
 	// of the stored part, in one warning (Body.Summary).
@@ -783,12 +792,13 @@ func (r *reader) finish() {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextTrackedChanges,
 			warn.TrackedChanges(r.inserted, r.deleted))
 	}
-	if r.removed > 0 {
-		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, strconv.Itoa(r.removed))
-	}
+	warn.Cleaned(part.Warn, r.cleaned, "")
 	if r.unmapped > 0 {
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs,
 			warn.Unmapped(r.unmapped))
+	}
+	if msg := r.unknown.Message(); msg != "" {
+		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextNumberingFormatUnknown, msg)
 	}
 	if r.clamped > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnHeadingLevelClamped, strconv.Itoa(r.clamped)+" headings deeper than level 6")
@@ -926,12 +936,17 @@ func (b *Body) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 // blocks' offsets are in; "" for a file that is no archive (Flat OPC,
 // Office 2003), whose places are in the file itself or name their part.
 func partPath(pkg *opc.Package, main string) string {
-	if pkg.OneFile() || !gofastcore.PathOK(main) {
-		// A main part whose name is no path: its blocks have no place
-		// (parser.loc).
+	if pkg.OneFile() {
 		return ""
 	}
 	// As the archive writes it, with its own capitals, so that a reader
-	// can open it by that name.
-	return pkg.Written(main)
+	// can open it by that name; a control character in it escaped
+	// (gofastcore.PathEscape), so that it is a path.
+	written := gofastcore.PathEscape(pkg.Written(main))
+	if !gofastcore.PathOK(written) {
+		// A main part whose name is no path (it is not valid UTF-8): its
+		// blocks have no place (parser.loc).
+		return ""
+	}
+	return written
 }

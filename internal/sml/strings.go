@@ -47,12 +47,14 @@ func (t *stringTable) at(i int) (string, bool) {
 // are kept in 32 bits.
 const maxStringBytes = 1<<32 - 1
 
-// readStrings reads a shared-strings part. removed counts the control
-// characters taken out. full reports that the table was cut at its size
+// readStrings reads a shared-strings part. counts is what cleaning its
+// strings counted: the control characters taken out, and the code
+// points from U+0080 to U+009F read as windows-1252 characters or
+// replaced by U+FFFD. full reports that the table was cut at its size
 // limit. symbolic is whether the workbook has a symbol font: the fonts its
 // strings' runs name matter then, as they do wherever one names a symbol
 // font.
-func readStrings(s *xmlscan.Scanner, symbolic bool) (t *stringTable, removed int, full bool) {
+func readStrings(s *xmlscan.Scanner, symbolic bool) (t *stringTable, counts clean.Counts, full bool) {
 	t = &stringTable{}
 	var all strings.Builder
 	var raw, cleaned []byte
@@ -74,7 +76,7 @@ func readStrings(s *xmlscan.Scanner, symbolic bool) (t *stringTable, removed int
 			continue
 		}
 		raw, runs = readRuns(s, raw[:0], runs[:0], preserve)
-		var n int
+		var n clean.Counts
 		if fontsMatter(runs, symbolic) {
 			cleaned, n = cleanRuns(cleaned[:0], raw, runs, true)
 			if t.rich == nil {
@@ -84,16 +86,16 @@ func readStrings(s *xmlscan.Scanner, symbolic bool) (t *stringTable, removed int
 		} else {
 			cleaned, n = cellText(cleaned[:0], raw)
 		}
-		removed += n
+		counts.Add(n)
 		if int64(all.Len())+int64(len(cleaned)) > maxStringBytes {
 			t.text = all.String()
-			return t, removed, true
+			return t, counts, true
 		}
 		all.Write(cleaned)
 		t.ends = append(t.ends, uint32(all.Len()))
 	}
 	t.text = all.String()
-	return t, removed, false
+	return t, counts, false
 }
 
 // readRichText appends the text of a string item (the element whose Start
@@ -238,9 +240,9 @@ func readRuns(s *xmlscan.Scanner, dst []byte, runs []fontRun, preserve bool) ([]
 // for a string of an XML workbook) or plainText cleans a string, a run at
 // a time and not trimmed, and moves the runs' starts to where they are in
 // what it appends.
-func cleanRuns(dst, raw []byte, runs []fontRun, escapes bool) ([]byte, int) {
+func cleanRuns(dst, raw []byte, runs []fontRun, escapes bool) ([]byte, clean.Counts) {
 	start := len(dst)
-	removed := 0
+	var counts clean.Counts
 	for i := range runs {
 		from, to := int(runs[i].at), len(raw)
 		if i+1 < len(runs) {
@@ -248,19 +250,19 @@ func cleanRuns(dst, raw []byte, runs []fontRun, escapes bool) ([]byte, int) {
 		}
 		runs[i].at = uint32(len(dst) - start)
 		piece := raw[from:to]
-		var n int
+		var n clean.Counts
 		switch {
 		case escapes && clean.Plain(piece) && bytes.IndexByte(piece, '_') < 0:
 			dst = append(dst, piece...)
 		case escapes && bytes.Contains(piece, []byte("_x")):
 			var tmp [256]byte
-			dst, n = clean.Append(dst, unescape(tmp[:0], piece), clean.Ligatures)
+			dst, n = clean.AppendCounts(dst, unescape(tmp[:0], piece), clean.Ligatures)
 		default:
-			dst, n = clean.Append(dst, piece, clean.Ligatures)
+			dst, n = clean.AppendCounts(dst, piece, clean.Ligatures)
 		}
-		removed += n
+		counts.Add(n)
 	}
-	return dst, removed
+	return dst, counts
 }
 
 // fontsOf appends text, a string that cleanRuns made, with each run in its
@@ -296,28 +298,28 @@ func fontsOf(dst []byte, text string, runs []fontRun, cell symbol.Font) ([]byte,
 // shared model's form: escapes decoded, valid UTF-8, no control
 // characters, ligatures expanded. Space at its ends is kept: it is what
 // the cell holds.
-func cellText(dst, raw []byte) ([]byte, int) {
+func cellText(dst, raw []byte) ([]byte, clean.Counts) {
 	if clean.Plain(raw) && bytes.IndexByte(raw, '_') < 0 {
-		return append(dst, raw...), 0
+		return append(dst, raw...), clean.Counts{}
 	}
-	var removed int
+	var counts clean.Counts
 	if bytes.Contains(raw, []byte("_x")) {
 		var tmp [256]byte
-		dst, removed = clean.Append(dst, unescape(tmp[:0], raw), clean.Ligatures)
+		dst, counts = clean.AppendCounts(dst, unescape(tmp[:0], raw), clean.Ligatures)
 	} else {
-		dst, removed = clean.Append(dst, raw, clean.Ligatures)
+		dst, counts = clean.AppendCounts(dst, raw, clean.Ligatures)
 	}
-	return dst, removed
+	return dst, counts
 }
 
 // trimmedText is cellText with no space at the ends, for text that is
 // not a cell's: a validation's messages and list values.
-func trimmedText(dst, raw []byte) ([]byte, int) {
+func trimmedText(dst, raw []byte) ([]byte, clean.Counts) {
 	start := len(dst)
-	dst, removed := cellText(dst, raw)
-	trimmed := bytes.TrimSpace(dst[start:])
+	dst, counts := cellText(dst, raw)
+	trimmed := clean.TrimSpaceBytes(dst[start:])
 	n := copy(dst[start:], trimmed)
-	return dst[:start+n], removed
+	return dst[:start+n], counts
 }
 
 // unescape decodes the way a spreadsheet writes characters XML cannot

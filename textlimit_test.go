@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/limittest"
 	"github.com/go-fast-docs/go-fast-ooxml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ooxmltest"
 )
@@ -38,8 +39,10 @@ func documentText(doc *gofastcore.Document) (n int) {
 
 // documentCost returns what a document takes from the text budget by
 // core's rule: its text and the text of its tables' cells, link targets,
-// gofastcore.BlockCost for every block and gofastcore.CellCost for every
-// cell, with the documents embedded in it.
+// gofastcore.BlockCost for every block and, for a table, gofastcore.RowCost
+// for every row, gofastcore.CellCost for every cell and
+// gofastcore.DetailCost and its strings for every cell's detail
+// (limittest.TableCost), with the documents embedded in it.
 func documentCost(doc *gofastcore.Document) (n int) {
 	doc.Walk(func(d *gofastcore.Document, _ int) bool {
 		for _, b := range d.AllBlocks() {
@@ -51,11 +54,7 @@ func documentCost(doc *gofastcore.Document) (n int) {
 				n += len(sp.Href)
 			}
 			if b.Table != nil {
-				for _, row := range b.Table.Rows {
-					for _, cell := range row {
-						n += gofastcore.CellCost + len(cell)
-					}
-				}
+				n += int(limittest.TableCost(b.Table)) - gofastcore.BlockCost
 			}
 		}
 		return true
@@ -703,9 +702,9 @@ func TestTextLimitInATable(t *testing.T) {
 	stopped := func(n int) string {
 		return fmt.Sprintf("reading stopped inside a table, which has its rows up to row %d; rows after it, if the file has any, are not read; ", n)
 	}
-	// A row of the sheet takes its three cells and their text; the
-	// table's block BlockCost more.
-	rowCost := 3 * (gofastcore.CellCost + len(cell(1, 0)))
+	// A row of the sheet takes RowCost, its three cells and their text;
+	// the table's block BlockCost more.
+	rowCost := gofastcore.RowCost + 3*(gofastcore.CellCost+len(cell(1, 0)))
 	for _, c := range []struct {
 		name   string
 		data   []byte
@@ -807,9 +806,14 @@ func TestTextLimitInATable(t *testing.T) {
 	}
 }
 
-// Two tables side by side on a sheet, both with every row read when the
-// reading of the rows stops at the text limit, are named together, in
-// the order of their blocks.
+// Two tables side by side on a sheet, cut at the text limit. While the
+// rows are read, a row of the sheet is counted as a row of one table
+// (RowCost once: which cells make tables is known only when the rows are
+// read), so the reading stops once that count is past the limit, a
+// little later than where the tables end: the tables are then made one
+// after another within the limit, the one made first with every row
+// read, the other cut off where the limit is. Each is named in the
+// warning with its last row.
 func TestTextLimitInTwoTablesOfASheet(t *testing.T) {
 	const text = "forty-eight bytes of text in each of the cells.."
 	var sheet strings.Builder
@@ -820,8 +824,9 @@ func TestTextLimitInTwoTablesOfASheet(t *testing.T) {
 		}
 		sheet.WriteString(xlRow(r, cells...))
 	}
-	// Room for 100 rows and the two blocks, not for the 101st row.
-	limit := 100*5*(gofastcore.CellCost+len(text)) + 2*gofastcore.BlockCost + 10
+	// Room for 100 rows of both tables and the two blocks, not for the
+	// 101st row: a row of the sheet is a row of each table.
+	limit := 100*(2*gofastcore.RowCost+5*(gofastcore.CellCost+len(text))) + 2*gofastcore.BlockCost + 10
 	doc := excel(t, ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: sheet.String()}), &gofastcore.Options{Limits: gofastcore.Limits{MaxTextBytes: int64(limit)}})
 	var got []string
 	for _, b := range doc.Parts[0].Blocks {
@@ -830,9 +835,12 @@ func TestTextLimitInTwoTablesOfASheet(t *testing.T) {
 	for _, w := range doc.Parts[0].Warnings {
 		got = append(got, w.Code+": "+w.Message)
 	}
-	want := []string{"table A1:B100 100 rows", "table D1:F100 100 rows",
-		"limit.exceeded: the limit on text (Limits.MaxTextBytes) was reached; reading stopped inside 2 tables, which have their rows up to rows 100, 100, " +
-			"in the order of their blocks; rows after those, if the file has any, are not read; the sheet is cut off there"}
+	want := []string{"table A1:B82 82 rows", "table D1:F113 113 rows",
+		"limit.exceeded: the limit on text (Limits.MaxTextBytes) was reached; the table is cut off after its row 82; " +
+			"reading stopped inside a table, which has its rows up to row 113; rows after it, if the file has any, are not read; the sheet is cut off there"}
+	if cost := documentCost(doc); cost > limit {
+		t.Errorf("the document takes %d bytes, more than the limit of %d", cost, limit)
+	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got:\n %s\nwant:\n %s", strings.Join(got, "\n "), strings.Join(want, "\n "))
 	}

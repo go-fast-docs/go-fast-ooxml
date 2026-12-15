@@ -112,7 +112,7 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 			return true
 		}
 		started = true
-		n := gofastcore.BlockCost
+		n := gofastcore.BlockCost + gofastcore.RowCost
 		for _, h := range head {
 			n += gofastcore.CellCost + len(h)
 		}
@@ -150,7 +150,8 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 					continue
 				}
 				keys[string(key)] = len(head)
-				h, _ := clean.String(label, clean.Prose)
+				h, n := clean.StringCounts(label, clean.Prose)
+				p.Lost.Cleaned(n)
 				head = append(head, p.Lost.Label(h))
 				s.Skip()
 			case s.Is(ns.ADORow, "row"):
@@ -163,14 +164,16 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 					continue
 				}
 				row := make([]string, len(head))
-				n := 0
+				n := gofastcore.RowCost
 				for i := 0; i < s.NumAttr(); i++ {
 					space, local, value := s.AttrAt(i)
 					if space != xmlscan.NoSpace {
 						continue
 					}
 					if j, ok := keys[string(local)]; ok {
-						row[j], _ = clean.String(value, clean.Prose)
+						var n clean.Counts
+						row[j], n = clean.StringCounts(value, clean.Prose)
+						p.Lost.Cleaned(n)
 					}
 				}
 				for _, x := range row {

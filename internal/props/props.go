@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -34,8 +33,10 @@ const (
 // Result is what Read found.
 type Result struct {
 	Metadata gofastcore.Metadata
-	// Removed counts control characters taken out of property values.
-	Removed int
+	// Cleaned counts what cleaning did to property names and values:
+	// control characters removed, and code points from U+0080 to U+009F
+	// read as windows-1252 characters or replaced by U+FFFD.
+	Cleaned clean.Counts
 	// Damaged names property parts that could not be read to the end.
 	// What was read before the damage is kept.
 	Damaged []string
@@ -190,21 +191,48 @@ func read(p *opc.Package, res Result, parts ...partReader) (Result, error) {
 	return res, nil
 }
 
-// value reads the text of the current element as a property value.
-func value(s *xmlscan.Scanner, res *Result) string {
+// value reads the text of the current element as a property value, and
+// returns what cleaning it counted: the caller adds that to res.Cleaned
+// where the value is given, as text that is given nowhere raises no
+// count.
+//
+// The value is held to maxValueBytes, as read and as given: cleaning can
+// make text longer than it was read (warn.CleanBounded), and what is
+// then past the bound is cut too. A value cut is counted once.
+func value(s *xmlscan.Scanner, res *Result) (string, clean.Counts) {
 	var buf [256]byte
 	text := s.AppendText(buf[:0])
+	left := 0
 	if len(text) > maxValueBytes {
 		cut := charset.CutUTF8(text, maxValueBytes) // no character is cut in two
-		res.ValuesCut++
-		res.ValueBytes += int64(len(text) - len(cut))
+		left = len(text) - len(cut)
 		text = cut
 	}
 	// Property values are text to be read: ligatures are written as
 	// their letters here as everywhere.
-	v, removed := clean.String(text, clean.Prose)
-	res.Removed += removed
-	return v
+	v, n, over := warn.CleanBounded(text, clean.Prose, maxValueBytes)
+	if left+over > 0 {
+		res.ValuesCut++
+		res.ValueBytes += int64(left + over)
+	}
+	return v, n
+}
+
+// propName cleans the name of a custom property, held to maxCustomName as
+// value holds a value.
+func propName(raw []byte, res *Result) (string, clean.Counts) {
+	left := 0
+	if len(raw) > maxCustomName {
+		cut := charset.CutUTF8(raw, maxCustomName)
+		left = len(raw) - len(cut)
+		raw = cut
+	}
+	v, n, over := warn.CleanBounded(raw, clean.Trim, maxCustomName)
+	if left+over > 0 {
+		res.NamesCut++
+		res.NameBytes += int64(left + over)
+	}
+	return v, n
 }
 
 func extra(m *gofastcore.Metadata, key, v string) {
@@ -224,10 +252,11 @@ func readCore(s *xmlscan.Scanner, res *Result) {
 			continue
 		}
 		space, local := s.Space(), string(s.Local())
-		v := value(s, res)
+		v, cleaned := value(s, res)
 		if v == "" {
 			continue
 		}
+		given := true
 		switch {
 		case space == ns.DC && local == "title":
 			m.Title = v
@@ -260,6 +289,11 @@ func readCore(s *xmlscan.Scanner, res *Result) {
 		case space == ns.DC && local == "identifier":
 			// The key go-fast-html gives an e-book's dc:identifier.
 			extra(m, "identifier", v)
+		default:
+			given = false // a property that is not read
+		}
+		if given {
+			res.Cleaned.Add(cleaned)
 		}
 	}
 }
@@ -270,19 +304,27 @@ func readApp(s *xmlscan.Scanner, res *Result) {
 		if s.Kind() != xmlscan.Start || s.Depth() != 2 || s.Space() != ns.ExtProps {
 			continue
 		}
+		// A value that is given: what cleaning it counted is counted.
+		val := func() string {
+			v, cleaned := value(s, res)
+			res.Cleaned.Add(cleaned)
+			return v
+		}
 		switch string(s.Local()) {
 		case "Application":
-			m.Application = value(s, res)
+			m.Application = val()
 		case "AppVersion":
-			extra(m, "app_version", value(s, res))
+			extra(m, "app_version", val())
 		case "Company":
-			extra(m, "company", value(s, res))
+			extra(m, "company", val())
 		case "Manager":
-			extra(m, "manager", value(s, res))
+			extra(m, "manager", val())
 		case "Template":
-			extra(m, "template", value(s, res))
+			extra(m, "template", val())
 		case "Pages":
-			if n, err := strconv.Atoi(strings.TrimSpace(value(s, res))); err == nil && n > 0 {
+			// A number, given as one: nothing of its text is.
+			v, _ := value(s, res)
+			if n, err := strconv.Atoi(clean.TrimSpace(v)); err == nil && n > 0 {
 				res.Pages = n
 			}
 		default:
@@ -309,15 +351,8 @@ func readCustom(s *xmlscan.Scanner, res *Result) {
 			continue
 		}
 		raw, _ := s.Attr(xmlscan.NoSpace, "name")
-		if len(raw) > maxCustomName {
-			cut := charset.CutUTF8(raw, maxCustomName)
-			res.NamesCut++
-			res.NameBytes += int64(len(raw) - len(cut))
-			raw = cut
-		}
-		name, removed := clean.String(raw, clean.Trim)
-		res.Removed += removed
-		v := value(s, res)
+		name, named := propName(raw, res)
+		v, valued := value(s, res)
 		if name == "" {
 			continue
 		}
@@ -326,6 +361,8 @@ func readCustom(s *xmlscan.Scanner, res *Result) {
 			continue
 		}
 		n++
+		res.Cleaned.Add(named)
+		res.Cleaned.Add(valued)
 		res.Custom = append(res.Custom, Prop{Name: name, Value: v, From: at, End: s.Offset()})
 	}
 }
@@ -392,10 +429,11 @@ func read2003(s *xmlscan.Scanner, res *Result) {
 			continue
 		}
 		local := string(s.Local())
-		v := value(s, res)
+		v, cleaned := value(s, res)
 		if v == "" {
 			continue
 		}
+		given := true
 		switch local {
 		case "Title":
 			m.Title = v
@@ -427,6 +465,11 @@ func read2003(s *xmlscan.Scanner, res *Result) {
 			extra(m, "template", v)
 		case "LastPrinted":
 			res.printed(v, "the o:LastPrinted of the document properties")
+		default:
+			given = false // a property that is not read
+		}
+		if given {
+			res.Cleaned.Add(cleaned)
 		}
 	}
 }
@@ -441,15 +484,8 @@ func readCustom2003(s *xmlscan.Scanner, res *Result) {
 			continue
 		}
 		raw := unescapeName(s.Local())
-		if len(raw) > maxCustomName {
-			cut := charset.CutUTF8(raw, maxCustomName)
-			res.NamesCut++
-			res.NameBytes += int64(len(raw) - len(cut))
-			raw = cut
-		}
-		name, removed := clean.String(raw, clean.Trim)
-		res.Removed += removed
-		v := value(s, res)
+		name, named := propName(raw, res)
+		v, valued := value(s, res)
 		if name == "" {
 			continue
 		}
@@ -458,6 +494,8 @@ func readCustom2003(s *xmlscan.Scanner, res *Result) {
 			continue
 		}
 		n++
+		res.Cleaned.Add(named)
+		res.Cleaned.Add(valued)
 		res.Custom = append(res.Custom, Prop{Name: name, Value: v})
 	}
 }

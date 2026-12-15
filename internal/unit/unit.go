@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 )
 
@@ -37,6 +38,14 @@ type Tally struct {
 	// script (javascript:, vbscript:); PrintFields, its PRINT fields,
 	// which send code to the printer.
 	External, Programs, Actions, FormMacros, MacroButtons, ScriptLinks, PrintFields int
+	// Rels is the part's relationships, which name the files embedded
+	// in it.
+	Rels []opc.Rel
+	// Part is the number of the part read, which embeds the files its
+	// Rels name (their Source.Origin). It is kept in 32 bits, beside the
+	// two switches, so that a Tally, which every part read allocates, is
+	// no larger for having Unknown.
+	Part int32
 	// Macros says the part is a sheet of macros.
 	Macros bool
 	// Limited says a limit cut the reading short, in this part or in
@@ -44,17 +53,35 @@ type Tally struct {
 	// depends on what else was being read at the time, so a document
 	// with a part so marked is read again, in order.
 	Limited bool
-	// Rels is the part's relationships, which name the files embedded
-	// in it.
-	Rels []opc.Rel
-	// Part is the number of the part read, which embeds the files its
-	// Rels name (their Source.Origin).
-	Part int
 	// Warnings are warnings about the document that the reader has
 	// made itself, and Children the embedded files it has extracted. A
 	// reader that leaves both to the caller sets neither.
 	Warnings []gofastcore.Warning
 	Children []*gofastcore.Document
+	// Unknown counts the automatic numbers of the part's list items
+	// (DrawingML's a:buAutoNum) that are in a scheme not known and were
+	// written in digits; nil where there is none. The document says
+	// them once, of its parts in their order (UnknownSchemes).
+	Unknown *numbering.UnknownFormats
+}
+
+// UnknownSchemes is the document's warning of the automatic numbers its
+// parts counted in schemes not known (Tally.Unknown), joined in the
+// order of the parts, so that it is the same whatever the number of
+// workers: text.numbering_format_unknown, in go-fast-core's words. ok is
+// false where there is none.
+func UnknownSchemes(tallies []*Tally) (w gofastcore.Warning, ok bool) {
+	var all numbering.UnknownFormats
+	for _, t := range tallies {
+		if t.Unknown != nil {
+			all.AddAll(t.Unknown)
+		}
+	}
+	msg := all.Message()
+	if msg == "" {
+		return w, false
+	}
+	return gofastcore.Warning{Code: gofastcore.WarnTextNumberingFormatUnknown, Severity: gofastcore.SeverityWarning, Message: msg}, true
 }
 
 // Source is a document opened by the reader of its format. All its

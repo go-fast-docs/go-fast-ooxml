@@ -260,7 +260,7 @@ func TestExcelCellsThatShowNothingAreNotKeptPastTheLimits(t *testing.T) {
 		says  string
 	}{
 		{"MaxCells", &gofastooxml.Extractor{MaxCells: 1000}, gofastcore.Limits{}, 1000, "the limit on the number of cells was reached"},
-		{"MaxTextBytes", &gofastooxml.Extractor{MaxCells: -1}, gofastcore.Limits{MaxTextBytes: 64 << 10}, (64 << 10) / gofastcore.CellCost, "Limits.MaxTextBytes"},
+		{"MaxTextBytes", &gofastooxml.Extractor{MaxCells: -1}, gofastcore.Limits{MaxTextBytes: 64 << 10}, (64 << 10) / (gofastcore.CellCost + gofastcore.DetailCost), "Limits.MaxTextBytes"},
 	} {
 		without, _ := allocated(c.e, &gofastcore.Options{Workers: 1, Limits: c.limit})
 		with, doc := allocated(c.e, &gofastcore.Options{Workers: 1, Cells: true, Limits: c.limit})

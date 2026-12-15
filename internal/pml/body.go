@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
@@ -160,7 +161,7 @@ func (pg *page) body(sh *props) (title bool) {
 		}
 		pg.blocks = append(pg.blocks, b)
 		if level == 1 && pg.role == roleSlide && pg.title == "" {
-			pg.title = strings.Join(strings.Fields(b.Text), " ")
+			pg.title = strings.Join(clean.Fields(b.Text), " ")
 			return true
 		}
 		return false
@@ -174,6 +175,14 @@ func (pg *page) body(sh *props) (title bool) {
 			b.Attrs = map[string]string{gofastcore.AttrNoteType: gofastcore.NoteSpeaker}
 		case kind == gofastcore.KindParagraph && p.Listed:
 			b.Kind, b.Level, b.Ordered, b.Marker = gofastcore.KindListItem, uint8(p.Level+1), p.Ordered, p.Marker
+			if p.Unknown != "" {
+				// A number in a scheme not known, written in digits: the
+				// presentation says how many (unit.Tally.Unknown). Only a
+				// slide's own text is a list item with its label: the
+				// text of a layout, a master, the notes and their masters
+				// is of other kinds, which are given no label.
+				pg.unknown.Add(p.Unknown, 1)
+			}
 		}
 		if pg.anchors {
 			pg.texts = append(pg.texts, textAt{id: sh.id, block: len(pg.blocks), start: p.Start})

@@ -1,8 +1,6 @@
 package sml
 
 import (
-	"bytes"
-
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -110,7 +108,7 @@ func (wb *workbook) loadCellImages(rels []opc.Rel, load func(string, func(*xmlsc
 				}
 				switch k {
 				case st.image:
-					if i, ok := atoi(bytes.TrimSpace(s.AppendText(nil))); ok {
+					if i, ok := atoi(clean.TrimSpaceBytes(s.AppendText(nil))); ok {
 						p.rel = i
 					}
 				case st.text:

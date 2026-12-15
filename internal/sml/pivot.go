@@ -288,8 +288,8 @@ func inFile(conn string) bool {
 	}
 	for _, part := range strings.Split(conn, ";") {
 		key, value, _ := strings.Cut(part, "=")
-		if strings.EqualFold(strings.TrimSpace(key), "Data Source") {
-			switch strings.TrimSpace(value) {
+		if strings.EqualFold(clean.TrimSpace(key), "Data Source") {
+			switch clean.TrimSpace(value) {
 			case "$Workbook$", "$Embedded$":
 				return true
 			}
@@ -345,7 +345,8 @@ func (b *Book) xmlSource(target string) (src cacheSource, ok bool) {
 				// A calculated field has a formula; what it holds of
 				// values is not wanted here.
 				if f, ok := s.Attr(xmlscan.NoSpace, "formula"); ok {
-					formula, _ := clean.String(f, clean.Prose)
+					formula, cleaned := clean.StringCounts(f, clean.Prose)
+					b.lost.Cleaned(cleaned)
 					n, _ := s.Attr(xmlscan.NoSpace, "name")
 					switch {
 					case formula == "":
@@ -468,14 +469,14 @@ func (b *Book) cacheTable(c pivotCache, room *gofastcore.TextBudget, lost *warn.
 		head[i] = f.name
 		text += len(f.name)
 	}
-	if !room.Take(gofastcore.BlockCost + gofastcore.CellCost*cols + text) {
+	if !room.Take(gofastcore.BlockCost + gofastcore.RowCost + gofastcore.CellCost*cols + text) {
 		return block, false, true, damaged
 	}
 	rows := [][]string{head}
-	// A row is taken from the budget when it is read: its cells and its
-	// text.
+	// A row is taken from the budget when it is read: the row, its cells
+	// and its text.
 	add := func(row []string) bool {
-		n := gofastcore.CellCost * cols
+		n := gofastcore.RowCost + gofastcore.CellCost*cols
 		for _, v := range row {
 			n += len(v)
 		}
@@ -554,7 +555,9 @@ func (b *Book) cacheFields(target string, lost *warn.Lost, note func(string, err
 				}
 				var f cacheField
 				if v, ok := s.Attr(xmlscan.NoSpace, "name"); ok {
-					f.name, _ = clean.String(v, clean.Prose)
+					var n clean.Counts
+					f.name, n = clean.StringCounts(v, clean.Prose)
+					lost.Cleaned(n)
 				}
 				depth := s.Depth()
 				for s.Next() != xmlscan.EOF && s.Depth() >= depth {
@@ -609,7 +612,8 @@ func (b *Book) cacheValue(s *xmlscan.Scanner, lost *warn.Lost) string {
 		// ISO 8601 already; a date at midnight is a date.
 		return strings.TrimSuffix(lost.Label(string(v)), "T00:00:00")
 	}
-	t, _ := clean.String(v, clean.Prose)
+	t, n := clean.StringCounts(v, clean.Prose)
+	lost.Cleaned(n)
 	return t
 }
 

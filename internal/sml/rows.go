@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/unit"
 )
@@ -77,7 +78,7 @@ func (b *Book) Rows(ctx context.Context, index, band int, yield func(gofastcore.
 			// What was counted since the band before (a formula stored
 			// without a result gives no cell, so rows of such formulas
 			// make a band without blocks) is still to be said.
-			counted := sh.noValue > 0 || sh.split > 0 || sh.removed > 0 || sh.unmapped > 0
+			counted := sh.noValue > 0 || sh.split > 0 || sh.cleaned != (clean.Counts{}) || sh.unmapped > 0
 			if len(blocks) == 0 && emitted && len(whole.Warnings) == 0 && text && !counted {
 				return true // nothing more to hand on, and nothing to say
 			}
@@ -89,7 +90,7 @@ func (b *Book) Rows(ctx context.Context, index, band int, yield func(gofastcore.
 		// its rows were read, the last one also where it has no blocks.
 		sh.close(text || !last, false)
 		band, sh.part = sh.part, whole
-		sh.noValue, sh.split, sh.removed, sh.unmapped, sh.pending = 0, 0, 0, 0, 0
+		sh.noValue, sh.split, sh.cleaned, sh.unmapped, sh.pending = 0, 0, clean.Counts{}, 0, 0
 		emitted = true
 		if !yield(band) {
 			stopped = true

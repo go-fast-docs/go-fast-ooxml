@@ -1,12 +1,11 @@
 package sml
 
 import (
-	"bytes"
 	"sort"
-	"strings"
-	"unicode"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/formula"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
@@ -112,24 +111,32 @@ func (sh *sheet) formulaOf(s *xmlscan.Scanner, row, col int32) string {
 	return text
 }
 
-// verbatim makes formula text fit for the output: valid UTF-8, no control
-// characters but line breaks and tabs, of bounded length; nothing else is
-// changed.
+// verbatim makes formula text fit for the output: of bounded length, and
+// cleaned as code is by the conventions every text of the series follows
+// (clean.Verbatim: valid UTF-8, no control characters but line breaks
+// and tabs, a code point from U+0080 to U+009F read as the windows-1252
+// character of its value); nothing else is changed, and nothing is
+// trimmed. What cleaning counted goes to lost (Lost.Cleaned), which says
+// it with the sheet's or the workbook's.
+//
+// The bound is on what is given. The text is cut to it where a character
+// starts, so that the cut makes no character U+FFFD and counts none as
+// not UTF-8; and cleaning can make text longer than it was read (a code
+// point from U+0080 to U+009F, two bytes, read as a windows-1252
+// character of three), so what is past the bound after cleaning is cut
+// too (warn.CleanBounded), and what cleaning did is counted of the text
+// given. A formula cut is counted once.
 func verbatim(b []byte, lost *warn.Lost) string {
-	if len(b) > maxFormula {
-		b = b[:maxFormula]
+	cut := len(b) > maxFormula
+	if cut {
+		b = charset.CutUTF8(b, maxFormula)
+	}
+	s, n, over := warn.CleanBounded(b, clean.Verbatim, maxFormula)
+	lost.Cleaned(n)
+	if cut || over > 0 {
 		lost.Add(warn.CapFormula, 1)
 	}
-	s := strings.ToValidUTF8(string(b), "�")
-	if strings.IndexFunc(s, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) < 0 {
-		return s
-	}
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
-			return -1
-		}
-		return r
-	}, s)
+	return s
 }
 
 // keepDetail records what a cell just added holds besides its text, if
@@ -144,12 +151,12 @@ func (sh *sheet) keepDetail(c *cell, typ byte, raw []byte, f string, date bool) 
 		if date {
 			d.typ = gofastcore.CellDate
 		}
-		if v := bytes.TrimSpace(raw); string(v) != c.text {
+		if v := clean.TrimSpaceBytes(raw); string(v) != c.text {
 			d.value = sh.lost.Label(string(v))
 		}
 	case 'd':
 		d.typ = gofastcore.CellDate
-		if v := bytes.TrimSpace(raw); string(v) != c.text {
+		if v := clean.TrimSpaceBytes(raw); string(v) != c.text {
 			d.value = sh.lost.Label(string(v))
 		}
 	case 'b':
@@ -176,7 +183,7 @@ func (sh *sheet) keepDetail(c *cell, typ byte, raw []byte, f string, date bool) 
 	// table is made (detailBytes), counted now with its text: a formula
 	// shared by many cells is a new string for each, and reading stops
 	// once there could be no room for them (rowDone).
-	sh.pending += int64(len(d.formula) + len(d.value))
+	sh.pending += int64(gofastcore.DetailCost + len(d.formula) + len(d.value))
 }
 
 // keepBlankDetail records, with Options.Cells, what a cell that shows
@@ -213,7 +220,7 @@ func (sh *sheet) blankDetails(dst []gofastcore.CellDetail, r rect, place bool) (
 		d.placed = place
 		e, _ := sh.cellDetail(&cell{row: d.at.row, col: d.at.col}, int(d.at.row-r.r0), int(d.at.col-r.c0)) // with its link
 		dst = append(dst, e)
-		bytes += int64(len(e.Href) + len(e.Formula) + len(e.Value))
+		bytes += int64(gofastcore.DetailCost + len(e.Href) + len(e.Formula) + len(e.Value))
 	}
 	return dst, bytes
 }
@@ -369,8 +376,8 @@ func (sh *sheet) cellDetail(c *cell, r, col int) (gofastcore.CellDetail, bool) {
 	return out, out.Href != "" || out.Formula != "" || out.Type != gofastcore.CellUnset
 }
 
-// detailBytes is what the entry of a cell takes from the text budget, and
-// whether it has one.
+// detailBytes is what the entry of a cell takes from the text budget
+// (gofastcore.DetailCost and its strings), and whether it has one.
 func (sh *sheet) detailBytes(c *cell) (int64, bool) {
 	if len(sh.details) == 0 && sh.linkAt == nil && sh.links == nil {
 		return 0, false
@@ -379,5 +386,5 @@ func (sh *sheet) detailBytes(c *cell) (int64, bool) {
 	if !ok {
 		return 0, false
 	}
-	return int64(len(d.Href) + len(d.Formula) + len(d.Value)), true
+	return int64(gofastcore.DetailCost + len(d.Href) + len(d.Formula) + len(d.Value)), true
 }

@@ -303,13 +303,15 @@ with warnings that say what could not.
   embedded in it. A small file can say a long text many times (one string
   that every cell refers to); the part that reaches the limit is cut off
   there with `limit.exceeded`. Every block counts 128 bytes besides its
-  text, and every cell of a table 16, empty or not (core's `BlockCost` and
-  `CellCost`): a file decides how many there are as freely as how long a
-  string is. **A table the limit ends in keeps the rows read whole.** A
-  table's room is taken row by row as its rows are read (a table read
-  whole has taken 128 bytes and 16 for each cell of its grid, besides
-  its text). In a Word document and on a slide the row being read when
-  the limit is reached is left out, a row being whole or not there at
+  text, every row of a table 48, every cell of a table 16, empty or not,
+  and every cell's detail (`Table.Cells`) 24 besides its strings (core's
+  `BlockCost`, `RowCost`, `CellCost` and `DetailCost`): a file decides
+  how many there are as freely as how long a string is. **A table the
+  limit ends in keeps the rows read whole.** A table's room is taken
+  row by row as its rows are read (a table read whole has taken 128
+  bytes, 48 for each row and 16 for each cell of its grid, besides its
+  text). In a Word document and on a slide the row being read when the
+  limit is reached is left out, a row being whole or not there at
   all, and the table is given with the rows before it; the warning says
   after which row, in go-fast-xml's words: "the limit on text
   (Limits.MaxTextBytes) was reached; the table is cut off after its row
@@ -328,11 +330,20 @@ with warnings that say what could not.
   before reading stopped at the limit, where the reader does not know
   whether the table goes on: "reading stopped inside a table, which has
   its rows up to row 100; rows after it, if the file has any, are not
-  read; the sheet is cut off there". Several such tables (side by side
-  on a sheet) are named together, at most eight: "reading stopped inside
-  2 tables, which have their rows up to rows 100, 100, in the order of
-  their blocks; rows after those, if the file has any, are not read;
-  the sheet is cut off there". go-fast-xml ends these sentences with the
+  read; the sheet is cut off there". Several tables of one kind are
+  named together, at most eight: "reading stopped inside 2 tables, which
+  have their rows up to rows 100, 100, in the order of their blocks;
+  rows after those, if the file has any, are not read; the sheet is cut
+  off there". While a sheet's rows are read, a row is counted as a row
+  of one table (48 bytes once): which cells make which tables is known
+  only when the rows are read. Where a row's cells make several tables
+  (tables side by side), each takes its 48 bytes for the row when it is
+  made, and the rows read can be more than the limit has room for: the
+  tables are made one after another within the limit, one made while
+  there is room keeps every row read, the one there is no more room
+  for is cut off, and any made after it is left out ("the table is cut
+  off after its row 82; reading stopped inside a table, which has its
+  rows up to row 113; ..."). go-fast-xml ends these sentences with the
   bytes of input left unread; this library counts no such figure (a
   sheet's rows are all read before its tables are made) and ends them
   with what is cut off, as it did. A chart's table, the building blocks
@@ -351,7 +362,18 @@ with warnings that say what could not.
   and for text cut short, how many bytes: "(2 names, 90 bytes left out)".
   Names and labels that reach the output (authors, names of sheets and
   shapes, a cell's stored value) are kept to 4 KiB and said the same
-  way. What belongs to no part (sheets past the 65,536th, links to other
+  way. The 4 KiB, and an address's 8 KiB, bound the name as it is
+  written (go-fast-core's `clean.Label` and `clean.Address`), and the
+  bytes left out are counted as written too: a code point from U+0080
+  to U+009F, two bytes in the file, is written as a character of three,
+  so a name of 1,400 of them (2,800 bytes read, 4,200 written) is cut,
+  with 105 bytes left out; and a name whose bytes past the bound are
+  only control characters that cleaning removes is not cut, and nothing
+  is said of it. The bounds on a document property's value (64 KiB), a
+  field code (64 KiB), a formula (32 KiB) and a list label (64 bytes)
+  hold for the text given too: text within its bound as read and past
+  it as written is cut there, at the start of a character, and counted
+  as cut. What belongs to no part (sheets past the 65,536th, links to other
   workbooks, document properties) is said on the document.
   `limit.exceeded` is the only code for a cut, so its absence means
   nothing was cut. What the XML scanner's own bounds cut (attributes past
@@ -470,6 +492,87 @@ with warnings that say what could not.
   `input.stream_damaged`, `table.formula_no_value`, `table.region_split`,
   `input.decrypted` (go-fast-core v0.1.2). Only `ooxml.table_flattened`
   and `ooxml.integrity_mismatch` are this library's own.
+- **A code point from U+0080 to U+009F is read as the windows-1252
+  character of its value**, as in every go-fast library (go-fast-core's
+  README, Text conventions): U+0080 is the euro sign, U+0092 the
+  apostrophe, U+0085 the ellipsis, which is text and not white space or
+  a line end, and the five windows-1252 leaves undefined are U+FFFD;
+  none is removed. It is so in every text the library gives: paragraphs,
+  cells and shared strings, formulas, comments, a sheet's page headers
+  and footers, field codes, alternative text, names, the document
+  properties and what is in the stored part. `text.c1_read_as_windows_1252`
+  (warning) says how many, and `text.control_characters_removed` (info)
+  how many control characters with no meaning as text were removed
+  (the C0 controls and U+007F), both in go-fast-core's words
+  (`C1ReadAsWindows1252Message`, `ControlCharactersRemovedMessage`):
+  "3 characters in the range U+0080 to U+009F in the text were read as
+  the windows-1252 characters they stand for (U+0080, for example, as
+  the euro sign)". A part says it of its text ("the text"), with the
+  formulas, comments and other values read with it; the document of
+  the document properties ("the document properties"), of a workbook's
+  shared strings ("the shared strings") and of names and values its
+  parts share ("names and values": the names of sheets, number formats,
+  the authors of comments); the stored part of the custom properties
+  ("the custom properties"), of a template's building blocks ("the
+  building blocks") and of the rest it holds ("names and values"). Not
+  counted, though read by the same rule: a name or an address kept
+  through go-fast-core's bounded functions (`clean.Label`, `clean.Name`,
+  `clean.Address`: the name of a part, of a shape, of a form field, a
+  link's address), which give no count; the text of a list level's label;
+  the names of the sheets of a SpreadsheetML 2003 file; the values of a
+  binary workbook's pivot cache; and the alternative text of a picture
+  in a cell.
+- **A label number in a numbering format that is not known is written
+  in decimal, and flagged**: `text.numbering_format_unknown` (warning),
+  in go-fast-core's words (`numbering.UnknownFormats`), as every go-fast
+  library that numbers Word's lists says it: "3 label numbers in the
+  numbering format "hebrew1" were written in decimal, as the format is
+  not known", or, for several formats, each with its number. A Word
+  document names a level's format in `w:numFmt`, and a note's in
+  `w:footnotePr` and `w:endnotePr`; go-fast-core writes 13 of them as
+  they ask (`numbering.Known`: `decimal`, `decimalZero`, `upperRoman`,
+  `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`,
+  `ordinalText`, `decimalEnclosedCircle`, `chicago`, `bullet`, `none`)
+  and any other in decimal: the third item of a list numbered in Hebrew
+  letters has the label "3.". No number is missing and each has its
+  value; it is not written as the document shows it. Only the numbers
+  of labels given are counted, of list items, numbered headings and
+  notes, each number of a label of several ("3.1)" is two): a numbered
+  paragraph that counts in its list and gives no label (one with no
+  text, a title) is not. The body says it once, of all its labels; the
+  stored part says it of a template's building blocks. The labels of a
+  table row that is not given (the row the text limit is reached in, a
+  row deleted with its change tracked) are not counted. The automatic
+  numbers of DrawingML's list items
+  (`a:buAutoNum`) are flagged the same way: in the text of a slide's
+  shapes and of the shapes on a sheet, the only DrawingML text whose
+  items are given their label. 19 of the 41 schemes are written as they
+  ask (`alphaLc`, `alphaUc`, `romanLc` and `romanUc` with `ParenBoth`,
+  `ParenR` or `Period`; `arabicParenBoth`, `arabicParenR`,
+  `arabicPeriod`, `arabicPlain`; `circleNumDbPlain`,
+  `circleNumWdWhitePlain`, `circleNumWdBlackPlain`); any other
+  (`thaiAlphaPeriod`, `hebrew2Minus`, `ea1ChsPeriod`, `arabicDbPlain`
+  and the like) is written in digits with a full stop, "3.", and
+  counted under the scheme's name. Each slide and each sheet counts its
+  own, and the document says it once (in `Document.Warnings`, where a
+  Word document's body says it of itself), the slides or sheets joined
+  in their order, so the warning is the same for any number of workers.
+  Text that is given no label raises no count: a cell of a slide's
+  table, SmartArt text, speaker's notes, what a layout or a master puts
+  on every slide.
+- **A part's name with a control character is a path with the character
+  escaped**, as go-fast-core's `PathEscape` writes it. A path
+  (`Part.Path`, a block's `loc.path`, an embedded file's
+  `source.origin.loc.path`) names a member of the archive as the archive
+  writes it, and a path holds no control character; a member's name may
+  hold one. Such a name is given with each control character as a
+  percent sign and the two hexadecimal digits of each of its bytes, and
+  each percent sign of such a name as `%25`: `word/docu%C2%80ment.xml`
+  for a name with U+0080. `gofastcore.PathUnescape` gives the name back,
+  to open the member by. A name with no control character is given as
+  it is written, percent signs included, as before. Such a part gave no
+  path before, and its blocks no place. Only a name that is not valid
+  UTF-8 still gives none.
 - **`input.external_reference` counts the places in a file that refer
   outside it**, as every go-fast library counts them: each picture,
   object, field or action that does, and each reference of the file
@@ -600,7 +703,7 @@ with each embedded file after it.
 | `-format json\|markdown\|text` | What to print. JSON is the shared document; with several inputs, or with `-children=separate`, each document is one line |
 | `-o file` | Write there instead of standard output |
 | `-parts 3`, `-parts 2-5` | Only those parts: sheets, slides or pages by number |
-| `-images meta\|data\|none` | Pictures: a block for each, with its place, size and alternative text (the default); their bytes too; or no blocks for them, their alternative text kept as notes |
+| `-images meta\|data\|none` | Pictures: a block for each, with its place, size and alternative text (the default); their bytes too; or no block for a picture, its alternative text kept as a note |
 | `-spans` | Bold, italic and the like, and links, as spans |
 | `-cells` | What the cells of a workbook hold besides what they show: formulas, types and stored values, in the JSON's `Table.Cells` (see [Excel workbooks](#excel-workbooks), "What a cell holds besides its text"); `Options.Cells`. Off by default |
 | `-unused-masters` | In a presentation, also read the layouts and masters no slide uses, into the stored part as `master` (see [PowerPoint](#powerpoint-presentations)); `Options.UnusedMasters`. Off by default |
@@ -610,7 +713,7 @@ with each embedded file after it.
 | `-stored`, `-stored=field_code,macro` | In Markdown and text, include what the file stores and shows nowhere: all of it (also `=true`, `=all`), or only the kinds named (joined by `,` or `+`; see [What a file stores](#what-a-file-stores-and-shows-nowhere)); `=false` or `=` leaves it out |
 | `-children` | In Markdown and text, the documents a file embeds, each after a line naming it (`[child 1: book.xlsx]`); on by default, `-children=false` leaves them out; `-children=separate` writes each, in every format, as a document of its own after its parent, its `source.origin` saying where it stands (JSON then a document a line) |
 | `-workers n` | Sheets, slides or pages read at a time |
-| `-max-cells n`, `-max-decoded-bytes n`, `-max-text-bytes n` | The limits; `-1` for none |
+| `-max-cells n`, `-max-decoded-bytes n`, `-max-text-bytes n` | The limits: cells kept; decompressed bytes read from a file and the files embedded in it; bytes of text a document and the files embedded in it may hold. `0` for the default, `-1` for none |
 | `-password p` | The password of an encrypted file, and of encrypted files embedded in it |
 | `-key file` | A private key (RSA; PEM or DER, PKCS #1 or #8) for a file encrypted for its certificate, and for encrypted files embedded in it; may be given more than once. An encrypted key file is not read |
 | `-max-spin-count n` | Rounds of hashing an encrypted file may ask for when a password is tried |
@@ -737,7 +840,15 @@ What is translated:
   the document; they become their parts. A paragraph's `w:listPr`
   (`w:ilvl`, `w:ilfo`) is `w:numPr`; `w:listDef` and `w:list` are
   `w:abstractNum` and `w:num`; a level's number format is a number
-  (`w:nfc`), translated into its name.
+  (`w:nfc`), translated into its name by go-fast-core
+  (`numbering.FormatOfCode`, as go-fast-msbin and go-fast-rtf translate
+  theirs): the name `w:numFmt` has for the code ([MS-OSHARED] 2.2.1.3,
+  MSONFC: 0 to 59, and 255 for none), so that 9 is `chicago`, 18
+  `decimalEnclosedCircle` and 45 `hebrew1`, and a code the table does
+  not have is `nfc` and the code (`nfc60`), a name that is not known,
+  flagged as above and never passed off as decimal. A value that is no
+  number is `nfc` and the value as written (`nfcx`), flagged the same
+  way; an empty one is decimal, as a level with no `w:nfc` is.
 - Footnotes, endnotes and comments are written where they are cited;
   they go into their parts, with a reference where they were. Headers and
   footers are written in their section's `w:sectPr`; they become parts the
@@ -1541,7 +1652,8 @@ asked for, gives no character; half of a surrogate pair with `\u` is
 U+FFFD, counted in `text.unmapped_glyphs` with the symbol fonts' codes; a
 byte windows-1252 leaves undefined (0x81, 0x8D, 0x8F, 0x90, 0x9D) is the
 control character of that number, as go-fast-core's `charset` decodes
-it, and is cleaned as all text is. A result that holds
+it, and is then read as every code point from U+0080 to U+009F in text
+is: written as U+FFFD and counted in `text.c1_read_as_windows_1252`. A result that holds
 text stays as it is, whatever the instruction says, and the instruction
 is kept as its note either way. A field in another's code shows nothing.
 

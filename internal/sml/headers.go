@@ -72,8 +72,8 @@ func (sh *sheet) readHeaderFooter(s *xmlscan.Scanner) {
 			var tmp [256]byte
 			sh.raw = append(sh.raw[:0], unescape(tmp[:0], sh.raw)...)
 		}
-		text, removed := clean.String([]byte(headercode.Text(string(sh.raw))), clean.Prose)
-		sh.removed += removed
+		text, n := clean.StringCounts([]byte(headercode.Text(string(sh.raw))), clean.Prose)
+		sh.cleaned.Add(n)
 		if t.text, t.end = text, s.Offset(); t.text != "" {
 			sh.pageTexts = append(sh.pageTexts, t)
 		}

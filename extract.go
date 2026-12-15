@@ -71,6 +71,17 @@ const (
 //	text.control_characters_removed
 //	                          control characters with no meaning as text
 //	                          were removed from extracted strings
+//	text.c1_read_as_windows_1252
+//	                          code points from U+0080 to U+009F in the
+//	                          text were read as the windows-1252
+//	                          characters of their values (U+0085 as the
+//	                          ellipsis), those with none replaced by
+//	                          U+FFFD
+//	text.numbering_format_unknown
+//	                          numbers of a Word document's labels (list
+//	                          items, headings, notes) are in a numbering
+//	                          format that is not known, and were written
+//	                          in decimal
 //	input.unread_content      the document holds content of a kind this
 //	                          version does not read: a sound or video
 //	                          clip, an equation object (Equation Editor,

@@ -39,7 +39,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/inflate"
+	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
@@ -712,33 +714,27 @@ func (t *translator) listPr(s *xmlscan.Scanner, p *part) {
 }
 
 // numFormat names a number format given as a number (w:nfc), as Word's
-// binary format numbers them.
+// binary format numbers them: the name go-fast-core's numbering has for
+// the code (numbering.FormatOfCode: the table of [MS-OSHARED] 2.2.1.3,
+// which every go-fast library that reads these codes shares), the name a
+// .docx gives the same format. A code the table does not have is "nfc"
+// and the code ("nfc60"): no format's name, so its numbers, written in
+// decimal, are counted and flagged under it
+// (text.numbering_format_unknown), and not passed off as decimal. A
+// value that is not a number is given the same way, "nfc" and the value
+// as written ("nfcx"): go-fast-rtf and go-fast-msbin read the code from
+// a number, and have no such value. An empty value is decimal, as a
+// level with no w:nfc is.
 func numFormat(nfc string) string {
-	switch nfc {
-	case "0":
+	nfc = clean.TrimSpace(nfc)
+	if nfc == "" {
 		return "decimal"
-	case "1":
-		return "upperRoman"
-	case "2":
-		return "lowerRoman"
-	case "3":
-		return "upperLetter"
-	case "4":
-		return "lowerLetter"
-	case "5":
-		return "ordinal"
-	case "6":
-		return "cardinalText"
-	case "7":
-		return "ordinalText"
-	case "22":
-		return "decimalZero"
-	case "23":
-		return "bullet"
-	case "255":
-		return "none"
 	}
-	return "decimal"
+	n, err := strconv.Atoi(nfc)
+	if err != nil {
+		return "nfc" + nfc
+	}
+	return numbering.FormatOfCode(n)
 }
 
 // lists translates w:lists into a numbering part.

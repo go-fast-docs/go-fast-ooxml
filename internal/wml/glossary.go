@@ -1,9 +1,7 @@
 package wml
 
 import (
-	"bytes"
 	"context"
-	"strconv"
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
@@ -44,7 +42,7 @@ func findGlossary(pkg *opc.Package, rels []opc.Rel) string {
 		for {
 			for s.Next() != xmlscan.EOF {
 				if s.Kind() == xmlscan.Start && s.Is(ns.Word, "t") {
-					if buf = s.AppendText(buf[:0]); len(bytes.TrimSpace(buf)) > 0 {
+					if buf = s.AppendText(buf[:0]); len(clean.TrimSpaceBytes(buf)) > 0 {
 						return rel.Target
 					}
 				}
@@ -73,6 +71,7 @@ func (b *Body) buildingBlocks(ctx context.Context, p *stored.Part, res *unit.Res
 		delivered:     map[string]bool{},
 		children:      map[string]bool{},
 	}
+	r.num.Unknown = &r.unknown
 	rels, err := b.pkg.Rels(b.glossary)
 	r.noteErr(opc.RelsName(b.glossary), err)
 	byID := make(map[string]opc.Rel, len(rels))
@@ -114,11 +113,12 @@ func (b *Body) buildingBlocks(ctx context.Context, p *stored.Part, res *unit.Res
 	case r.textCut || r.text.Spent():
 		p.Cut()
 	}
-	if r.removed > 0 {
-		p.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, strconv.Itoa(r.removed)+" in building blocks")
-	}
+	warn.Cleaned(p.Warn, r.cleaned, "the building blocks")
 	if r.unmapped > 0 {
 		p.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.Unmapped(r.unmapped))
+	}
+	if msg := r.unknown.Message(); msg != "" {
+		p.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextNumberingFormatUnknown, msg)
 	}
 	res.External += r.external
 	res.Programs += r.active

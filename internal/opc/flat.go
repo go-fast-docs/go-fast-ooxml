@@ -254,9 +254,13 @@ func OpenFlat(r io.ReaderAt, size int64, lim Limits) (*Package, error) {
 // the part, named, or in the file itself where the part is read where it
 // stands (a Flat OPC file's); none where the part is made in memory or
 // its name is no path. The part is named as the archive writes it, with
-// its own capitals (Written), so that a reader can open it by that name.
+// its own capitals (Written), so that a reader can open it by that name;
+// a name that holds a control character is given as
+// gofastcore.PathEscape writes it ("word/docu%C2%80ment.xml"), and
+// gofastcore.PathUnescape gives the name back. Only a name that is not
+// valid UTF-8 is no path.
 func (p *Package) PartLoc(name string, from, end int64) gofastcore.Location {
-	l := gofastcore.Location{Path: p.Written(name), Offset: from, Length: max(end-from, 0)}
+	l := gofastcore.Location{Path: gofastcore.PathEscape(p.Written(name)), Offset: from, Length: max(end-from, 0)}
 	switch base, ok := p.FileOffset(name); {
 	case ok:
 		l.Path, l.Offset = "", l.Offset+base
@@ -271,12 +275,14 @@ func (p *Package) PartLoc(name string, from, end int64) gofastcore.Location {
 
 // PartPath returns the place of the named part as a whole: its name, as
 // the archive writes it; none where the part is no member of an archive
-// (a part of a Flat OPC or Office 2003 file) or its name is no path.
+// (a part of a Flat OPC or Office 2003 file) or its name is no path. A
+// name that holds a control character is given escaped, as PartLoc gives
+// it.
 func (p *Package) PartPath(name string) gofastcore.Location {
 	if p.OneFile() {
 		return gofastcore.Location{}
 	}
-	if written := p.Written(name); gofastcore.PathOK(written) {
+	if written := gofastcore.PathEscape(p.Written(name)); gofastcore.PathOK(written) {
 		return gofastcore.Location{Path: written}
 	}
 	return gofastcore.Location{}

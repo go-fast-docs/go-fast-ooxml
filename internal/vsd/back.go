@@ -70,6 +70,7 @@ func (d *drawing) back(index int) *backEntry {
 				// Shape data stays a table where it is.
 				e.bytes += gofastcore.BlockCost
 				for _, r := range b.Table.Rows {
+					e.bytes += gofastcore.RowCost
 					for _, c := range r {
 						e.bytes += gofastcore.CellCost + len(c)
 					}
@@ -175,9 +176,9 @@ func (d *drawing) readComments() {
 						text = append(text, s.Text()...)
 					}
 				}
-				var removed int
-				c.text, removed = clean.String(text, clean.Prose)
-				_ = removed
+				var cleaned clean.Counts
+				c.text, cleaned = clean.StringCounts(text, clean.Prose)
+				d.lost.Cleaned(cleaned)
 				if c.text != "" && n < warn.MaxComments {
 					d.comments[page] = append(d.comments[page], c)
 					n++

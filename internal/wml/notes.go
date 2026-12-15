@@ -129,6 +129,7 @@ func (r *reader) numberNotes(blocks []gofastcore.Block) {
 		return
 	}
 	numbers := make([]string, len(r.noteMarks))
+	formats := make([]string, len(r.noteMarks))
 	var value, section [2]int
 	for k := range 2 {
 		value[k] = r.effective(k, 0).start - 1
@@ -144,7 +145,8 @@ func (r *reader) numberNotes(blocks []gofastcore.Block) {
 			}
 		}
 		value[k]++
-		numbers[i] = numbering.FormatNumber(value[k], r.effective(k, m.section).format)
+		formats[i] = r.effective(k, m.section).format
+		numbers[i] = numbering.FormatNumber(value[k], formats[i])
 	}
 	for i := range blocks {
 		b := &blocks[i]
@@ -157,5 +159,10 @@ func (r *reader) numberNotes(blocks []gofastcore.Block) {
 			continue
 		}
 		b.Marker = numbers[n]
+		// A number written in decimal because its format is not known is
+		// counted where it is given, as a list's is.
+		if !numbering.Known(formats[n]) {
+			r.unknown.Add(formats[n], 1)
+		}
 	}
 }

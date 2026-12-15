@@ -265,9 +265,7 @@ func (f *File) open(first bool) (*session, error) {
 				"the package's relationships ("+opc.RelsName("")+") could not be read to their end; the relationships read before the damage are used")
 		}
 		f.opened = append(f.opened, meta.Warnings()...)
-		if meta.Removed > 0 {
-			warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, fmt.Sprintf("%d in document properties", meta.Removed))
-		}
+		cleaned(warn, meta.Cleaned, "the document properties")
 		if rec := pkg.Recovered(); rec != nil {
 			warn(gofastcore.SeverityWarning, gofastcore.WarnInputRepaired, rec.Message(clean.Label))
 		}
@@ -616,7 +614,7 @@ func (f *File) record(index int, t *unit.Tally) {
 	t.Rels = embeds
 	empty := len(t.Unread) == 0 && len(t.Damaged) == 0 && t.External == 0 && t.Programs == 0 && t.Actions == 0 && t.FormMacros == 0 &&
 		t.MacroButtons == 0 && t.ScriptLinks == 0 && t.PrintFields == 0 && !t.Macros && !t.Limited &&
-		len(t.Rels) == 0 && len(t.Warnings) == 0 && len(t.Children) == 0
+		len(t.Rels) == 0 && len(t.Warnings) == 0 && len(t.Children) == 0 && t.Unknown == nil
 	f.mu.Lock()
 	if empty {
 		delete(f.tallies, index)
@@ -664,7 +662,7 @@ func (f *File) embedded(ctx context.Context, sess *session, tallies []*unit.Tall
 		past += n
 		for _, c := range children {
 			if o := c.Source.Origin; o != nil && o.Part == 0 {
-				o.Part = t.Part // the part that embeds it
+				o.Part = int(t.Part) // the part that embeds it
 			}
 		}
 		out = append(out, children...)
@@ -712,7 +710,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	sess, err := f.pass(ctx, selected, 0, func(index int, res *unit.Result) bool {
 		pictures.keep(&res.Part)
 		doc.Parts = append(doc.Parts, res.Part)
-		res.Tally.Part = res.Part.Number
+		res.Tally.Part = int32(res.Part.Number)
 		tally, kept := res.Tally, res.Tally
 		tallies = append(tallies, &tally)
 		f.record(index, &kept)
@@ -783,7 +781,7 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 		stopped := false
 		_, err = f.pass(ctx, selected, 4*workers, func(index int, res *unit.Result) bool {
 			pictures.keep(&res.Part)
-			res.Tally.Part = res.Part.Number
+			res.Tally.Part = int32(res.Part.Number)
 			tally := res.Tally
 			f.record(index, &tally)
 			stopped = !yield(res.Part, nil)
@@ -809,7 +807,7 @@ func (f *File) Part(ctx context.Context, number int) (gofastcore.Part, error) {
 	var part gofastcore.Part
 	_, err := f.pass(ctx, []int{number - 1}, 1, func(index int, res *unit.Result) bool {
 		part = res.Part
-		res.Tally.Part = res.Part.Number
+		res.Tally.Part = int32(res.Part.Number)
 		tally := res.Tally
 		f.record(index, &tally)
 		return true
@@ -1045,4 +1043,10 @@ func (f *File) Children(ctx context.Context) ([]*gofastcore.Document, error) {
 	f.past = past
 	f.mu.Unlock()
 	return out, ctx.Err()
+}
+
+// cleaned raises what cleaning did to text (warn.Cleaned), for a caller
+// whose warn is a function of its own.
+func cleaned(raise func(gofastcore.Severity, string, string), n clean.Counts, where string) {
+	warn.Cleaned(raise, n, where)
 }
