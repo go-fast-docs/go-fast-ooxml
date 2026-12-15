@@ -311,6 +311,7 @@ func (f *File) open(first bool) (*session, error) {
 	case opc.Vsdx:
 		sess.src = vsd.Open(pkg, main, opts, vsd.Config{
 			MaxCells: gofastcore.ResolveLimit(f.e.MaxCells, DefaultMaxCells),
+			Size:     f.size,
 			Stencil:  strings.HasPrefix(mime, "application/vnd.ms-visio.stencil"),
 		})
 	default:

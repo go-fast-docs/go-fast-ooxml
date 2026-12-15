@@ -153,7 +153,10 @@ func TestFlatOPCReadsAsItsPackage(t *testing.T) {
 		next                   = make(chan string)
 		wg                     sync.WaitGroup
 	)
-	opts := &gofastcore.Options{Workers: 1}
+	// The default limit on text grows with the size of the file, and a
+	// document is larger as Flat OPC than as a package: with the default, a
+	// document that meets the limit would be cut at another place.
+	opts := &gofastcore.Options{Workers: 1, Limits: gofastcore.Limits{MaxTextBytes: 256 << 20}}
 	for range 4 {
 		wg.Add(1)
 		go func() {

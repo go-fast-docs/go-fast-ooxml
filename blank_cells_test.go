@@ -205,7 +205,7 @@ func TestExcelCellsThatShowNothingCountAsCells(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 		CheckDocument(t, doc)
-		if !warnedWith(doc, gofastcore.WarnLimitExceeded, "the limit on the number of cells was reached") {
+		if !warnedWith(doc, gofastcore.WarnLimitExceeded, "the limit on the number of cells (Extractor.MaxCells) was reached") {
 			t.Errorf("%s: no limit.exceeded for the cells", name)
 		}
 		var got []string
@@ -259,7 +259,7 @@ func TestExcelCellsThatShowNothingAreNotKeptPastTheLimits(t *testing.T) {
 		most  int // entries
 		says  string
 	}{
-		{"MaxCells", &gofastooxml.Extractor{MaxCells: 1000}, gofastcore.Limits{}, 1000, "the limit on the number of cells was reached"},
+		{"MaxCells", &gofastooxml.Extractor{MaxCells: 1000}, gofastcore.Limits{}, 1000, "the limit on the number of cells (Extractor.MaxCells) was reached"},
 		{"MaxTextBytes", &gofastooxml.Extractor{MaxCells: -1}, gofastcore.Limits{MaxTextBytes: 64 << 10}, (64 << 10) / (gofastcore.CellCost + gofastcore.DetailCost), "Limits.MaxTextBytes"},
 	} {
 		without, _ := allocated(c.e, &gofastcore.Options{Workers: 1, Limits: c.limit})

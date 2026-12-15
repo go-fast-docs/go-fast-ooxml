@@ -1,0 +1,1 @@
+- **The warning of the limit on cells names its field**, as those of the limits on text and on decoded bytes do: "the limit on the number of cells (Extractor.MaxCells) was reached". The line on standard error for such a file can then name the option that raises it, `-max-cells`. The text of that `limit.exceeded` changes; its code and the document do not.

@@ -40,6 +40,7 @@ type page struct {
 	s    xmlscan.Scanner
 	ref  *pageRef
 	rels map[string]opc.Rel
+	ctx  context.Context // of the reading of the page
 
 	toPage        dml.Matrix // from the page's inches, y up, to points from the top
 	width, height float64    // of the page in points; zero if not known
@@ -47,6 +48,7 @@ type page struct {
 	blocks []gofastcore.Block
 	placed []placed
 	unit   int
+	walked int // shapes, for asking now and then whether ctx is done
 	// What a comment may be anchored to, kept while a page of a drawing
 	// that has comments is read (anchors): each shape that gave blocks,
 	// with what it holds, by its ID, and after arrange the place in the
@@ -104,6 +106,8 @@ func (pg *page) read(ctx context.Context, index int, ref *pageRef) *unit.Result 
 	part.Kind, part.Number = gofastcore.PartPage, index+1
 	room := gofastcore.TextBudgetFrom(ctx)
 	pg.reset(ref, room)
+	pg.ctx = ctx
+	defer func() { pg.ctx = nil }()
 	part.Width, part.Height = pg.width, pg.height
 	part.Name = pg.lost.Name(ref.name)
 	if ref.hidden {
@@ -163,7 +167,7 @@ func (pg *page) read(ctx context.Context, index int, ref *pageRef) *unit.Result 
 		res.Limited = true
 	}
 	if pg.cellsOut {
-		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, "the limit on table cells was reached; the data of shapes past it is left out")
+		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, "the limit on table cells (Extractor.MaxCells) was reached; the data of shapes past it is left out")
 		res.Limited = true
 	}
 	// What cleaning counted in names and values is said with the text's.
@@ -606,6 +610,12 @@ func (pg *page) walk(sh *shape, parent dml.Matrix, master *masterRef, depth int)
 				pg.ids = append(pg.ids, shapeBlocks{id: sh.id, first: first, end: len(pg.blocks)})
 			}
 		}()
+	}
+	if pg.walked++; pg.walked&63 == 0 && pg.ctx.Err() != nil {
+		// A small page can have a large master many times over. The part
+		// is not given.
+		pg.full = true
+		pg.s.Abort(pg.ctx.Err())
 	}
 	if !pg.full {
 		pg.picture(v, box, boxed)

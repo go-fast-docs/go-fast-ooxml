@@ -123,7 +123,7 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 		}
 		if k := int64(len(head)); d.cells.Add(-k) < 0 {
 			d.cells.Add(k)
-			p.Limit("the limit on table cells was reached; data recordsets are cut off there")
+			p.Limit("the limit on table cells (Extractor.MaxCells) was reached; data recordsets are cut off there")
 			return false
 		}
 		rows = append(rows, head)
@@ -190,7 +190,7 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 				}
 				if k := int64(len(head)); d.cells.Add(-k) < 0 {
 					d.cells.Add(k)
-					p.Limit("the limit on table cells was reached; data recordsets are cut off there")
+					p.Limit("the limit on table cells (Extractor.MaxCells) was reached; data recordsets are cut off there")
 					stop = true
 					continue
 				}

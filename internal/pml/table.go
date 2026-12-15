@@ -142,7 +142,7 @@ func (pg *page) table(sh *props) {
 				}
 				if pg.p.cells.Add(-1) < 0 {
 					pg.p.cells.Add(1)
-					pg.cut = "the limit on table cells was reached"
+					pg.cut = "the limit on table cells (Extractor.MaxCells) was reached"
 					s.Skip()
 					continue
 				}
