@@ -75,10 +75,17 @@ jobs:
       # Tests that need LibreOffice, pandoc, the Python tools or the
       # downloaded corpus skip themselves when those are absent, as here.
       - name: Test
-        # The memory tests (TestAmplification and its kin) read inputs of
-        # gigabytes under two limits; under the race detector the root
-        # package takes longer than go test's default of 10 minutes.
+        # Under the race detector the root package can take longer on a
+        # busy runner than go test's default of 10 minutes.
         run: go test -race -timeout 20m ./...
+
+      # The tests that read inputs of gigabytes or of millions of rows
+      # under the limits are skipped by the step above: they take
+      # three minutes under the race detector and some ten seconds
+      # without it (skipLarge, amplify_test.go). They run here on every
+      # system: on Windows no other step runs them.
+      - name: Limits on large inputs
+        run: go test -run '^(TestAmplification|TestTextLimitAlone|TestRowsTakeTheirCost|TestCellDetailsTakeTheirCost)$' -v .
 
       # Systems the tests do not run on, among them ones where an int is
       # 32 bits: the code must at least build and pass vet there.
