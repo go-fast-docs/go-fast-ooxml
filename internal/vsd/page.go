@@ -167,7 +167,7 @@ func (pg *page) read(ctx context.Context, index int, ref *pageRef) *unit.Result 
 		res.Limited = true
 	}
 	if pg.cellsOut {
-		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, "the limit on table cells was reached; the data of shapes past it is left out")
+		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, "the limit on table cells (Extractor.MaxCells) was reached; the data of shapes past it is left out")
 		res.Limited = true
 	}
 	// What cleaning counted in names and values is said with the text's.

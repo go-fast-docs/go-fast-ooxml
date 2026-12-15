@@ -167,5 +167,5 @@ func ExampleExtractor() {
 	}
 	// Output:
 	// rows kept: 1
-	// limit.exceeded: the limit on the number of cells was reached; the sheet is cut off there
+	// limit.exceeded: the limit on the number of cells (Extractor.MaxCells) was reached; the sheet is cut off there
 }

@@ -516,7 +516,7 @@ func (sh *sheet) rowDone(first int, row int32, hidden bool, textBytes int64) boo
 	}
 	// What is kept is charged to the document's budgets, a row at a time.
 	if sh.wb.cells.Add(-int64(n)) < 0 {
-		return drop("the limit on the number of cells was reached")
+		return drop("the limit on the number of cells (Extractor.MaxCells) was reached")
 	}
 	// The text is taken from the budget when the tables are made, with
 	// what their blocks and cells take; reading stops here once there
