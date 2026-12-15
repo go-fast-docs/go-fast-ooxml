@@ -43,7 +43,7 @@ document there with a `limit.exceeded` warning; which, is in the table.
 |---|---|---|---|
 | Size of the file | 1 GiB | `Options.Limits.MaxInputBytes` | Refused before anything is read |
 | Bytes decompressed, by the document and the files embedded in it together | 2 GiB | `Options.Limits.MaxDecodedBytes` | The part being read is cut off; a file whose own structure needs more is refused; embedded files after that are listed, not read |
-| Text the document holds, with the files embedded in it | 256 MiB | `Options.Limits.MaxTextBytes` | The part being read is cut off; embedded files after that are listed, not read |
+| Text the document holds, with the files embedded in it | 256 MiB and 8 times the size of the file | `Options.Limits.MaxTextBytes` | The part being read is cut off; embedded files after that are listed, not read |
 | Shapes a Visio drawing holds before it shows them (a group's shapes, the masters' shapes, the style sheets), each counted as a block of its text and a table of its rows would be | the limit on text | `Options.Limits.MaxTextBytes` | The shapes past it are not read |
 | Members of the archive | 100,000 | `Extractor.MaxArchiveMembers` | Refused |
 | Cells kept from a workbook, from the tables of a presentation, or from the shape data and data recordsets of a Visio drawing | 20 million | `Extractor.MaxCells` | The sheet or slide is cut off; a page's shape data past it, or the recordsets, are left out |
@@ -128,9 +128,12 @@ strangers they allow more than most services want to spend:
   other string that comes from the file (a name, a list label, an author)
   is held to a fixed length (4 KiB for a name or label, 8 KiB for a
   link's address), and a cut is said. The
-  default of 256 MiB is some ten times the text of a workbook of two
-  million cells; a service that expects documents of a few megabytes can
-  set it far lower and lose nothing.
+  default is 256 MiB, some ten times the text of a workbook of two
+  million cells, and 8 times the size of the file, so that a large file is
+  read whole. A service that reads files from strangers sets it itself: a
+  document may take 16 times the limit in memory (go-fast-core's README,
+  "How much text a file may become"). One that expects documents of a few
+  megabytes can set it far lower and lose nothing.
 - **Memory.** A document is held in memory whole by `Extract`. `File.Parts`
   and `File.Rows` hold a part or a band of rows at a time.
 - **Encrypted files.** Trying a password costs what the file says it

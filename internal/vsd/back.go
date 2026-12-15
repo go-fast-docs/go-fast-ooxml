@@ -54,7 +54,7 @@ func (d *drawing) back(index int) *backEntry {
 		// page that reads it. Nor does it stop when that page's context is
 		// done, as what it gives is kept for the pages read after.
 		bp := &page{d: d, ctx: context.Background()}
-		_, room := gofastcore.WithTextBudget(context.Background(), gofastcore.Limits{MaxTextBytes: d.textLimit})
+		_, room := gofastcore.WithTextBudgetFor(context.Background(), gofastcore.Limits{MaxTextBytes: d.textLimit}, 0)
 		bp.reset(ref, room)
 		bp.content(ref)
 		e.cut = bp.full || bp.held

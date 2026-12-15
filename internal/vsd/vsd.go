@@ -30,6 +30,9 @@ type Config struct {
 	// MaxCells bounds the table cells kept from a drawing, all pages
 	// together.
 	MaxCells int64
+	// Size is the size of the file in bytes, which the limit on text
+	// grows with where the caller set none (gofastcore.Limits.TextLimit).
+	Size int64
 	// Stencil says the file is a stencil: its masters are parts, after
 	// its pages.
 	Stencil bool
@@ -232,10 +235,11 @@ func Open(pkg *opc.Package, main string, opts *gofastcore.Options, cfg Config) *
 	}
 	d.cells.Store(cfg.MaxCells)
 	d.repeated.Store(maxRepeated)
-	d.textLimit = gofastcore.ResolveLimit(0, gofastcore.DefaultMaxTextBytes)
+	var limits gofastcore.Limits
 	if opts != nil {
-		d.textLimit = gofastcore.ResolveLimit(opts.Limits.MaxTextBytes, gofastcore.DefaultMaxTextBytes)
+		limits = opts.Limits
 	}
+	d.textLimit = limits.TextLimit(cfg.Size)
 	d.shared.limit = d.textLimit
 	dr := &Drawing{d: d}
 	dr.pool.New = func() any { return &page{d: d} }

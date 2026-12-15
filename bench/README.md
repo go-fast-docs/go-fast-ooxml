@@ -197,7 +197,7 @@ The slowest file was a hostile one from Apache POI
 one shared string of a megabyte. Within the limits as they were it became
 2 GiB of text, after about four seconds. It is why the model now has a
 limit on the text a document may hold (`Limits.MaxTextBytes`, 256 MiB by
-default): the sheet is cut off there, and the soak run takes 17 seconds
+default, and 8 times the size of the file since): the sheet is cut off there, and the soak run takes 17 seconds
 where it took 40.
 
 ## Accuracy on the corpus

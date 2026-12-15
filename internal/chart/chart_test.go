@@ -178,7 +178,7 @@ func TestChartBudget(t *testing.T) {
 	}
 	xml := `<c:chartSpace` + cNS + `><c:chart><c:plotArea><c:lineChart><c:ser><c:tx><c:v>S</c:v></c:tx><c:val>` + numCache("General", vals...) + `</c:val></c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>`
 	c := read(t, xml)
-	_, budget := gofastcore.WithTextBudget(context.Background(), gofastcore.Limits{MaxTextBytes: int64(gofastcore.BlockCost + 10*(gofastcore.RowCost+gofastcore.CellCost) + 20)})
+	_, budget := gofastcore.WithTextBudgetFor(context.Background(), gofastcore.Limits{MaxTextBytes: int64(gofastcore.BlockCost + 10*(gofastcore.RowCost+gofastcore.CellCost) + 20)}, 0)
 	blocks, taken, cut := c.Blocks(budget, "")
 	if !cut || len(blocks) != 1 || len(blocks[0].Table.Rows) == 0 || len(blocks[0].Table.Rows) > 10 {
 		t.Fatalf("cut=%v blocks=%s", cut, render(blocks))
@@ -251,7 +251,7 @@ func FuzzChart(f *testing.F) {
 		if cells > 2*maxTotal {
 			t.Fatalf("%d cells", cells)
 		}
-		_, budget := gofastcore.WithTextBudget(context.Background(), gofastcore.Limits{MaxTextBytes: 4096})
+		_, budget := gofastcore.WithTextBudgetFor(context.Background(), gofastcore.Limits{MaxTextBytes: 4096}, 0)
 		c.Blocks(budget, "n")
 	})
 }
@@ -324,7 +324,7 @@ func TestBlocksKeepTheRowsThatFit(t *testing.T) {
 		t.Errorf("%d bytes taken with no limit, want %d", taken, want)
 	}
 	for limit := int64(1); limit < taken; limit += 13 {
-		_, budget := gofastcore.WithTextBudget(context.Background(), gofastcore.Limits{MaxTextBytes: limit})
+		_, budget := gofastcore.WithTextBudgetFor(context.Background(), gofastcore.Limits{MaxTextBytes: limit}, 0)
 		blocks, part, cut := c.Blocks(budget, "")
 		rows, places := 0, 0
 		if len(blocks) > 0 {

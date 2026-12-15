@@ -55,7 +55,7 @@ func (f *File) allowance(ctx context.Context) *atomic.Int64 {
 // limit. done is to be called when the reading is over: it hands what
 // the file used back to the document it is embedded in.
 func (f *File) tree(ctx context.Context) (_ context.Context, done func()) {
-	ctx, room := gofastcore.WithTextBudget(ctx, f.opts.Limits)
+	ctx, room := gofastcore.WithTextBudgetFor(ctx, f.opts.Limits, f.size)
 	ctx, decoded := gofastcore.WithDecodeBudget(ctx, f.opts.Limits, DefaultMaxDecodedBytes)
 	if _, ok := ctx.Value(spinKey{}).(*atomic.Int64); !ok {
 		if left := f.allowance(ctx); left != nil {

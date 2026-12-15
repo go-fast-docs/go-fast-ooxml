@@ -300,8 +300,8 @@ with warnings that say what could not.
   read is there as written too, with the same warning. The core
   properties' `dc:identifier` is in `Metadata.Extra["identifier"]`,
   go-fast-html's key for an e-book's; their `cp:version` is not read.
-- **A document holds at most `Limits.MaxTextBytes` of text**, 256 MiB by
-  default, counted as often as it occurs and together with the files
+- **A document holds at most `Limits.MaxTextBytes` of text**, by default
+  256 MiB and 8 times the size of the file, counted as often as it occurs and together with the files
   embedded in it. A small file can say a long text many times (one string
   that every cell refers to); the part that reaches the limit is cut off
   there with `limit.exceeded`. Every block counts 128 bytes besides its
@@ -754,7 +754,7 @@ read, and the peaks above are then the whole of it.
 | `-password p` | The password of an encrypted file, and of encrypted files embedded in it |
 | `-key file` | A private key (RSA; PEM or DER, PKCS #1 or #8) for a file encrypted for its certificate, and for encrypted files embedded in it; may be given more than once. An encrypted key file is not read |
 | `-max-spin-count n` | Rounds of hashing an encrypted file may ask for when a password is tried |
-| `-timeout d` | The longest one file may take, with the files embedded in it (a duration such as `10s`; 30s by default, `0` for no limit): one that takes longer fails with a line that names it and the limit, nothing of it is written, and the next is read. |
+| `-timeout d` | The longest one file may take, with the files embedded in it (a duration such as `10s`; 30s by default, `0` for no limit): one that takes longer fails with a line that names it and the limit, nothing of it is written, and the next is read. The default comes from measurement: on a Raspberry Pi 4 with 2 GB the slowest legitimate file that fitted in its memory took 23.8 s beside other work; a PDF report of 423 MB, read there with `GOMEMLIMIT=1000MiB`, took 36.7 s and needs a longer `-timeout` on such a board. |
 | `-quiet`, `-version` | |
 
 Only documents go to standard output. A file that cannot be read is
