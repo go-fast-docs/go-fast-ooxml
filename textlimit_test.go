@@ -932,3 +932,36 @@ func TestTablesOfASheetTakeTheLimitInOrder(t *testing.T) {
 		}
 	}
 }
+
+// With Options.Cells, a row of cells takes the text limit before the
+// cells that show nothing below it, and where there is no room for it,
+// those of its own row are left out with it: what is given of the sheet
+// is everything up to one cut. As go-fast-msbin's test of the same name.
+func TestRowTakesTheLimitBeforeTheCellsBelowIt(t *testing.T) {
+	var data strings.Builder
+	nothing := func(ref string) string { return `<c r="` + ref + `"><f>1+1</f></c>` }
+	for r := 1; r <= 4; r++ {
+		cells := []string{xlStr(fmt.Sprintf("A%d", r), fmt.Sprintf("A%d %s", r, strings.Repeat("long text ", 20*r)))}
+		if r == 4 {
+			cells = append(cells, nothing("D4")) // beside the last row, in a table of its own
+		}
+		data.WriteString(xlRow(r, cells...))
+	}
+	for r := 6; r <= 40; r++ {
+		data.WriteString(xlRow(r, nothing(fmt.Sprintf("A%d", r))))
+	}
+	pkg := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: data.String()})
+	read := func(limit int) *gofastcore.Document {
+		return excel(t, pkg, &gofastcore.Options{Cells: true, Limits: gofastcore.Limits{MaxTextBytes: int64(limit)}})
+	}
+	whole := read(0)
+	if n := len(whole.Parts[0].Blocks); n != 3 {
+		t.Fatalf("%d tables, want 3", n)
+	}
+	cost := int(documentCost(whole))
+	for limit := 1; limit < cost; limit += 7 {
+		if wrong := tablesUpToOneCut(&whole.Parts[0], &read(limit).Parts[0]); wrong != "" {
+			t.Fatalf("limit %d of %d: %s", limit, cost, wrong)
+		}
+	}
+}
