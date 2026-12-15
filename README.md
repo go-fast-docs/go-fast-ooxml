@@ -697,6 +697,10 @@ within a band, not across bands. With more than one worker
 goroutine of its own, ahead of the reading of its rows: about 1.4 times as
 fast, with the same bands.
 
+The library sets no limit of time of its own: a program sets one by giving
+`Extract` a context with a deadline (`context.WithTimeout`), and a service
+that reads untrusted files must.
+
 ## The command
 
 ```sh
@@ -726,6 +730,11 @@ written a part at a time too, the same bytes as for the document read
 whole. With `-children=separate` a document is read whole, and written
 with each embedded file after it.
 
+What is written for a file is held until the file is read, so that one that
+fails or takes too long leaves no part of a document: the first 64 MiB in
+memory, a larger output in a temporary file. `-timeout 0` writes it as it is
+read, and the peaks above are then the whole of it.
+
 | Flag | |
 |---|---|
 | `-format json\|markdown\|text` | What to print. JSON is the shared document; with several inputs, or with `-children=separate`, each document is one line |
@@ -745,6 +754,7 @@ with each embedded file after it.
 | `-password p` | The password of an encrypted file, and of encrypted files embedded in it |
 | `-key file` | A private key (RSA; PEM or DER, PKCS #1 or #8) for a file encrypted for its certificate, and for encrypted files embedded in it; may be given more than once. An encrypted key file is not read |
 | `-max-spin-count n` | Rounds of hashing an encrypted file may ask for when a password is tried |
+| `-timeout d` | The longest one file may take, with the files embedded in it (a duration such as `10s`; 30s by default, `0` for no limit): one that takes longer fails with a line that names it and the limit, nothing of it is written, and the next is read. |
 | `-quiet`, `-version` | |
 
 Only documents go to standard output. A file that cannot be read is

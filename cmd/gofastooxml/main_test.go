@@ -622,6 +622,7 @@ func TestSharedFlagHelp(t *testing.T) {
 		"-password string password of an encrypted file, and of encrypted files embedded in it",
 		"-max-decoded-bytes int decompressed bytes read from a file and the files embedded in it (0: the default, 2 GiB; -1: no limit)",
 		"-max-text-bytes int bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB; -1: no limit)",
+		"-timeout duration the longest one file may take, with the files embedded in it; one that takes longer fails, and the next is read (0: no limit) (default 30s)",
 		"-quiet say nothing about files that were read; failures are still reported",
 		"-version print the version and exit",
 	} {

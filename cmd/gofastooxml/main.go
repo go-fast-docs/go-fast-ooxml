@@ -13,15 +13,19 @@
 // file is refused. With one
 // input the JSON is indented; with several, or with -children=separate,
 // each document is one line.
+//
 // JSON, Markdown and text are written a part at a time, as the parts are
-// read, so that what is held is about one part (a sheet, a slide, a Word
-// document's body); the bytes are those of the document read whole. With
-// -children=separate a document is read whole, and written with each
-// embedded file after it. Should reading stop partway through a file (an
-// interrupt), what was written of it is cut short and the command says
-// so. Only the documents go to standard output: everything said about
-// them goes to standard error, and the exit status is 1 if any input
-// could not be read.
+// read, so that the document is never held whole, only about one part (a
+// sheet, a slide, a Word document's body); the bytes are those of the
+// document read whole. What is written for a file is held until the file is
+// read, the first 64 MiB in memory and a larger output in a temporary file,
+// so that a file that fails or passes -timeout leaves no part of a document.
+// With -timeout 0 it is written as it is read; should reading then stop
+// partway through a file, what was written of it is cut short and the command
+// says so and ends. With -children=separate a document is read whole, and
+// written with each embedded file after it. Only the documents go to standard
+// output: everything said about them goes to standard error, and the exit
+// status is 1 if any input could not be read.
 package main
 
 import (
@@ -92,6 +96,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		maxCells = flags.Int64("max-cells", 0, "cells kept from a workbook, from the tables of a presentation, or from the shape data and data recordsets of a drawing (0: the default, 20 million; -1: no limit)")
 		maxBytes = flags.Int64("max-decoded-bytes", 0, "decompressed bytes read from a file and the files embedded in it (0: the default, 2 GiB; -1: no limit)")
 		maxText  = flags.Int64("max-text-bytes", 0, "bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB; -1: no limit)")
+		timeout  = flags.Duration("timeout", defaultTimeout, timeoutHelp)
 		quiet    = flags.Bool("quiet", false, "say nothing about files that were read; failures are still reported")
 		version  = flags.Bool("version", false, "print the version and exit")
 	)
@@ -124,6 +129,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	if *format != "json" && *format != "markdown" && *format != "text" {
 		return fail("unknown format %q: json, markdown or text", *format)
+	}
+	if *timeout < 0 {
+		return fail("-timeout wants 0 (no limit) or more, not %v", *timeout)
 	}
 	opts := gofastcore.Options{Workers: *workers, Spans: *spans, Cells: *cells, Password: *password, Keys: keys.Keys()}
 	opts.UnusedMasters = *unused
@@ -214,7 +222,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		jsonOpts = &gofastcore.JSONOptions{Indent: "  "}
 	}
 	// open gives the writer of a document in the format asked for.
-	open := func(head *gofastcore.Document) gofastcore.PartWriter {
+	open := func(w io.Writer, head *gofastcore.Document) gofastcore.PartWriter {
 		switch *format {
 		case "markdown":
 			return gofastcore.NewMarkdownRenderer(w, head, render)
@@ -223,6 +231,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return gofastcore.NewJSONWriter(w, head, jsonOpts)
 	}
+	var held heldOutput // what is written for a file, while -timeout may still end it
+	defer held.drop()
 
 	written := 0
 	for _, path := range inputs {
@@ -235,26 +245,37 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if !renderFlags.Separate() {
 			// Written a part at a time, as the parts are read. Markdown
 			// and text of several files begin with the file's name, once
-			// its first part has been read.
+			// its first part has been read. With a time limit they go to
+			// held first, and to the output once the file is read whole.
+			fw := w
+			if *timeout > 0 {
+				held.drop()
+				fw = bufio.NewWriterSize(&held, 64<<10)
+			}
 			begin := func() {
 				if len(inputs) == 1 || *format == "json" {
 					return
 				}
 				if written > 0 {
-					fmt.Fprintln(w)
+					fmt.Fprintln(fw)
 				}
 				if *format == "markdown" {
-					fmt.Fprintf(w, "<!-- %s -->\n\n", strings.ReplaceAll(path, "--", "- -"))
+					fmt.Fprintf(fw, "<!-- %s -->\n\n", strings.ReplaceAll(path, "--", "- -"))
 				} else {
-					fmt.Fprintf(w, "==> %s <==\n", path)
+					fmt.Fprintf(fw, "==> %s <==\n", path)
 				}
 			}
-			warnings, started, err := streamFile(ctx, extractor, path, &o, w, open, begin)
+			fctx, timed := startFile(ctx, *timeout)
+			warnings, started, err := streamFile(fctx, extractor, path, &o, fw, func(head *gofastcore.Document) gofastcore.PartWriter { return open(fw, head) }, begin)
 			if err == nil && *format != "json" {
-				_, err = fmt.Fprintln(w)
+				_, err = fmt.Fprintln(fw)
 			}
+			if err == nil && fw != w {
+				err = fw.Flush()
+			}
+			err = timed(err)
 			if err != nil {
-				if started {
+				if started && fw == w {
 					// What was written of the document is cut short.
 					w.Flush()
 					fmt.Fprintf(stderr, "%s: %v; the output for it is cut short\n", path, err)
@@ -269,14 +290,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 					fmt.Fprintf(stderr, "%s: %s\n", path, note)
 				}
 			}
-			if err := w.Flush(); err != nil {
+			if fw != w {
+				err = held.copyTo(w)
+			}
+			if err == nil {
+				err = w.Flush()
+			}
+			if err != nil {
 				fmt.Fprintf(stderr, "gofastooxml: writing %s: %v\n", path, err)
 				return 1
 			}
 			written++
 			continue
 		}
-		doc, err := extractor.ExtractFile(ctx, path, &o)
+		fctx, timed := startFile(ctx, *timeout)
+		doc, err := extractor.ExtractFile(fctx, path, &o)
+		err = timed(err)
 		if err != nil {
 			fmt.Fprintf(stderr, "%s: %v\n", path, err)
 			status = 1
@@ -346,7 +375,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 // fields before the parts, so that what is held is about one part and not
 // the whole document. begin is called before the first part is written,
 // or before the end of a document with no part: an error before then
-// leaves the output as it was. Each part is flushed to out as it is done.
+// leaves out as it was. Each part is flushed to out as it is done.
 //
 // It returns the document's warnings, its own and its parts', for the
 // remarks on standard error. written says whether any of the document has

@@ -51,8 +51,9 @@ func (d *drawing) back(index int) *backEntry {
 		// charged to each page that shows it (e.bytes); what it may hold
 		// is bounded as a page's is, by a budget of the limit on text of
 		// its own, so that where it is cut off does not depend on the
-		// page that reads it.
-		bp := &page{d: d}
+		// page that reads it. Nor does it stop when that page's context is
+		// done, as what it gives is kept for the pages read after.
+		bp := &page{d: d, ctx: context.Background()}
 		_, room := gofastcore.WithTextBudget(context.Background(), gofastcore.Limits{MaxTextBytes: d.textLimit})
 		bp.reset(ref, room)
 		bp.content(ref)
