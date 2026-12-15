@@ -49,7 +49,7 @@ import (
 type File struct {
 	e         Extractor
 	opts      gofastcore.Options
-	r         io.ReaderAt // the file
+	r         *input // the file
 	size      int64
 	body      io.ReaderAt // the package: the file, or what it decrypts to
 	bodySize  int64
@@ -158,15 +158,22 @@ func (e *Extractor) OpenReaderAt(r io.ReaderAt, size int64, opts *gofastcore.Opt
 }
 
 func (e *Extractor) open(ctx context.Context, r io.ReaderAt, size int64, opts *gofastcore.Options) (*File, error) {
+	if r == nil {
+		return nil, fmt.Errorf("gofastooxml: no input to read: %w", gofastcore.ErrMalformed)
+	}
+	in := &input{r: r}
+	f, err := e.openInput(ctx, in, size, opts)
+	return f, in.explain(ctx, err)
+}
+
+// openInput is open, of an input there is.
+func (e *Extractor) openInput(ctx context.Context, r *input, size int64, opts *gofastcore.Options) (*File, error) {
 	f := &File{r: r, size: size, body: r, bodySize: size, tallies: map[int]*unit.Tally{}}
 	if e != nil {
 		f.e = *e
 	}
 	if opts != nil {
 		f.opts = *opts
-	}
-	if r == nil {
-		return nil, fmt.Errorf("gofastooxml: no input to read: %w", gofastcore.ErrMalformed)
 	}
 	// A file embedded in a document may decompress what that document
 	// has left to decompress, and no more: the limit is the document's
@@ -367,13 +374,13 @@ func (f *File) Sheets() []Sheet { return append([]Sheet(nil), f.sheets...) }
 // acquire returns a reading to make a pass with: the one in use if no
 // limit has cut it short, otherwise a new one, since what a reading
 // keeps after meeting a limit is what the limit left of it.
-func (f *File) acquire() (*session, error) {
+func (f *File) acquire(ctx context.Context) (*session, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.clean {
 		sess, err := f.open(false)
 		if err != nil {
-			return nil, err
+			return nil, f.r.explain(ctx, err)
 		}
 		f.sess, f.clean = sess, true
 	}
@@ -435,7 +442,7 @@ func (f *File) kind() string {
 // a reading of their own, and those already handed on, which are the
 // same in both, are passed over.
 func (f *File) pass(ctx context.Context, selected []int, window int, yield func(index int, res *unit.Result) bool) (*session, error) {
-	sess, err := f.acquire()
+	sess, err := f.acquire(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -559,7 +566,7 @@ func (f *File) pass(ctx context.Context, selected []int, window int, yield func(
 func (f *File) inOrder(ctx context.Context, selected []int, handed int, yield func(index int, res *unit.Result) bool) (*session, error) {
 	sess, err := f.open(false)
 	if err != nil {
-		return nil, err
+		return nil, f.r.explain(ctx, err)
 	}
 	// It has met the limit too by the end, so it is kept only for what
 	// it knows of the document, not to read with again.
@@ -850,7 +857,7 @@ func (f *File) Part(ctx context.Context, number int) (gofastcore.Part, error) {
 // is not a workbook the error wraps gofastcore.ErrUnsupported.
 func (f *File) Rows(ctx context.Context, number, band int) iter.Seq2[gofastcore.Part, error] {
 	return func(yield func(gofastcore.Part, error) bool) {
-		sess, err := f.acquire()
+		sess, err := f.acquire(ctx)
 		var book *sml.Book
 		switch {
 		case err != nil:
