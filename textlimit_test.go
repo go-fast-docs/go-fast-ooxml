@@ -965,3 +965,28 @@ func TestRowTakesTheLimitBeforeTheCellsBelowIt(t *testing.T) {
 		}
 	}
 }
+
+// Where the reading of a sheet's rows stops at the text limit, less room
+// is left than the next row takes, and nothing after it takes that room:
+// no later sheet gives a table. As go-fast-msbin's test of the same name.
+func TestNothingFollowsASheetTheLimitCuts(t *testing.T) {
+	var rows strings.Builder
+	for r := 1; r <= 4; r++ {
+		rows.WriteString(xlRow(r, xlStr(fmt.Sprintf("A%d", r), strings.Repeat("long text ", 100))))
+	}
+	pkg := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "Long", Data: rows.String()}, ooxmltest.Sheet{Name: "Short", Data: xlRow(1, xlNum("A1", "1"))})
+	read := func(limit int) *gofastcore.Document {
+		return excel(t, pkg, &gofastcore.Options{Limits: gofastcore.Limits{MaxTextBytes: int64(limit)}})
+	}
+	whole := read(0)
+	first, cost := int(documentCost(&gofastcore.Document{Parts: whole.Parts[:1]})), int(documentCost(whole))
+	for limit := 1; limit < cost; limit += 7 {
+		doc := read(limit)
+		if wrong := tablesUpToOneCut(&whole.Parts[0], &doc.Parts[0]); wrong != "" {
+			t.Fatalf("limit %d of %d: %s", limit, cost, wrong)
+		}
+		if n := len(doc.Parts[1].Blocks); n > 0 && limit < first {
+			t.Fatalf("limit %d of %d: the first sheet, which takes %d, is cut off, and the second gives %d tables", limit, cost, first, n)
+		}
+	}
+}

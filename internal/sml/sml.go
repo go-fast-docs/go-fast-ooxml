@@ -669,7 +669,14 @@ func (sh *sheet) tablesOf(declared []declaredTable) []placed {
 	sh.order()
 	sh.sortDetails()
 	sh.blanksApart()
-	return sh.regions(declared)
+	tables := sh.regions(declared)
+	if sh.textStop {
+		// The reading of the rows stopped at the text limit: what the
+		// tables left of it, less than the next row takes, is for no
+		// block after them, of this sheet or a later one.
+		sh.room.Exhaust()
+	}
+	return tables
 }
 
 // follow puts each note on a cell of a table at the table's place, so
