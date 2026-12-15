@@ -168,7 +168,7 @@ func (sh *sheet) keepDetail(c *cell, typ byte, raw []byte, f string, date bool) 
 		if date {
 			d.typ = gofastcore.CellDate
 		}
-		if v := clean.TrimSpaceBytes(raw); string(v) != c.text {
+		if v := trimNumber(raw); string(v) != c.text {
 			d.value = sh.lost.Label(string(v))
 		}
 	case 'd':

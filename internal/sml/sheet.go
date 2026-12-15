@@ -819,7 +819,7 @@ func (sh *sheet) value(typ byte, style *cellStyle, raw []byte) (string, gofastco
 		return textTrue, 0
 	}
 	// A number.
-	raw = clean.TrimSpaceBytes(raw)
+	raw = trimNumber(raw)
 	if style.general && plainNumber(raw) {
 		return sh.text.put(raw), 0
 	}
@@ -889,6 +889,16 @@ func plainNumber(b []byte) bool {
 		return false // zero, or small enough for scientific notation
 	}
 	return true
+}
+
+// trimNumber is clean.TrimSpaceBytes for the number of a cell, which
+// hardly ever has white space at its ends: where both are ASCII and no
+// white space, as a digit is, nothing is dropped.
+func trimNumber(raw []byte) []byte {
+	if n := len(raw); n > 0 && raw[0]-'!' < 0x80-'!' && raw[n-1]-'!' < 0x80-'!' {
+		return raw
+	}
+	return clean.TrimSpaceBytes(raw)
 }
 
 // parseRef reads a cell reference such as "B12" or "$B$12": column and
