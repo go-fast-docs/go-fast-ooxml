@@ -45,7 +45,8 @@ type Item struct {
 	// Box is the drawn shape that shows the node, in the diagram's own
 	// space (points, from the corner of the frame that holds it), if the
 	// drawing has one.
-	Box dml.Xfrm
+	Box     dml.Xfrm
+	cleaned clean.Counts // what cleaning counted in its text, counted where a block gives it (Blocks)
 }
 
 // Diagram is what a diagram's parts say.
@@ -56,7 +57,8 @@ type Diagram struct {
 	Drawn bool
 	// Cleaned counts the control characters taken out and the code points
 	// from U+0080 to U+009F read as windows-1252 characters or replaced
-	// by U+FFFD.
+	// by U+FFFD, in the text of the actions and, once Blocks has given
+	// them, of the items it gives.
 	Cleaned clean.Counts
 	// Lost counts what the reader's fixed bounds left out.
 	Lost warn.Lost
@@ -86,8 +88,9 @@ type point struct {
 }
 
 type para struct {
-	text  string
-	level int
+	text    string
+	level   int
+	cleaned clean.Counts
 }
 
 type cxn struct {
@@ -250,9 +253,10 @@ func (d *Diagram) model(s *xmlscan.Scanner, places *outside.Places, own map[stri
 						}
 					}
 					t, n := clean.StringCounts(buf, clean.Prose)
-					d.Cleaned.Add(n)
-					if t != "" {
-						pa.text = t
+					if t == "" {
+						d.Cleaned.Add(n) // nothing is left of it: no item gives it
+					} else {
+						pa.text, pa.cleaned = t, n
 						p.paras = append(p.paras, pa)
 					}
 				}
@@ -471,7 +475,7 @@ func (d *Diagram) node(p *point, level int, shapes map[string]drawn, pres []stri
 		}
 	}
 	for i, pa := range p.paras {
-		it := Item{Text: pa.text, Level: level + pa.level}
+		it := Item{Text: pa.text, Level: level + pa.level, cleaned: pa.cleaned}
 		switch {
 		case shapes == nil, shown == nil:
 			// No drawing, or none of its shapes shows the node: nothing
@@ -504,6 +508,7 @@ func (d *Diagram) Blocks(budget *gofastcore.TextBudget) (blocks []gofastcore.Blo
 			return blocks, taken, true
 		}
 		taken += int64(n)
+		d.Cleaned.Add(it.cleaned)
 		blocks = append(blocks, gofastcore.Block{Kind: gofastcore.KindListItem, Level: uint8(it.Level), Text: it.Text, Display: it.Display})
 	}
 	return blocks, taken, false
@@ -517,6 +522,7 @@ func (d *Diagram) Blocks(budget *gofastcore.TextBudget) (blocks []gofastcore.Blo
 func (d *Diagram) actions(s *xmlscan.Scanner, own map[string]opc.Rel, before []byte) []byte {
 	var key []byte // a new slice: before is compared with it
 	var lines dml.ActionLines
+	var cleaned clean.Counts
 	depth := s.Depth()
 	for s.Next() != xmlscan.EOF && s.Depth() >= depth {
 		if s.Kind() != xmlscan.Start || !(s.Is(ns.Draw, "hlinkClick") || s.Is(ns.Draw, "hlinkMouseOver")) {
@@ -528,7 +534,7 @@ func (d *Diagram) actions(s *xmlscan.Scanner, own map[string]opc.Rel, before []b
 		}
 		id, _ := s.Attr(ns.Rel, "id")
 		key = append(append(append(append(key, action...), 0), id...), 0)
-		d.Cleaned.Add(lines.Add(action, own[string(id)].Target))
+		cleaned.Add(lines.Add(action, own[string(id)].Target))
 	}
 	if len(key) == 0 || bytes.Equal(key, before) {
 		return key
@@ -538,6 +544,7 @@ func (d *Diagram) actions(s *xmlscan.Scanner, own map[string]opc.Rel, before []b
 		d.NotText++
 	} else {
 		d.Actions = append(d.Actions, lines.Block())
+		d.Cleaned.Add(cleaned)
 	}
 	return key
 }

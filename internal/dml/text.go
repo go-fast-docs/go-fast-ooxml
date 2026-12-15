@@ -340,7 +340,7 @@ func (l *ActionLines) Add(action []byte, target string) (cleaned clean.Counts) {
 	}
 	for _, had := range *l {
 		if had == line {
-			return cleaned
+			return clean.Counts{} // given and counted already
 		}
 	}
 	*l = append(*l, line)
@@ -444,7 +444,8 @@ type Text struct {
 
 	// Cleaned counts, over all bodies, the control characters removed and
 	// the code points from U+0080 to U+009F read as windows-1252
-	// characters or replaced by U+FFFD.
+	// characters or replaced by U+FFFD, in the paragraphs and actions
+	// given: one there was no room for is not counted.
 	Cleaned  clean.Counts
 	Unmapped int // codes of symbol fonts with no character, over all bodies
 	// Programs counts the actions that start a program, open a file or
@@ -581,7 +582,7 @@ func (t *Text) para(s *xmlscan.Scanner) {
 	level := 0
 	size := 0.0
 	choice := -1
-	start := t.pos
+	start, before := t.pos, warn.Built(&t.bt)
 	// The end of the paragraph is a character of the body's text.
 	defer func() { t.pos++ }()
 	depth := s.Depth()
@@ -636,6 +637,7 @@ func (t *Text) para(s *xmlscan.Scanner) {
 	if text == "" {
 		// An empty paragraph is spacing; it has no bullet and is not
 		// counted.
+		t.Cleaned.Add(warn.Since(&t.bt, before))
 		return
 	}
 	// A paragraph the document has no room for ends the reading of the
@@ -651,6 +653,7 @@ func (t *Text) para(s *xmlscan.Scanner) {
 		return
 	}
 	t.Taken += int64(cost)
+	t.Cleaned.Add(warn.Since(&t.bt, before))
 	p := Para{Text: text, Spans: spans, Display: display, Level: level, Size: size, Start: start}
 	t.bullet(&p, &pp)
 	t.Paras = append(t.Paras, p)
@@ -803,11 +806,7 @@ func utf16Len(b []byte) int {
 
 // appendText hands text that is not in a run (an equation) to the
 // paragraph's builder, which cleans it.
-func (t *Text) appendText(b []byte) {
-	before := warn.Built(&t.bt)
-	t.bt.Append(b, blocktext.Keep)
-	t.Cleaned.Add(warn.Since(&t.bt, before))
-}
+func (t *Text) appendText(b []byte) { t.bt.Append(b, blocktext.Keep) }
 
 // run reads one run of text (a:r) or a field (a:fld). It returns the
 // size the run's text is shown at, in points, or 0 if it has no text.
@@ -905,13 +904,10 @@ func (t *Text) run(s *xmlscan.Scanner, level int, slideNumber bool) float64 {
 	} else {
 		t.bt.Append(t.piece, blocktext.Keep)
 	}
-	if n := warn.Since(&t.bt, before); n != (clean.Counts{}) {
-		t.Cleaned.Add(n)
-		if n.Removed == utf8.RuneCount(t.piece) {
-			// Control characters only: cleaning left nothing, and the
-			// run has no text to give its size.
-			return 0
-		}
+	if n := warn.Since(&t.bt, before); n != (clean.Counts{}) && n.Removed == utf8.RuneCount(t.piece) {
+		// Control characters only: cleaning left nothing, and the run
+		// has no text to give its size.
+		return 0
 	}
 	return shown
 }

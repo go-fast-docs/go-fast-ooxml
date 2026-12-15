@@ -26,6 +26,7 @@ import (
 func (b *Book) binarySource(target string) (src cacheSource, ok bool) {
 	var calc []binCalc
 	var names []string
+	var counts []clean.Counts // what cleaning counted in names (xlsb.KeepCounts)
 	err := records(b.wb.pkg, target, func(r *xlsb.Reader) {
 		var buf []byte
 		var cur *binCalc // the calculated field being read, whose names follow it
@@ -86,9 +87,11 @@ func (b *Book) binarySource(target string) (src cacheSource, ok bool) {
 				flags := f.U16()
 				f.Skip(18) // number format, SQL type, hierarchy, level, member properties
 				buf = f.String(buf[:0])
+				// Read for the formulas of calculated fields, which name the
+				// others, and counted with those.
 				name, cleaned := clean.StringCounts(buf, clean.Prose)
-				b.lost.Cleaned(cleaned)
 				if len(names) < maxCacheFields {
+					counts = xlsb.KeepCounts(counts, len(names), cleaned)
 					names = append(names, name)
 				}
 				if flags&0x08 != 0 {
@@ -127,9 +130,13 @@ func (b *Book) binarySource(target string) (src cacheSource, ok bool) {
 	}
 	for _, c := range calc {
 		book := &xlsb.Book{Fields: make([]string, len(c.fields))}
+		var named clean.Counts
 		for i, fd := range c.fields {
 			if uint64(fd) < uint64(len(names)) {
 				book.Fields[i] = names[fd]
+				if int(fd) < len(counts) {
+					named.Add(counts[fd])
+				}
 			}
 		}
 		text, ok := xlsb.Formula(c.rgce, c.extra, book, xlsb.Place{})
@@ -137,10 +144,12 @@ func (b *Book) binarySource(target string) (src cacheSource, ok bool) {
 			b.unreadNames++
 			continue
 		}
-		switch text = verbatim([]byte(text), &b.lost); {
+		text, cleaned := verbatim([]byte(text), &b.lost)
+		cleaned.Add(named)
+		switch {
 		case text == "":
 		case len(b.calculated) < maxCalculated:
-			b.calculated = append(b.calculated, calcField{name: c.name, formula: text})
+			b.calculated = append(b.calculated, calcField{name: c.name, formula: text, cleaned: cleaned})
 		default:
 			b.lost.Add(warn.CapCalculated, 1)
 		}
@@ -201,9 +210,7 @@ func (b *Book) binaryFields(target string, lost *warn.Lost, note func(string, er
 				f.Skip(18)
 				buf = f.String(buf[:0])
 				var fd cacheField
-				var n clean.Counts
-				fd.name, n = clean.StringCounts(buf, clean.Prose)
-				lost.Cleaned(n)
+				fd.name, fd.cleaned = clean.StringCounts(buf, clean.Prose)
 				fd.source = flags&0x04 != 0
 				fd.pack = 's'
 				fields = append(fields, fd)

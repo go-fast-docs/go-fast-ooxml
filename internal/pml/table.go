@@ -124,6 +124,7 @@ func (pg *page) table(sh *props) {
 			r := len(rows)
 			var row []string
 			nMerges, nNotes, nActs, wasNotText := len(merges), len(notes), len(acts), notText
+			cleaned := t.Cleaned
 			above = above[:0]
 			inner := s.Depth()
 			for s.Next() != xmlscan.EOF && s.Depth() >= inner {
@@ -252,6 +253,7 @@ func (pg *page) table(sh *props) {
 				}
 				cut = true
 				merges, notes, acts, notText = merges[:nMerges], notes[:nNotes], acts[:nActs], wasNotText
+				t.Cleaned = cleaned
 				index = nil
 				continue
 			}

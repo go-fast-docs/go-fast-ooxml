@@ -811,9 +811,9 @@ func TestTextLimitInATable(t *testing.T) {
 // (RowCost once: which cells make tables is known only when the rows are
 // read), so the reading stops once that count is past the limit, a
 // little later than where the tables end: the tables are then made one
-// after another within the limit, the one made first with every row
-// read, the other cut off where the limit is. Each is named in the
-// warning with its last row.
+// after another within the limit, in the order of their places, the first
+// with every row read, the other cut off where the limit is. Each is
+// named in the warning with its last row.
 func TestTextLimitInTwoTablesOfASheet(t *testing.T) {
 	const text = "forty-eight bytes of text in each of the cells.."
 	var sheet strings.Builder
@@ -835,13 +835,158 @@ func TestTextLimitInTwoTablesOfASheet(t *testing.T) {
 	for _, w := range doc.Parts[0].Warnings {
 		got = append(got, w.Code+": "+w.Message)
 	}
-	want := []string{"table A1:B82 82 rows", "table D1:F113 113 rows",
-		"limit.exceeded: the limit on text (Limits.MaxTextBytes) was reached; the table is cut off after its row 82; " +
+	want := []string{"table A1:B113 113 rows", "table D1:F90 90 rows",
+		"limit.exceeded: the limit on text (Limits.MaxTextBytes) was reached; the table is cut off after its row 90; " +
 			"reading stopped inside a table, which has its rows up to row 113; rows after it, if the file has any, are not read; the sheet is cut off there"}
 	if cost := documentCost(doc); cost > limit {
 		t.Errorf("the document takes %d bytes, more than the limit of %d", cost, limit)
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got:\n %s\nwant:\n %s", strings.Join(got, "\n "), strings.Join(want, "\n "))
+	}
+}
+
+// tablesUpToOneCut says where the tables of got are not those of whole up
+// to one cut: each table the same as the table of whole at its place, the
+// last one with its first rows, or fewer tables. It returns "" where they
+// are.
+func tablesUpToOneCut(whole, got *gofastcore.Part) string {
+	if len(got.Blocks) > len(whole.Blocks) {
+		return fmt.Sprintf("%d blocks, %d without the limit", len(got.Blocks), len(whole.Blocks))
+	}
+	for i := range got.Blocks {
+		w, g := whole.Blocks[i], got.Blocks[i]
+		if w.Table == nil || g.Table == nil {
+			return fmt.Sprintf("block %d is no table", i)
+		}
+		if last := i == len(got.Blocks)-1; last && len(g.Table.Rows) < len(w.Table.Rows) {
+			// The last table, cut: what it has is compared.
+			w.Loc, g.Loc = gofastcore.Location{}, gofastcore.Location{}
+			cut := *w.Table
+			cut.Rows = cut.Rows[:len(g.Table.Rows)]
+			cut.Cells = nil
+			for _, c := range w.Table.Cells {
+				if c.Row < len(cut.Rows) {
+					cut.Cells = append(cut.Cells, c)
+				}
+			}
+			w.Table = &cut
+		}
+		if a, b := fmt.Sprintf("%+v %+v", w.Loc, *w.Table), fmt.Sprintf("%+v %+v", g.Loc, *g.Table); a != b {
+			return fmt.Sprintf("block %d is\n  %s\nand not\n  %s", i, b, a)
+		}
+	}
+	return ""
+}
+
+// The tables of a sheet take the text limit in the order of their places,
+// so that what is given is everything up to one cut: the tables before it
+// whole, the one it falls in with its first rows, and none after it. They
+// are found in another order: the declared ones first, then bands of rows
+// from the last to the first, then, with Options.Cells, those of cells
+// that show nothing.
+func TestTablesOfASheetTakeTheLimitInOrder(t *testing.T) {
+	var data strings.Builder
+	for r := 1; r <= 60; r++ {
+		row := func(cells ...string) { data.WriteString(xlRow(r, cells...)) }
+		name := func(col string) string { return fmt.Sprintf("%s%d", col, r) }
+		switch band := (r - 1) / 6; {
+		case r%6 == 0: // an empty row below each band
+		case band%3 == 2:
+			// A formula with no result, with Options.Cells in a table of
+			// its own.
+			row(`<c r="` + name("B") + `"><f>1+1</f></c>`)
+		case r%6 == 1 && band%3 == 1:
+			// Tables side by side, of one row each.
+			row(xlStr(name("A"), "left "+name("A")), xlStr(name("C"), "middle "+name("C")), xlStr(name("E"), "right "+name("E")))
+		case band%3 == 1:
+		default:
+			row(xlStr(name("A"), "text "+name("A")), xlStr(name("B"), "more "+name("B")))
+		}
+	}
+	pkg := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: data.String(), Extra: `<tableParts count="1"><tablePart r:id="rIdT"/></tableParts>`})
+	pkg.RelID(firstSheet, "rIdT", relBase+"table", "../tables/table1.xml")
+	pkg.Add("xl/tables/table1.xml", ctTable, `<table xmlns="`+ooxmltest.NSSheet+`" id="1" name="T" displayName="T" ref="A37:B41"/>`)
+	for _, cells := range []bool{false, true} {
+		read := func(limit int) *gofastcore.Document {
+			return excel(t, pkg, &gofastcore.Options{Cells: cells, Limits: gofastcore.Limits{MaxTextBytes: int64(limit)}})
+		}
+		whole := read(0)
+		tables := len(whole.Parts[0].Blocks)
+		if want := map[bool]int{false: 4 + 3*3, true: 4 + 3*3 + 3}[cells]; tables != want {
+			t.Fatalf("cells %v: %d tables, want %d", cells, tables, want)
+		}
+		seen := map[int]bool{}
+		for limit, cost := 1, documentCost(whole); limit < cost; limit += 7 {
+			doc := read(limit)
+			seen[len(doc.Parts[0].Blocks)] = true
+			if wrong := tablesUpToOneCut(&whole.Parts[0], &doc.Parts[0]); wrong != "" {
+				t.Fatalf("cells %v, limit %d of %d: %s", cells, limit, cost, wrong)
+			}
+			if !cutForText(doc) {
+				t.Errorf("cells %v, limit %d of %d: not said to be cut", cells, limit, cost)
+			}
+		}
+		if len(seen) < tables {
+			t.Errorf("cells %v: the limits gave %d different numbers of tables, of %d", cells, len(seen), tables)
+		}
+	}
+}
+
+// With Options.Cells, a row of cells takes the text limit before the
+// cells that show nothing below it, and where there is no room for it,
+// those of its own row are left out with it: what is given of the sheet
+// is everything up to one cut. As go-fast-msbin's test of the same name.
+func TestRowTakesTheLimitBeforeTheCellsBelowIt(t *testing.T) {
+	var data strings.Builder
+	nothing := func(ref string) string { return `<c r="` + ref + `"><f>1+1</f></c>` }
+	for r := 1; r <= 4; r++ {
+		cells := []string{xlStr(fmt.Sprintf("A%d", r), fmt.Sprintf("A%d %s", r, strings.Repeat("long text ", 20*r)))}
+		if r == 4 {
+			cells = append(cells, nothing("D4")) // beside the last row, in a table of its own
+		}
+		data.WriteString(xlRow(r, cells...))
+	}
+	for r := 6; r <= 40; r++ {
+		data.WriteString(xlRow(r, nothing(fmt.Sprintf("A%d", r))))
+	}
+	pkg := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: data.String()})
+	read := func(limit int) *gofastcore.Document {
+		return excel(t, pkg, &gofastcore.Options{Cells: true, Limits: gofastcore.Limits{MaxTextBytes: int64(limit)}})
+	}
+	whole := read(0)
+	if n := len(whole.Parts[0].Blocks); n != 3 {
+		t.Fatalf("%d tables, want 3", n)
+	}
+	cost := int(documentCost(whole))
+	for limit := 1; limit < cost; limit += 7 {
+		if wrong := tablesUpToOneCut(&whole.Parts[0], &read(limit).Parts[0]); wrong != "" {
+			t.Fatalf("limit %d of %d: %s", limit, cost, wrong)
+		}
+	}
+}
+
+// Where the reading of a sheet's rows stops at the text limit, less room
+// is left than the next row takes, and nothing after it takes that room:
+// no later sheet gives a table. As go-fast-msbin's test of the same name.
+func TestNothingFollowsASheetTheLimitCuts(t *testing.T) {
+	var rows strings.Builder
+	for r := 1; r <= 4; r++ {
+		rows.WriteString(xlRow(r, xlStr(fmt.Sprintf("A%d", r), strings.Repeat("long text ", 100))))
+	}
+	pkg := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "Long", Data: rows.String()}, ooxmltest.Sheet{Name: "Short", Data: xlRow(1, xlNum("A1", "1"))})
+	read := func(limit int) *gofastcore.Document {
+		return excel(t, pkg, &gofastcore.Options{Limits: gofastcore.Limits{MaxTextBytes: int64(limit)}})
+	}
+	whole := read(0)
+	first, cost := int(documentCost(&gofastcore.Document{Parts: whole.Parts[:1]})), int(documentCost(whole))
+	for limit := 1; limit < cost; limit += 7 {
+		doc := read(limit)
+		if wrong := tablesUpToOneCut(&whole.Parts[0], &doc.Parts[0]); wrong != "" {
+			t.Fatalf("limit %d of %d: %s", limit, cost, wrong)
+		}
+		if n := len(doc.Parts[1].Blocks); n > 0 && limit < first {
+			t.Fatalf("limit %d of %d: the first sheet, which takes %d, is cut off, and the second gives %d tables", limit, cost, first, n)
+		}
 	}
 }

@@ -22,6 +22,11 @@ type stringTable struct {
 	// untrimmed, so that the places hold, and is trimmed when a cell takes
 	// it (fontsOf).
 	rich map[uint32][]fontRun
+	// dirty has, in order, the strings cleaning changed something in: the
+	// control characters taken out, and the code points from U+0080 to
+	// U+009F read as windows-1252 characters or replaced by U+FFFD. They
+	// are counted where a cell gives them (counts.go).
+	dirty []dirtyString
 }
 
 // runs returns the runs of string i, if its runs' fonts matter.
@@ -47,14 +52,11 @@ func (t *stringTable) at(i int) (string, bool) {
 // are kept in 32 bits.
 const maxStringBytes = 1<<32 - 1
 
-// readStrings reads a shared-strings part. counts is what cleaning its
-// strings counted: the control characters taken out, and the code
-// points from U+0080 to U+009F read as windows-1252 characters or
-// replaced by U+FFFD. full reports that the table was cut at its size
+// readStrings reads a shared-strings part. full reports that the table was cut at its size
 // limit. symbolic is whether the workbook has a symbol font: the fonts its
 // strings' runs name matter then, as they do wherever one names a symbol
 // font.
-func readStrings(s *xmlscan.Scanner, symbolic bool) (t *stringTable, counts clean.Counts, full bool) {
+func readStrings(s *xmlscan.Scanner, symbolic bool) (t *stringTable, full bool) {
 	t = &stringTable{}
 	var all strings.Builder
 	var raw, cleaned []byte
@@ -86,16 +88,16 @@ func readStrings(s *xmlscan.Scanner, symbolic bool) (t *stringTable, counts clea
 		} else {
 			cleaned, n = cellText(cleaned[:0], raw)
 		}
-		counts.Add(n)
 		if int64(all.Len())+int64(len(cleaned)) > maxStringBytes {
 			t.text = all.String()
-			return t, counts, true
+			return t, true
 		}
+		t.keepDirty(n)
 		all.Write(cleaned)
 		t.ends = append(t.ends, uint32(all.Len()))
 	}
 	t.text = all.String()
-	return t, counts, false
+	return t, false
 }
 
 // readRichText appends the text of a string item (the element whose Start

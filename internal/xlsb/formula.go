@@ -5,6 +5,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/go-fast-docs/go-fast-core/clean"
 )
 
 // A formula in a binary part is compiled: a list of tokens (Rgce) in
@@ -41,8 +43,10 @@ type Link struct {
 	// [1]Sheet1!A1: the link's place among the workbook's links to other
 	// files, from 1.
 	Book int
-	// Sheets are the sheets of another workbook.
-	Sheets []string
+	// Sheets are the sheets of another workbook, and Cleaned what cleaning
+	// counted in the name of each (KeepCounts).
+	Sheets  []string
+	Cleaned []clean.Counts
 	// Names are the defined names of another workbook; or, for an add-in,
 	// the functions of it that formulas call; or, for the sheet the
 	// formula is on, the names it uses (BrtPlaceholderName). A formula
@@ -71,10 +75,22 @@ type ExternName struct {
 }
 
 // Table is a table of the workbook (a list object): its name as formulas
-// write it, and the names of its columns in order.
+// write it, and the names of its columns in order, with what cleaning
+// counted in each (KeepCounts).
 type Table struct {
 	Name    string
 	Columns []string
+	Cleaned []clean.Counts
+}
+
+// KeepCounts keeps n, what cleaning counted in the name about to be added
+// as the one with index i, in counts, which stays shorter than the names
+// where nothing was counted in the last of them.
+func KeepCounts(counts []clean.Counts, i int, n clean.Counts) []clean.Counts {
+	if n == (clean.Counts{}) {
+		return counts
+	}
+	return append(append(counts, make([]clean.Counts, i-len(counts))...), n)
 }
 
 // XTI is a reference to a range of sheets of a linked book.
@@ -114,8 +130,19 @@ func ExpOf(rgce, extra []byte) (Exp, bool) {
 // table or name the workbook does not have, a what-if table, or a
 // function it does not know. Wrong text would be worse than none.
 func Formula(rgce, extra []byte, book *Book, at Place) (string, bool) {
+	text, _, ok := FormulaCounts(rgce, extra, book, at)
+	return text, ok
+}
+
+// FormulaCounts is Formula, with what cleaning counted in the names the
+// text gives that were cleaned when they were read: those of the sheets of
+// other workbooks (Link.Cleaned) and of tables' columns (Table.Cleaned).
+// An .xlsx file has them in the formula's text, where each is counted
+// with it.
+func FormulaCounts(rgce, extra []byte, book *Book, at Place) (string, clean.Counts, bool) {
 	p := parser{b: rgce, extra: extra, book: book, at: at}
-	return p.run()
+	text, ok := p.run()
+	return text, p.cleaned, ok
 }
 
 type parser struct {
@@ -129,6 +156,18 @@ type parser struct {
 	// before its closing one.
 	space, open, close string
 	bad                bool
+	cleaned            clean.Counts // of the names the text gives (FormulaCounts)
+}
+
+// named adds what cleaning counted in the names of a list with the given
+// indexes, first and last.
+func (p *parser) named(counts []clean.Counts, first, last int) {
+	if first < len(counts) {
+		p.cleaned.Add(counts[first])
+	}
+	if last != first && last < len(counts) {
+		p.cleaned.Add(counts[last])
+	}
 }
 
 // zeros is what a field reads as past the end of a formula: the formula
@@ -417,6 +456,7 @@ func (p *parser) classified(t byte) {
 		case n.Sheet == 0:
 			p.push(bookPrefix(l, nil) + "!" + n.Name)
 		case n.Sheet > 0 && int(n.Sheet) <= len(l.Sheets):
+			p.named(l.Cleaned, int(n.Sheet)-1, int(n.Sheet)-1)
 			p.push(bookPrefix(l, l.Sheets[n.Sheet-1:n.Sheet]) + "!" + n.Name)
 		default:
 			p.bad = true
@@ -591,6 +631,7 @@ func (p *parser) sheets() string {
 			p.bad = true // a sheet it cannot name
 			return ""
 		}
+		p.named(l.Cleaned, int(x.First), int(x.Last))
 		return bookPrefix(l, sheetSpan(l.Sheets, x)) + "!"
 	}
 	p.bad = true
@@ -767,6 +808,7 @@ func (p *parser) list() {
 				p.bad = true
 				return
 			}
+			p.named(t.Cleaned, int(c0), int(c1))
 			cols = []string{t.Columns[c0]}
 			if c1 != c0 {
 				cols = append(cols, t.Columns[c1])

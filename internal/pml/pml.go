@@ -111,7 +111,7 @@ type shared struct {
 	damaged    []string // parts that could not be read in full
 
 	authorOnce sync.Once
-	authors    map[string]string
+	authors    map[string]author
 }
 
 func newShared(cells int64) *shared {
@@ -243,6 +243,9 @@ type Deck struct {
 	// unused is what the layouts and masters no slide uses hold, for the
 	// stored part (readUnused).
 	unused []gofastcore.Block
+	// unusedNames is what cleaning counted in the name of each, by the
+	// index in unused of the first block that gives the name.
+	unusedNames map[int]clean.Counts
 }
 
 // Outline returns the presentation's sections, each with the number of
@@ -429,8 +432,17 @@ func (d *Deck) readUnused() {
 	defer func() { p.storing = false }()
 	var s xmlscan.Scanner
 	give := func(l *layout, name string) {
+		named := false
 		for _, b := range l.static {
 			if b.Attrs[gofastcore.AttrStored] == "" {
+				if l.title != "" && !named && l.titleCleaned != (clean.Counts{}) {
+					// Counted with the first block that names it.
+					if d.unusedNames == nil {
+						d.unusedNames = map[int]clean.Counts{}
+					}
+					d.unusedNames[len(d.unused)] = l.titleCleaned
+				}
+				named = true
 				attrs := map[string]string{gofastcore.AttrStored: gofastcore.StoredMaster}
 				if name != "" {
 					attrs[gofastcore.AttrName] = name
@@ -495,8 +507,12 @@ func (d *Deck) sections(s *xmlscan.Scanner, slideOf map[string]int) {
 			}
 			v, _ := s.Attr(xmlscan.NoSpace, "name")
 			title, n := clean.StringCounts(v, clean.Prose)
+			name := d.lost.Name(title)
+			if len(name) < len(title) {
+				n = warn.CleanedTo(string(v), clean.Prose, len(name))
+			}
 			d.lost.Cleaned(n)
-			d.outline = append(d.outline, gofastcore.OutlineItem{Title: d.lost.Name(title), Level: 1})
+			d.outline = append(d.outline, gofastcore.OutlineItem{Title: name, Level: 1})
 			cur = &d.outline[len(d.outline)-1]
 		case "sldId":
 			if cur == nil || cur.Part != 0 {
@@ -573,13 +589,14 @@ func (d *Deck) Read(ctx context.Context, index int) *unit.Result {
 				break
 			}
 		}
-		for _, b := range d.unused {
+		for i, b := range d.unused {
 			// A picture with no text is given all the same.
 			if p.Full() || !p.Room().Take(gofastcore.BlockCost+len(b.Text)) {
 				p.Cut()
 				break
 			}
 			p.Blocks = append(p.Blocks, b)
+			p.Lost.Cleaned(d.unusedNames[i])
 		}
 		d.extra.Macros(ctx, d.p.pkg, p)
 		d.extra.XML(ctx, d.p.pkg, p)

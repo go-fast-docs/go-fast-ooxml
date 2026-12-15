@@ -217,14 +217,14 @@ func (b *Book) readSSNames(s *xmlscan.Scanner, sheet string) {
 		name := b.lost.Name(string(v))
 		refers, _ := s.Attr(ns.SS2003, "RefersTo")
 		b.raw = append(b.raw[:0], bytes.TrimPrefix(clean.TrimSpaceBytes(refers), []byte("="))...)
-		f := verbatim(b.raw, &b.lost)
+		f, cleaned := verbatim(b.raw, &b.lost)
 		if name == "" || f == "" {
 			continue
 		}
 		if sheet != "" {
 			name = sheet + "!" + name
 		}
-		b.names = append(b.names, definedName{name: name, formula: formula.FromR1C1(f, 0, 0)})
+		b.names = append(b.names, definedName{name: name, formula: formula.FromR1C1(f, 0, 0), cleaned: cleaned})
 	}
 }
 
@@ -648,7 +648,7 @@ func (sh *sheet) readSSRow(row int32, rowStyle *cellStyle, styleOf func(int32) *
 			formula = true
 			if sh.wb.opts.Cells {
 				sh.fbuf = append(sh.fbuf[:0], bytes.TrimPrefix(clean.TrimSpaceBytes(v), []byte("="))...)
-				f = verbatim(sh.fbuf, &sh.lost)
+				f = sh.formulaCounted(verbatim(sh.fbuf, &sh.lost))
 				if f != "" {
 					f = formulaText(formula2003(f, this, row))
 				}
@@ -721,6 +721,7 @@ func (sh *sheet) readSSRow(row int32, rowStyle *cellStyle, styleOf func(int32) *
 		}
 		text, hidden = sh.value(typ, style, raw)
 		if text == "" {
+			sh.giveRead(sh.textRead) // nothing is left of it: no block gives it
 			// A cell that shows nothing keeps, with Options.Cells, what
 			// it holds.
 			if sh.wb.opts.Cells {
@@ -733,7 +734,7 @@ func (sh *sheet) readSSRow(row int32, rowStyle *cellStyle, styleOf func(int32) *
 		}
 		kept = this
 		textBytes += int64(len(text))
-		sh.cells = append(sh.cells, cell{text: text, row: row, col: this, hidden: hidden})
+		sh.cells = append(sh.cells, cell{text: text, row: row, col: this, hidden: hidden, read: sh.textRead})
 		if sh.wb.opts.Cells {
 			if typ == 't' {
 				typ = 'i' // a string, as the detail is concerned

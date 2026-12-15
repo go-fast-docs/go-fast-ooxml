@@ -105,9 +105,7 @@ func (b *Book) readBinaryBook(r *xlsb.Reader, byID map[string]opc.Rel) []binName
 			rel, found := byID[string(buf)]
 			buf = f.String(buf[:0])
 			ref := sheetRef{hidden: state == 1 || state == 2}
-			var n clean.Counts
-			ref.name, n = clean.StringCounts(buf, clean.Prose)
-			b.docLost.Cleaned(n)
+			ref.name, ref.cleaned = clean.StringCounts(buf, clean.Prose)
 			if found && !rel.External {
 				ref.target = rel.Target
 				if i := strings.LastIndexByte(rel.Type, '/'); i >= 0 {
@@ -221,7 +219,7 @@ func readLink(r *xlsb.Reader, l *xlsb.Link, lost *warn.Lost) {
 				}
 				buf = f.String(buf[:0])
 				name, n := clean.StringCounts(buf, clean.Prose)
-				lost.Cleaned(n)
+				l.Cleaned = xlsb.KeepCounts(l.Cleaned, len(l.Sheets), n)
 				l.Sheets = append(l.Sheets, name)
 			}
 		case xlsb.SupNameStart:
@@ -293,7 +291,7 @@ func (b *Book) binaryTables() map[uint32]xlsb.Table {
 							f.Skip(24) // its number, total, formats and query field
 							buf = f.String(buf[:0])
 							name, cleaned := clean.StringCounts(buf, clean.Prose)
-							b.lost.Cleaned(cleaned)
+							t.Cleaned = xlsb.KeepCounts(t.Cleaned, len(t.Columns), cleaned)
 							t.Columns = append(t.Columns, name)
 						}
 					case xlsb.EndList:
@@ -317,16 +315,18 @@ func (b *Book) binaryNames(names []binName, main string) {
 		if n.name == "" || len(n.rgce) == 0 {
 			continue // a name with nothing behind it: a function newer than the format
 		}
-		text, ok := xlsb.Formula(n.rgce, n.extra, b.wb.formulas, xlsb.Place{})
+		text, named, ok := xlsb.FormulaCounts(n.rgce, n.extra, b.wb.formulas, xlsb.Place{})
 		if !ok {
 			b.unreadNames++
 			continue
 		}
-		f := clean.TrimSpace(verbatim([]byte(text), &b.lost))
+		f, cleaned := verbatim([]byte(text), &b.lost)
+		cleaned.Add(named)
+		f = clean.TrimSpace(f)
 		if f == "" {
 			continue // a formula of nothing: as readNames leaves it out
 		}
-		b.names = append(b.names, definedName{name: n.name, formula: f, loc: b.wb.pkg.PartPath(main)})
+		b.names = append(b.names, definedName{name: n.name, formula: f, loc: b.wb.pkg.PartPath(main), cleaned: cleaned})
 		if n.sheet >= 0 {
 			b.localNames = append(b.localNames, localName{index: len(b.names) - 1, sheet: int(n.sheet)})
 		}
@@ -425,7 +425,7 @@ func binaryRuns(runs []fontRun, raw []byte, strRuns []xlsb.StrRun, st *styleShee
 
 // readBinaryStrings reads a binary shared-strings part, as readStrings
 // does an XML one; st gives the fonts its runs name.
-func readBinaryStrings(r *xlsb.Reader, st *styleSheet) (t *stringTable, counts clean.Counts, full bool) {
+func readBinaryStrings(r *xlsb.Reader, st *styleSheet) (t *stringTable, full bool) {
 	t = &stringTable{}
 	var all strings.Builder
 	var raw, cleaned []byte
@@ -449,16 +449,16 @@ func readBinaryStrings(r *xlsb.Reader, st *styleSheet) (t *stringTable, counts c
 		} else {
 			cleaned, n = plainText(cleaned[:0], raw)
 		}
-		counts.Add(n)
 		if int64(all.Len())+int64(len(cleaned)) > maxStringBytes {
 			t.text = all.String()
-			return t, counts, true
+			return t, true
 		}
+		t.keepDirty(n)
 		all.Write(cleaned)
 		t.ends = append(t.ends, uint32(all.Len()))
 	}
 	t.text = all.String()
-	return t, counts, false
+	return t, false
 }
 
 // relTarget returns the part a relationship id names, if it is of the
@@ -692,9 +692,12 @@ func (sh *sheet) binCell(id int, f *xlsb.Fields, row int32, col *int32) bool {
 	var hidden gofastcore.Display
 	if len(raw) > 0 { // else an empty string, or a formula's empty result
 		text, hidden = sh.value(typ, style, raw)
+	} else {
+		sh.textRead = 0
 	}
-	c := cell{text: text, row: row, col: *col, hidden: hidden}
+	c := cell{text: text, row: row, col: *col, hidden: hidden, read: sh.textRead}
 	if text == "" {
+		sh.giveRead(c.read) // nothing is left of it: no block gives it
 		// A cell that shows nothing keeps, with Options.Cells, what it
 		// holds.
 		if sh.wb.opts.Cells {
@@ -751,12 +754,14 @@ func (sh *sheet) keepCellDetail(c *cell, typ byte, raw []byte, f string, date, b
 // formulaAt reads a cell's formula, counting one that cannot be read
 // back.
 func (sh *sheet) formulaAt(rgce, extra []byte, row, col int32) string {
-	text, ok := xlsb.Formula(rgce, extra, sh.wb.formulas, xlsb.Place{Row: row, Col: col})
+	text, named, ok := xlsb.FormulaCounts(rgce, extra, sh.wb.formulas, xlsb.Place{Row: row, Col: col})
 	if !ok {
 		sh.unread[unreadFormula]++
 		return ""
 	}
-	return verbatim([]byte(text), &sh.lost)
+	text, cleaned := verbatim([]byte(text), &sh.lost)
+	cleaned.Add(named)
+	return sh.formulaCounted(text, cleaned)
 }
 
 // sharedText is the formula of cell c, which uses the shared formula s
@@ -882,12 +887,12 @@ func (sh *sheet) binValidation(f *xlsb.Fields) {
 		return
 	}
 	// Its relative references count from the first cell of its ranges.
-	text, ok := xlsb.Formula(rgce, extra, sh.wb.formulas, xlsb.Place{Row: v.ranges[0].r0, Col: v.ranges[0].c0})
+	text, named, ok := xlsb.FormulaCounts(rgce, extra, sh.wb.formulas, xlsb.Place{Row: v.ranges[0].r0, Col: v.ranges[0].c0})
 	if !ok {
 		sh.unread[unreadFormula]++
 		return
 	}
-	v.source = text
+	v.source, v.cleaned = text, named
 	sh.lists = append(sh.lists, v)
 }
 
@@ -1031,9 +1036,9 @@ func (sh *sheet) readOwn(chunks bool) (opened bool, err error) {
 
 // binMacroCode is macroCode for a binary macro sheet: its formulas, one
 // cell to a line.
-func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code string, damaged bool) {
+func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code string, cleaned clean.Counts, damaged bool) {
 	var sb strings.Builder
-	line := func(row, col int32, f string) {
+	line := func(row, col int32, f string, named clean.Counts) {
 		if f == "" {
 			b.unreadNames++ // counted with the names: shown nowhere else
 			return
@@ -1043,7 +1048,10 @@ func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code st
 		}
 		sb.WriteString(cellName(row, col))
 		sb.WriteString("\t=")
-		sb.WriteString(strings.ReplaceAll(verbatim([]byte(f), lost), "\n", " "))
+		f, n := verbatim([]byte(f), lost)
+		cleaned.Add(n)
+		cleaned.Add(named)
+		sb.WriteString(strings.ReplaceAll(f, "\n", " "))
 	}
 	err := records(b.wb.pkg, target, func(r *xlsb.Reader) {
 		row := int32(-1)
@@ -1053,7 +1061,7 @@ func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code st
 			id := r.ID()
 			f := xlsb.NewFields(r.Data())
 			if pend != nil && id != xlsb.ShrFmla && id != xlsb.ArrFmla {
-				line(pend.row, pend.col, "")
+				line(pend.row, pend.col, "", clean.Counts{})
 				pend = nil
 			}
 			switch {
@@ -1075,8 +1083,8 @@ func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code st
 					lost.Add(warn.CapSharedFormulas, 1)
 				}
 				if pend != nil && *pend == (pos{at.r0, at.c0}) {
-					text, _ := xlsb.Formula(s.rgce, s.extra, b.wb.formulas, xlsb.Place{Row: pend.row, Col: pend.col})
-					line(pend.row, pend.col, text)
+					text, named, _ := xlsb.FormulaCounts(s.rgce, s.extra, b.wb.formulas, xlsb.Place{Row: pend.row, Col: pend.col})
+					line(pend.row, pend.col, text, named)
 					pend = nil
 				}
 			case id >= xlsb.FmlaString && id <= xlsb.FmlaError:
@@ -1101,22 +1109,22 @@ func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code st
 						if s.array && base != (pos{row, col}) {
 							continue
 						}
-						text, _ := xlsb.Formula(s.rgce, s.extra, b.wb.formulas, xlsb.Place{Row: row, Col: col})
-						line(row, col, text)
+						text, named, _ := xlsb.FormulaCounts(s.rgce, s.extra, b.wb.formulas, xlsb.Place{Row: row, Col: col})
+						line(row, col, text, named)
 					} else if base == (pos{row, col}) {
 						pend = &pos{row, col}
 					} else {
-						line(row, col, "")
+						line(row, col, "", clean.Counts{})
 					}
 					continue
 				}
-				text, _ := xlsb.Formula(rgce, extra, b.wb.formulas, xlsb.Place{Row: row, Col: col})
-				line(row, col, text)
+				text, named, _ := xlsb.FormulaCounts(rgce, extra, b.wb.formulas, xlsb.Place{Row: row, Col: col})
+				line(row, col, text, named)
 			}
 		}
 		if pend != nil {
-			line(pend.row, pend.col, "")
+			line(pend.row, pend.col, "", clean.Counts{})
 		}
 	})
-	return sb.String(), err != nil
+	return sb.String(), cleaned, err != nil
 }

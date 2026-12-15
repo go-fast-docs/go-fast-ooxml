@@ -15,6 +15,18 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ooxmltest"
 )
 
+// skipLarge skips, under the race detector, a test that reads inputs of
+// gigabytes or of millions of rows under the limits: the detector makes
+// its time many times as long, and the code they run is, but for some
+// twenty statements, code that other tests run under it. CI runs these
+// tests without it, on each system (ci.yml, "Limits on large inputs").
+func skipLarge(t *testing.T) {
+	t.Helper()
+	if limittest.Race {
+		t.Skip("reads inputs of gigabytes or of millions of rows: run without -race")
+	}
+}
+
 // A small file that stands for far more than it is costs memory in
 // proportion to the limit it is read under, not to what it stands for:
 // a member that decompresses to gigabytes, one string that a million
@@ -23,6 +35,7 @@ import (
 // sizes, and must say that the limit was reached (limittest.Check). A
 // case about MaxTextBytes sets MaxDecodedBytes to the same limit.
 func TestAmplification(t *testing.T) {
+	skipLarge(t)
 	const enough int64 = limittest.Ratio * limittest.High // what each input must stand for, at least
 	type input struct {
 		name string
@@ -167,6 +180,7 @@ func TestAmplification(t *testing.T) {
 // is read, not once it is whole; a page's shapes are turned into blocks
 // as they are read and let go.
 func TestTextLimitAlone(t *testing.T) {
+	skipLarge(t)
 	cells := func(l gofastcore.Limits) *gofastcore.Options { return &gofastcore.Options{Limits: l, Cells: true} }
 	deep := func(l gofastcore.Limits) *gofastcore.Options {
 		l.MaxDepth = gofastcore.DefaultMaxDepth

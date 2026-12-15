@@ -187,9 +187,9 @@ func (sh *sheet) comments() []placed {
 		}
 		text, n := clean(sh.out[:0], raw)
 		sh.out = text
-		sh.cleaned.Add(n)
 		text = bytes.TrimSpace(text) // cleaned: a comment is a block, with no space at its ends
 		if len(text) == 0 {
+			sh.cleaned.Add(n) // nothing is left of it: no block gives it
 			return
 		}
 		if !sh.room.Take(gofastcore.BlockCost + len(text)) {
@@ -198,6 +198,7 @@ func (sh *sheet) comments() []placed {
 			}
 			return
 		}
+		sh.cleaned.Add(n)
 		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: string(text), Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment}}
 		if author != "" {
 			b.Attrs[gofastcore.AttrAuthor] = author
@@ -326,6 +327,7 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 	sh.load(target, func(s *xmlscan.Scanner) {
 		var row, col int32 // the cell the current anchor starts at
 		var alt, name string
+		var altRead clean.Counts // what cleaning counted in alt
 		// Where the current shape links to (a:hlinkClick of its
 		// properties), if media.Links: a picture's Image.Href.
 		var href string
@@ -400,12 +402,10 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 				giveAction()
 			case s.Is(ns.SheetDraw, "sp"), s.Is(ns.SheetDraw, "pic"), s.Is(ns.SheetDraw, "graphicFrame"):
 				giveAction()
-				alt, name, nameOver, unseen, ink, href = "", "", 0, false, dml.Color{}, ""
+				alt, name, nameOver, unseen, ink, href, altRead = "", "", 0, false, dml.Color{}, "", clean.Counts{}
 			case s.Is(ns.SheetDraw, "cNvPr"):
 				if v, ok := s.Attr(xmlscan.NoSpace, "descr"); ok && len(v) > 0 {
-					var n clean.Counts
-					alt, n = clean.StringCounts(v, clean.Prose)
-					sh.cleaned.Add(n)
+					alt, altRead = clean.StringCounts(v, clean.Prose)
 				}
 				if v, ok := s.Attr(xmlscan.NoSpace, "hidden"); ok {
 					unseen = isTrue(v)
@@ -462,12 +462,14 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 					// (media.AltNote); a picture with none gives nothing.
 					sawImage = true
 					if !media.HasAlt(alt) {
+						sh.cleaned.Add(altRead) // nothing is left of it: no block gives it
 						continue
 					}
 					if !sh.room.Take(gofastcore.BlockCost + len(alt)) {
 						s.Abort(warn.ErrText)
 						continue
 					}
+					sh.cleaned.Add(altRead)
 					// It carries the display reason the image block
 					// would carry.
 					b := media.AltNote(alt, media.AltDescr)
@@ -490,6 +492,7 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 					s.Abort(warn.ErrText)
 					continue
 				}
+				sh.cleaned.Add(altRead)
 				var b gofastcore.Block
 				if rel.External {
 					// A picture that is not in the file: named, not fetched.

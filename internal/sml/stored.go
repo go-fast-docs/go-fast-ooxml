@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/stored"
@@ -26,7 +27,8 @@ type definedName struct {
 	formula string
 	// loc is its place: the bytes of its element (definedName) in the
 	// workbook's part; a binary workbook's names have the part alone.
-	loc gofastcore.Location
+	loc     gofastcore.Location
+	cleaned clean.Counts // what cleaning counted in its formula, counted where the stored part gives it
 }
 
 // maxNames bounds the defined names kept from a workbook.
@@ -58,11 +60,11 @@ func (b *Book) readNames(s *xmlscan.Scanner, main string) {
 		name := b.lost.Name(string(v))
 		local, isLocal := intAttr(s, "localSheetId")
 		b.raw = s.AppendText(b.raw[:0])
-		f := verbatim(b.raw, &b.lost)
+		f, cleaned := verbatim(b.raw, &b.lost)
 		if name == "" || f == "" {
 			continue
 		}
-		b.names = append(b.names, definedName{name: name, formula: f, loc: b.wb.pkg.PartLoc(main, at, s.Offset())})
+		b.names = append(b.names, definedName{name: name, formula: f, loc: b.wb.pkg.PartLoc(main, at, s.Offset()), cleaned: cleaned})
 		if isLocal {
 			b.localNames = append(b.localNames, localName{index: len(b.names) - 1, sheet: local})
 		}
@@ -102,6 +104,7 @@ func (b *Book) readStored(ctx context.Context) *unit.Result {
 		if !p.Add(block) {
 			break
 		}
+		p.Lost.Cleaned(n.cleaned)
 	}
 	for _, ref := range b.refs {
 		if p.Full() || ctx.Err() != nil {
@@ -110,7 +113,7 @@ func (b *Book) readStored(ctx context.Context) *unit.Result {
 		if ref.kind != ns.RelMacrosheet && ref.kind != ns.RelIntlMacrosheet || ref.target == "" {
 			continue
 		}
-		code, damaged := b.macroCode(ref.target, p.Room().Left(), &p.Lost)
+		code, cleaned, damaged := b.macroCode(ref.target, p.Room().Left(), &p.Lost)
 		if damaged {
 			p.Damaged = append(p.Damaged, ref.target)
 		}
@@ -118,8 +121,10 @@ func (b *Book) readStored(ctx context.Context) *unit.Result {
 			continue
 		}
 		// Its place: the macro sheet's part.
-		p.Add(gofastcore.Block{Kind: gofastcore.KindCode, Text: code, Loc: b.wb.pkg.PartPath(ref.target),
-			Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro, gofastcore.AttrName: ref.name}, Language: "excel4"})
+		if p.Add(gofastcore.Block{Kind: gofastcore.KindCode, Text: code, Loc: b.wb.pkg.PartPath(ref.target),
+			Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro, gofastcore.AttrName: ref.name}, Language: "excel4"}) {
+			p.Lost.Cleaned(cleaned)
+		}
 	}
 	b.extra.Properties(b.wb.pkg, p)
 	b.extra.Macros(ctx, b.wb.pkg, p)
@@ -147,6 +152,7 @@ func (b *Book) readStored(ctx context.Context) *unit.Result {
 		if !p.Add(formula(f.name, f.name+": ="+f.formula, gofastcore.StoredPivotCache)) {
 			break
 		}
+		p.Lost.Cleaned(f.cleaned)
 	}
 	b.extra.XML(ctx, b.wb.pkg, p)
 	b.extra.AfterEnd(b.wb.pkg, p)
@@ -158,17 +164,17 @@ func (b *Book) readStored(ctx context.Context) *unit.Result {
 
 // macroCode returns the formulas of a macro sheet, one cell to a line
 // ("A1\t=ECHO(FALSE)"), as Excel shows them when it shows formulas, up to
-// about room bytes. damaged says the part could not be read to its end.
-func (b *Book) macroCode(target string, room int64, lost *warn.Lost) (string, bool) {
+// about room bytes. cleaned is what cleaning counted in them. damaged says
+// the part could not be read to its end.
+func (b *Book) macroCode(target string, room int64, lost *warn.Lost) (code string, cleaned clean.Counts, damaged bool) {
 	if binary(b.wb.pkg, target) {
 		return b.binMacroCode(target, room, lost)
 	}
 	var sb strings.Builder
-	damaged := false
 	var s xmlscan.Scanner
 	c, err := b.wb.pkg.Scan(target, &s, scanOptions)
 	if err != nil {
-		return "", true
+		return "", cleaned, true
 	}
 	defer c.Close()
 	var ref []byte
@@ -183,7 +189,9 @@ func (b *Book) macroCode(target string, room int64, lost *warn.Lost) (string, bo
 				ref = append(ref[:0], v...)
 			case s.Is(ns.Sheet, "f"):
 				b.raw = s.AppendText(b.raw[:0])
-				if f := verbatim(b.raw, lost); f != "" {
+				f, n := verbatim(b.raw, lost)
+				cleaned.Add(n)
+				if f != "" {
 					if sb.Len() > 0 {
 						sb.WriteByte('\n')
 					}
@@ -200,5 +208,5 @@ func (b *Book) macroCode(target string, room int64, lost *warn.Lost) (string, bo
 	if s.Err() != nil {
 		damaged = true
 	}
-	return sb.String(), damaged
+	return sb.String(), cleaned, damaged
 }

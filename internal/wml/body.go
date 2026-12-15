@@ -104,6 +104,12 @@ type parser struct {
 	polls    int
 
 	places outside.Places // the places of the part that refer outside the document
+
+	// What cleaning counted is counted once its text is given:
+	// rowCleaned is that of the rows of the tables being read, until the
+	// outermost is out, and paraCounts that of the last paragraph
+	// (count).
+	rowCleaned, paraCounts clean.Counts
 }
 
 // field is a field being read: its code (the instruction, such as
@@ -133,6 +139,7 @@ type field struct {
 type formData struct {
 	name    string
 	choices []string
+	cleaned clean.Counts // what cleaning counted in choices, for their note
 	// A legacy drop-down list (w:ddList): the entry it says is chosen
 	// (w:result) and the one it starts with (w:default), as counted from
 	// 0 among its entries, -1 where it does not say; entries holds the
@@ -383,6 +390,7 @@ func (p *parser) fieldChar() {
 		// A drop-down list's entries follow, or a check box's state, at
 		// the field's place.
 		if b, ok := f.form.note(); ok {
+			p.r.cleaned.Add(f.form.cleaned)
 			b.Loc = p.loc(f.from)
 			p.after = append(p.after, b)
 		}
@@ -578,6 +586,11 @@ type paraState struct {
 	verbatim bool               // it is code: its text is kept as written
 	display  []byte             // the text of its display equations
 	lead     int                // a thematic break before its text: its index in parser.after, plus one
+	// What cleaning counted in its text, which is counted if the
+	// paragraph is given (parser.paraCleaned): built is what bt had
+	// counted before it, and cleaned what was cleaned before it was
+	// written to bt (a ruby's guide, an equation).
+	built, cleaned clean.Counts
 }
 
 var noFormatting runProps
@@ -601,11 +614,36 @@ func (r *reader) newParser(name string, rels map[string]opc.Rel) *parser {
 	return &parser{r: r, name: name, written: gofastcore.PathEscape(r.pkg.Written(name)), rels: rels}
 }
 
-// clean applies the text conventions and counts what had to be removed.
-func (p *parser) clean(b []byte, flags clean.Flags) string {
+// clean applies the text conventions, and returns with the text what had
+// to be removed, for whoever gives the text to count. Text of which
+// nothing is left is in no block, and what was removed is counted here.
+func (p *parser) clean(b []byte, flags clean.Flags) (string, clean.Counts) {
 	s, n := clean.StringCounts(b, flags)
-	p.r.cleaned.Add(n)
-	return s
+	if s == "" {
+		p.r.cleaned.Add(n)
+		return "", clean.Counts{}
+	}
+	return s, n
+}
+
+// paraCleaned returns what cleaning counted in the text of the paragraph
+// being read.
+func (p *parser) paraCleaned() clean.Counts {
+	n := warn.Since(p.para.bt, p.para.built)
+	n.Add(p.para.cleaned)
+	return n
+}
+
+// count counts what cleaning did to the text of a paragraph that is
+// given, or of which nothing is left: for the document, or, in a table
+// cell, for the row, which may yet be left out (table).
+func (p *parser) count(n clean.Counts) {
+	p.paraCounts = n
+	if p.cell != nil {
+		p.rowCleaned.Add(n)
+	} else {
+		p.r.cleaned.Add(n)
+	}
 }
 
 // cancelled reports whether the caller has given up. It looks every few
@@ -976,6 +1014,7 @@ func (p *parser) paragraph(emit func(gofastcore.Block)) {
 	// one's state is put back when this one is done.
 	outer, outerHref, outerDepth, outerRun, outerGuide := p.para, p.href, p.hrefDepth, p.cur, p.guide
 	p.para = paraState{bt: p.builder()}
+	p.para.built = warn.Built(p.para.bt)
 	p.href, p.hrefDepth, p.cur, p.guide = "", 0, 0, nil
 	p.format(&pp)
 	depth := s.Depth()
@@ -1218,10 +1257,7 @@ func (p *parser) write(b []byte) {
 	}
 	p.open()
 	p.wrote++
-	bt := p.para.bt
-	before := warn.Built(bt)
-	bt.Append(b, blocktext.Keep)
-	p.r.cleaned.Add(warn.Since(bt, before))
+	p.para.bt.Append(b, blocktext.Keep)
 }
 
 // cleaned gives b cleaned by the conventions of the paragraph's builder,
@@ -1233,7 +1269,7 @@ func (p *parser) cleaned(b []byte) []byte {
 	}
 	var n clean.Counts
 	p.scratch, n = clean.AppendCounts(p.scratch[:0], b, p.para.bt.Flags)
-	p.r.cleaned.Add(n)
+	p.para.cleaned.Add(n)
 	return p.scratch
 }
 
@@ -1335,6 +1371,7 @@ func (p *parser) block(pp *paraProps) (gofastcore.Block, bool) {
 	// keeps its indentation.
 	text, spans, display := p.para.bt.Finish()
 	if text == "" {
+		p.count(p.paraCleaned())
 		// An empty paragraph is spacing. A numbered one still counts in
 		// its list, as it does in Word. In a table cell its label is the
 		// cell's text, as Word shows it: a column numbered with nothing
@@ -1364,6 +1401,7 @@ func (p *parser) block(pp *paraProps) (gofastcore.Block, bool) {
 		p.s.Abort(warn.ErrText)
 		return gofastcore.Block{}, false
 	}
+	p.count(p.paraCleaned())
 
 	b := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Spans: spans, Display: display}
 	var marker string
@@ -1956,6 +1994,7 @@ func (p *parser) noteRef(notes map[int]note, kind int) {
 	key := [2]string{"foot", "end"}[kind] + strconv.Itoa(id)
 	if n, found := notes[id]; ok && found && (n.text != "" || len(n.rest) > 0) && !p.r.usedNotes[key] {
 		p.r.usedNotes[key] = true
+		p.r.cleaned.Add(n.cleaned)
 		if n.text != "" {
 			p.after = append(p.after, gofastcore.Block{Kind: gofastcore.KindFootnote, Marker: marker, Text: n.text, Spans: n.spans, Display: n.hidden, Loc: n.loc})
 			p.produced++
@@ -1972,7 +2011,9 @@ func (p *parser) commentRef() {
 		return
 	}
 	p.r.usedNotes[key] = true
+	p.r.cleaned.Add(n.cleaned)
 	if n.text != "" {
+		p.r.cleaned.Add(n.signed)
 		attrs := map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment}
 		if n.author != "" {
 			attrs[gofastcore.AttrAuthor] = n.author
@@ -1992,16 +2033,19 @@ func (p *parser) deletion() {
 	author, _ := s.Attr(ns.Word, "author")
 	date, _ := s.Attr(ns.Word, "date")
 	attrs := map[string]string{gofastcore.AttrNoteType: gofastcore.NoteDeletion}
-	if a := p.clean(author, clean.Prose); a != "" {
+	a, by := p.clean(author, clean.Prose)
+	if a != "" {
 		attrs[gofastcore.AttrAuthor] = a
 	}
-	if d := p.clean(date, clean.Trim); d != "" {
+	d, on := p.clean(date, clean.Trim)
+	if d != "" {
 		attrs[gofastcore.AttrDate] = d
 	}
 	p.r.deleted++
 	// The deleted text is built apart, by a builder of its own.
-	para := p.para.bt
+	para, built, cleaned := p.para.bt, p.para.built, p.para.cleaned
 	p.para.bt = p.builder()
+	p.para.built, p.para.cleaned = warn.Built(p.para.bt), clean.Counts{}
 	p.para.bt.Flags = clean.Ligatures
 	depth := s.Depth()
 	for {
@@ -2025,9 +2069,12 @@ func (p *parser) deletion() {
 	// The note keeps what its runs say: their formatting and links, and
 	// what the file hides of the removed text.
 	text, spans, display := p.para.bt.Finish()
+	p.r.cleaned.Add(p.paraCleaned())
 	p.nest--
-	p.para.bt = para
+	p.para.bt, p.para.built, p.para.cleaned = para, built, cleaned
 	if text != "" {
+		p.r.cleaned.Add(by)
+		p.r.cleaned.Add(on)
 		p.after = append(p.after, gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Spans: spans, Display: display, Attrs: attrs})
 	}
 }
@@ -2047,7 +2094,8 @@ func (p *parser) drawing(deleted bool) {
 	// altName is the name of the attribute alt was read from: with
 	// ImagesNone the alternative text is a note that names it.
 	altName := ""
-	oleTarget := "" // the member an embedded object is (o:OLEObject)
+	var altCleaned clean.Counts // what cleaning counted in alt
+	oleTarget := ""             // the member an embedded object is (o:OLEObject)
 	var nameOver int64
 	var external, line bool
 	object := false // an object linked outside has been counted
@@ -2145,9 +2193,11 @@ func (p *parser) drawing(deleted bool) {
 				name, nameOver = clean.Name(string(v)), warn.Over(string(v))
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "descr"); ok && len(v) > 0 {
-				alt, altName = p.clean(v, clean.Prose), media.AltDescr
+				alt, altCleaned = p.clean(v, clean.Prose)
+				altName = media.AltDescr
 			} else if v, ok := s.Attr(xmlscan.NoSpace, "title"); ok && alt == "" {
-				alt, altName = p.clean(v, clean.Prose), media.AltTitle
+				alt, altCleaned = p.clean(v, clean.Prose)
+				altName = media.AltTitle
 			}
 		case s.Is(ns.Draw, "hlinkClick"), s.Is(ns.Draw, "hlinkHover"):
 			// What clicking the drawing opens. An action that starts a
@@ -2206,7 +2256,8 @@ func (p *parser) drawing(deleted bool) {
 				}
 			}
 			if v, ok := s.Attr(ns.Office, "title"); ok && alt == "" {
-				alt, altName = p.clean(v, clean.Prose), media.AltVMLTitle
+				alt, altCleaned = p.clean(v, clean.Prose)
+				altName = media.AltVMLTitle
 			}
 		case s.Is(ns.Office, "OLEObject"), s.Is(ns.Word, "objectLink"):
 			// An embedded object, which a LINK field's result may be.
@@ -2246,7 +2297,8 @@ func (p *parser) drawing(deleted bool) {
 			}
 		case s.Is(ns.VML, "shape"), s.Is(ns.VML, "rect"), s.Is(ns.VML, "roundrect"), s.Is(ns.VML, "oval"):
 			if v, ok := s.Attr(xmlscan.NoSpace, "alt"); ok && alt == "" {
-				alt, altName = p.clean(v, clean.Prose), media.AltVML
+				alt, altCleaned = p.clean(v, clean.Prose)
+				altName = media.AltVML
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "style"); ok && vmlHidden(v) {
 				hide(s.Depth())
@@ -2313,6 +2365,7 @@ func (p *parser) drawing(deleted bool) {
 			p.s.Abort(warn.ErrText)
 			return
 		}
+		p.r.cleaned.Add(altCleaned)
 		// It carries the display reason the image block would carry.
 		b := media.AltNote(alt, altName)
 		if picUnseen {
@@ -2340,6 +2393,7 @@ func (p *parser) drawing(deleted bool) {
 		p.s.Abort(warn.ErrText)
 		return
 	}
+	p.r.cleaned.Add(altCleaned)
 	if external {
 		// A picture that is not in the file: named, not fetched.
 		b := gofastcore.Block{
@@ -2411,7 +2465,7 @@ func (p *parser) signatureLine() {
 		if !ok {
 			continue
 		}
-		text := p.clean(v, clean.Prose)
+		text, cleaned := p.clean(v, clean.Prose)
 		if text == "" {
 			continue
 		}
@@ -2419,6 +2473,7 @@ func (p *parser) signatureLine() {
 			s.Abort(warn.ErrText)
 			return
 		}
+		p.r.cleaned.Add(cleaned)
 		p.produced++
 		p.after = append(p.after, gofastcore.Block{Kind: gofastcore.KindNote, Text: text,
 			Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: "o:" + name}})
@@ -2550,6 +2605,7 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 	p.tables++
 	savedCell, savedRow := p.cell, p.row
 	p.cell = nil
+	outerRows := p.rowCleaned
 	var rows [][]tableCell
 	var before []int
 	var hiddenRows []int // the rows whose own switch hides them, in order
@@ -2591,12 +2647,13 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 		}
 		outer := p.firstPage
 		p.firstPage = 0
-		labels := len(p.rowLabels)
+		labels, counted := len(p.rowLabels), p.rowCleaned
 		row, props := p.tableRow()
 		if errors.Is(s.Err(), warn.ErrText) {
 			// The text limit was reached in the row: it is left out, and
 			// the numbers of its labels are not counted.
 			p.unrow(labels)
+			p.rowCleaned = counted
 			cut = true
 			p.firstPage = max(outer, 0)
 			break
@@ -2613,6 +2670,7 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 		if props.deleted {
 			p.r.deleted++
 			p.unrow(labels)
+			p.rowCleaned = counted
 			continue
 		}
 		if counting && props.header {
@@ -2626,6 +2684,7 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 		}
 		if !fit.Add(width, len(row)) {
 			p.unrow(labels)
+			p.rowCleaned = counted
 			cut = true
 			s.Abort(warn.ErrText)
 			break
@@ -2645,6 +2704,12 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 	}
 	p.cell, p.row = savedCell, savedRow
 	p.tables--
+	if p.cell == nil {
+		// In no cell of a table around this one: its rows are given. One
+		// in a cell is that cell's text, and is counted with its row.
+		p.r.cleaned.Add(warn.Less(p.rowCleaned, outerRows))
+		p.rowCleaned = outerRows
+	}
 
 	// Lay the cells out on a grid.
 	cols := 0
@@ -3020,6 +3085,7 @@ func (p *parser) sdtProps() {
 	// Their place: the control's properties (w:sdtPr), which hold the
 	// entries and the state.
 	if b, ok := f.note(); ok {
+		p.r.cleaned.Add(f.cleaned)
 		b.Loc = p.loc(from)
 		p.after = append(p.after, b)
 	}
@@ -3033,13 +3099,14 @@ func (p *parser) sdtProps() {
 // is not kept, and those past maxChoices are counted. It returns the
 // entry's text.
 func (p *parser) choice(f *formData, v []byte) string {
-	text := p.clean(v, clean.Prose)
+	text, cleaned := p.clean(v, clean.Prose)
 	switch {
 	case text == "":
 	case len(f.choices) >= maxChoices:
 		p.r.lost.Add(warn.CapChoices, 1)
 	default:
 		f.choices = append(f.choices, text)
+		f.cleaned.Add(cleaned)
 	}
 	return text
 }
@@ -3049,14 +3116,16 @@ func (p *parser) choice(f *formData, v []byte) string {
 // paragraph the shape is anchored in.
 func (p *parser) wordArt(v []byte) {
 	for _, line := range bytes.Split(bytes.ReplaceAll(v, []byte("\r\n"), []byte("\n")), []byte("\n")) {
-		text := clean.TrimSpace(p.clean(line, clean.Prose))
-		if text == "" {
+		text, cleaned := p.clean(line, clean.Prose)
+		if text = clean.TrimSpace(text); text == "" {
+			p.r.cleaned.Add(cleaned) // nothing is left of it
 			continue
 		}
 		if !p.r.text.Take(gofastcore.BlockCost + len(text)) {
 			p.s.Abort(warn.ErrText)
 			return
 		}
+		p.r.cleaned.Add(cleaned)
 		p.produced++
 		p.after = append(p.after, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text})
 	}

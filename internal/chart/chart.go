@@ -500,8 +500,13 @@ func table(group []*series, hidden bool, cut *bool) Table {
 // blocks, each row takes gofastcore.RowCost, each cell
 // gofastcore.CellCost, and the text its bytes. A table there is no room
 // for in full keeps the rows that fit; cut reports that the budget ran
-// out. taken is what was taken.
+// out. taken is what the blocks given take.
 func (c *Chart) Blocks(budget *gofastcore.TextBudget, name string) (blocks []gofastcore.Block, taken int64, cut bool) {
+	defer func() {
+		if cut && len(blocks) == 0 {
+			c.Cleaned = clean.Counts{} // no block gives any of its text
+		}
+	}()
 	if c.Title != "" {
 		n := gofastcore.BlockCost + len(c.Title)
 		if !budget.Take(n) {
@@ -537,41 +542,29 @@ func (c *Chart) Blocks(budget *gofastcore.TextBudget, name string) (blocks []gof
 		if cols == 0 {
 			continue
 		}
-		fit := warn.FitRows(budget, len(t.Rows), cols)
-		if fit == 0 {
-			return blocks, taken, true
-		}
-		taken += warn.RowsCost(fit, cols)
-		rows := t.Rows[:fit]
-		cut = fit < len(t.Rows)
-		for i, row := range rows {
-			n := 0
+		locs, places := c.colLocs(t.Refs)
+		// The block with its attributes and where its columns are from, then
+		// row by row: the table keeps the rows there is room for, and a row
+		// that is not given takes nothing from what those before it hold.
+		// Nothing follows it then: the budget is spent.
+		head, rows := gofastcore.BlockCost+said+places, t.Rows
+		fits := budget.Take(head)
+		taken += int64(head)
+		for i, row := range t.Rows {
+			n := gofastcore.RowCost + gofastcore.CellCost*cols
 			for _, cell := range row {
 				n += len(cell)
 			}
-			if !budget.Take(n) {
-				rows, cut = rows[:i], true
+			if fits = fits && budget.Take(n); !fits {
+				rows = rows[:i]
 				break
 			}
 			taken += int64(n)
 		}
 		if len(rows) == 0 {
-			return blocks, taken, true
+			return blocks, taken - int64(head), true
 		}
-		if budget.Take(said) {
-			taken += int64(said)
-		} else {
-			cut = true
-		}
-		b := gofastcore.Block{Kind: gofastcore.KindTable, Table: &gofastcore.Table{Rows: rows, HeaderRows: 1}, Attrs: make(map[string]string, len(attrs))}
-		if locs, n := c.colLocs(t.Refs); locs != nil {
-			if budget.Take(n) {
-				taken += int64(n)
-				b.Table.ColLocs = locs
-			} else {
-				cut = true
-			}
-		}
+		b := gofastcore.Block{Kind: gofastcore.KindTable, Table: &gofastcore.Table{Rows: rows, HeaderRows: 1, ColLocs: locs}, Attrs: make(map[string]string, len(attrs))}
 		for key, v := range attrs {
 			b.Attrs[key] = v
 		}
@@ -579,7 +572,7 @@ func (c *Chart) Blocks(budget *gofastcore.TextBudget, name string) (blocks []gof
 			b.SetDisplayWhole(gofastcore.DisplayHidden)
 		}
 		blocks = append(blocks, b)
-		if cut {
+		if !fits {
 			return blocks, taken, true
 		}
 	}

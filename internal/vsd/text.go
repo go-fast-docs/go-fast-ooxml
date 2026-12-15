@@ -23,8 +23,9 @@ type para struct {
 	text    string // trimmed, as the builder gives it
 	spans   []gofastcore.Span
 	display gofastcore.Display
-	ix      int32 // its Paragraph row
-	set     bool  // ix is settled: the paragraph has text
+	ix      int32        // its Paragraph row
+	set     bool         // ix is settled: the paragraph has text
+	cleaned clean.Counts // what cleaning counted in it, and in its bullet once block has made it
 }
 
 // format returns the style and display reasons of the runs that take
@@ -130,8 +131,10 @@ func (pg *page) shapeText(v view, box dml.Rect, boxed, hidden bool) {
 	bt := &pg.bt
 	bt.Reset()
 	bt.Flags = clean.Ligatures
+	before := warn.Built(bt)
 	end := func() {
 		cur.text, cur.spans, cur.display = bt.Finish()
+		cur.cleaned, before = warn.Since(bt, before), warn.Built(bt)
 		paras = append(paras, cur)
 	}
 	add := func(text string) {
@@ -148,7 +151,6 @@ func (pg *page) shapeText(v view, box dml.Rect, boxed, hidden bool) {
 				if !spans {
 					st = 0
 				}
-				before := warn.Built(bt)
 				if st != 0 || disp != 0 {
 					h := bt.Open(gofastcore.Span{Style: st, Display: disp})
 					bt.AppendString(text[:i], blocktext.Keep)
@@ -156,7 +158,6 @@ func (pg *page) shapeText(v view, box dml.Rect, boxed, hidden bool) {
 				} else {
 					bt.AppendString(text[:i], blocktext.Keep)
 				}
-				pg.cleaned.Add(warn.Since(bt, before))
 			}
 			if i == len(text) {
 				return
@@ -196,12 +197,17 @@ func (pg *page) shapeText(v view, box dml.Rect, boxed, hidden bool) {
 	}
 	if !bt.Empty() {
 		end()
+	} else {
+		pg.cleaned.Add(warn.Since(bt, before)) // nothing is left of it: no block gives it
 	}
 
 	var made []gofastcore.Block
+	counts := pg.counts[:0] // what cleaning counted in each, counted once it is given
+	defer func() { pg.counts = counts }()
 	for i := range paras {
 		b, ok := pg.block(v, &paras[i], href)
 		if !ok {
+			pg.cleaned.Add(paras[i].cleaned) // nothing is left of it: no block gives it
 			continue
 		}
 		if boxed {
@@ -211,6 +217,7 @@ func (pg *page) shapeText(v view, box dml.Rect, boxed, hidden bool) {
 			b.SetDisplayWhole(gofastcore.DisplayHidden)
 		}
 		made = append(made, b)
+		counts = append(counts, paras[i].cleaned)
 	}
 	if len(made) == 0 {
 		return
@@ -223,11 +230,12 @@ func (pg *page) shapeText(v view, box dml.Rect, boxed, hidden bool) {
 			return
 		}
 	}
-	for _, b := range made {
+	for i, b := range made {
 		if !pg.room.Take(len(b.Text)) {
 			pg.full = true
 			return
 		}
+		pg.cleaned.Add(counts[i])
 		pg.blocks = append(pg.blocks, b)
 	}
 }
@@ -246,9 +254,9 @@ func (pg *page) block(v view, p *para, href string) (gofastcore.Block, bool) {
 		b.Marker = "•"
 		if str, ok := v.rowCell(sPara, p.ix, "BulletStr"); ok && str != "" {
 			m, n := clean.StringCounts([]byte(str), clean.Prose)
-			pg.cleaned.Add(n)
 			if m != "" && len(m) <= 64 {
 				b.Marker = m
+				p.cleaned.Add(n)
 			}
 		}
 	}

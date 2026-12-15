@@ -352,7 +352,7 @@ func (pg *page) sheet(l *layout, rels []opc.Rel, master bool) {
 	for _, name := range pg.damaged {
 		p.note(name, errors.New("damaged"))
 	}
-	l.cmap, l.show, l.phs, l.title = colors, pg.showMaster, pg.phs, pg.cSldName
+	l.cmap, l.show, l.phs, l.title, l.titleCleaned = colors, pg.showMaster, pg.phs, pg.cSldName, pg.nameCleaned
 	l.external, l.programs, l.unread = pg.places.Total(pg.rels)+pg.external, pg.programs, pg.unread
 	l.acts = append([]gofastcore.Block(nil), pg.acts...)
 	// Its own text, from the top down.
@@ -422,8 +422,11 @@ func (pg *page) comments(name string, out []gofastcore.Block) []gofastcore.Block
 		var n clean.Counts
 		b.Text, n = clean.StringCounts(text, clean.Prose)
 		t.Cleaned.Add(n)
-		if who := authors[string(author)]; who != "" {
-			b.Attrs[gofastcore.AttrAuthor] = who
+		if who := authors[string(author)]; who.name != "" {
+			b.Attrs[gofastcore.AttrAuthor] = who.name
+			if b.Text != "" {
+				t.Cleaned.Add(who.cleaned) // counted with each comment that names it
+			}
 		}
 		if len(date) > 0 {
 			b.Attrs[gofastcore.AttrDate] = clean.Label(string(date))
@@ -641,11 +644,18 @@ func placeComments(blocks []gofastcore.Block, own int, targets []target, moves [
 // maxAuthors bounds the authors of comments that are kept.
 const maxAuthors = warn.MaxCommentAuthors
 
+// author is an author of comments: the name, and what cleaning counted
+// in it.
+type author struct {
+	name    string
+	cleaned clean.Counts
+}
+
 // authorNames returns the names of the authors of comments, by the
 // identifier comments refer to them with.
-func (p *presentation) authorNames() map[string]string {
+func (p *presentation) authorNames() map[string]author {
 	p.authorOnce.Do(func() {
-		authors := map[string]string{}
+		authors := map[string]author{}
 		for _, name := range p.authorParts {
 			p.load(name, func(s *xmlscan.Scanner) {
 				for s.Next() != xmlscan.EOF {
@@ -657,9 +667,11 @@ func (p *presentation) authorNames() map[string]string {
 					switch {
 					case !ok1 || !ok2 || len(id) > 64:
 					case len(authors) < maxAuthors:
-						var n clean.Counts
-						authors[string(id)], n = clean.StringCounts(who, clean.Prose)
-						p.lost.Cleaned(n)
+						var a author
+						if a.name, a.cleaned = clean.StringCounts(who, clean.Prose); a.name == "" {
+							p.lost.Cleaned(a.cleaned) // nothing is left of it: no comment gives it
+						}
+						authors[string(id)] = a
 					default:
 						p.lost.Add(warn.CapCommentAuthors, 1)
 					}

@@ -73,7 +73,8 @@ type page struct {
 
 	// A paragraph of a shape's text as it is read: core's builder cleans
 	// it and keeps its text and spans.
-	bt blocktext.Builder
+	bt     blocktext.Builder
+	counts []clean.Counts // of the paragraphs of the shape being read
 }
 
 func (pg *page) reset(ref *pageRef, room *gofastcore.TextBudget) {
@@ -290,14 +291,15 @@ func usePlaces(p *outside.Places, list []*shape, rels map[string]opc.Rel) {
 // description Visio shows for it in the Shapes pane.
 func (pg *page) prompt(blocks []gofastcore.Block, ref *pageRef) []gofastcore.Block {
 	text, n := clean.StringCounts([]byte(ref.prompt), clean.Prose)
-	pg.cleaned.Add(n)
 	if text == "" {
+		pg.cleaned.Add(n) // nothing is left of it: no block gives it
 		return blocks
 	}
 	if !pg.room.Take(len(text)) {
 		pg.full = true
 		return blocks
 	}
+	pg.cleaned.Add(n)
 	return append([]gofastcore.Block{{Kind: gofastcore.KindParagraph, Text: text}}, blocks...)
 }
 

@@ -181,14 +181,15 @@ func match(list []placeholder, ref phRef, byNumber bool) *placeholder {
 // layout is a slide layout or a slide master as the slides that use it
 // need it.
 type layout struct {
-	name   string
-	title  string        // the name the file gives it (p:cSld name)
-	master *layout       // of a layout; nil for a master
-	theme  *theme.Scheme // of the master
-	cmap   dml.ColorMap  // in force for it
-	show   bool          // a layout: the master's shapes show on its slides
-	phs    []placeholder
-	static []gofastcore.Block // its own text, which shows on every slide that uses it
+	name         string
+	title        string        // the name the file gives it (p:cSld name)
+	titleCleaned clean.Counts  // what cleaning counted in title
+	master       *layout       // of a layout; nil for a master
+	theme        *theme.Scheme // of the master
+	cmap         dml.ColorMap  // in force for it
+	show         bool          // a layout: the master's shapes show on its slides
+	phs          []placeholder
+	static       []gofastcore.Block // its own text, which shows on every slide that uses it
 	// sawImage says it has a picture, whether or not pictures are
 	// extracted: a slide that shows it holds a picture then
 	// (part.image_only whatever Options.Images is).
@@ -276,10 +277,11 @@ type group struct {
 
 // props is what is known of the shape being read.
 type props struct {
-	id   int64 // the number animations refer to it by
-	ph   phRef
-	alt  string
-	name string // the name the file gives it, which a chart or a table takes
+	id      int64 // the number animations refer to it by
+	ph      phRef
+	alt     string
+	cleaned clean.Counts // what cleaning counted in alt, counted where a block gives it
+	name    string       // the name the file gives it, which a chart or a table takes
 	// nameOver is how many bytes the name was longer than it is kept.
 	nameOver int64
 	hide     bool
@@ -354,10 +356,11 @@ type page struct {
 	link      func(id []byte) string // set once
 
 	// What the part says of itself.
-	hidden     bool // show="0"
-	showMaster bool
-	cSldName   string        // the name the part gives its shapes (p:cSld name)
-	found      *dml.ColorMap // a colour map the part states
+	hidden      bool // show="0"
+	showMaster  bool
+	cSldName    string        // the name the part gives its shapes (p:cSld name)
+	nameCleaned clean.Counts  // what cleaning counted in it
+	found       *dml.ColorMap // a colour map the part states
 
 	shapes []shape
 	blocks []gofastcore.Block
@@ -404,6 +407,7 @@ type page struct {
 // reset makes the page ready to read a part, or to read it again.
 func (pg *page) reset() {
 	pg.hidden, pg.showMaster, pg.found, pg.cSldName = false, true, nil, ""
+	pg.nameCleaned = clean.Counts{}
 	pg.shapes, pg.blocks, pg.phs = pg.shapes[:0], pg.blocks[:0], nil
 	pg.acts = pg.acts[:0]
 	pg.ids, pg.texts = pg.ids[:0], pg.texts[:0]
@@ -637,9 +641,7 @@ func (pg *page) part() {
 				// The name of a layout or master no slide uses, for
 				// the stored part (Deck.readUnused).
 				if v, ok := s.Attr(xmlscan.NoSpace, "name"); ok && pg.p.storing && pg.sheetRole() {
-					var n clean.Counts
-					pg.cSldName, n = clean.StringCounts(v, clean.Prose)
-					pg.lost.Cleaned(n)
+					pg.cSldName, pg.nameCleaned = clean.StringCounts(v, clean.Prose)
 				}
 			case s.Is(ns.Pres, "clrMapOvr"), s.Is(ns.Pres, "txStyles"):
 				// Read as their content comes.
@@ -927,9 +929,11 @@ func (pg *page) nonVisual(sh *props, alt bool) {
 				sh.name, sh.nameOver = clean.Name(string(v)), warn.Over(string(v))
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "descr"); ok && alt && len(v) > 0 {
-				var n clean.Counts
-				sh.alt, n = clean.StringCounts(v, clean.Prose)
-				pg.text.Cleaned.Add(n)
+				sh.alt, sh.cleaned = clean.StringCounts(v, clean.Prose)
+				if sh.alt == "" {
+					pg.text.Cleaned.Add(sh.cleaned) // nothing is left of it: no block gives it
+					sh.cleaned = clean.Counts{}
+				}
 			}
 		case s.Is(ns.Draw, "hlinkClick"), s.Is(ns.Draw, "hlinkHover"):
 			action, _ := s.Attr(xmlscan.NoSpace, "action")

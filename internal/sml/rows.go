@@ -57,6 +57,7 @@ func (b *Book) Rows(ctx context.Context, index, band int, yield func(gofastcore.
 		// The cells are in the tables now, and the band is done with.
 		sh.cells, sh.hiddenRows, sh.unsorted, sh.nextRow = sh.cells[:0], sh.hiddenRows[:0], false, 0
 		sh.details, sh.detailsUnsorted, sh.blanks = sh.details[:0], false, 0 // shared formulas are kept: a later band may use them
+		sh.reads, sh.once = sh.reads[:0], sh.once.list()
 		if len(blocks) == 0 && !last {
 			return true
 		}

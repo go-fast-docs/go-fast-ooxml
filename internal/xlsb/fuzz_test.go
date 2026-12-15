@@ -40,7 +40,7 @@ func FuzzFormula(f *testing.F) {
 			{Kind: LinkBook, Book: 1, Sheets: []string{"B", "C d"}, Names: []ExternName{{"N", 0}, {"M", 2}, {"L", 5}}},
 			{Kind: LinkAddin, Names: []ExternName{{"F", 0}}}},
 		XTI:    []XTI{{0, 0, 1}, {1, 0, 0}, {2, 0, 0}, {0, -1, 7}, {3, 0, 1}, {3, -2, -2}, {4, -2, -2}, {3, 1, 0}},
-		Tables: func() map[uint32]Table { return map[uint32]Table{1: {"T", []string{"a", "b[", ""}}} },
+		Tables: func() map[uint32]Table { return map[uint32]Table{1: {Name: "T", Columns: []string{"a", "b[", ""}}} },
 		Fields: []string{"x", "y z"}}
 	for _, seed := range [][2][]byte{
 		{{0x1E, 1, 0, 0x1E, 2, 0, 0x03}, nil},

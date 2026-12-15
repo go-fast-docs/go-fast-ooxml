@@ -42,7 +42,6 @@ func (pg *page) chart(sh *props, g *group) {
 	if c == nil {
 		return
 	}
-	pg.text.Cleaned.Add(c.Cleaned)
 	pg.external += c.External
 	pg.fail(opc.RelsName(rel.Target), c.RelsErr, false)
 	pg.fail(opc.RelsName(c.Shapes), c.ShapesRelsErr, false)
@@ -55,6 +54,7 @@ func (pg *page) chart(sh *props, g *group) {
 	at := len(pg.blocks)
 	pg.lost.NameOver(sh.nameOver) // the chart takes the shape's name
 	blocks, taken, cut := c.Blocks(pg.text.Budget, sh.name)
+	pg.text.Cleaned.Add(c.Cleaned)
 	pg.text.Taken += taken
 	for i := range blocks {
 		blocks[i].SetDisplayWhole(sh.reasons)
@@ -101,13 +101,13 @@ func (pg *page) diagram(sh *props, g *group) {
 		return
 	}
 	pg.fail(opc.RelsName(rel.Target), d.RelsErr, false)
-	pg.text.Cleaned.Add(d.Cleaned)
 	pg.external += d.External
 	pg.lost.Merge(&d.Lost)
 	pg.place(sh, g)
 	frame := sh.xfrm.Local().Then(g.m)
 	at := len(pg.blocks)
 	blocks, taken, cut := d.Blocks(pg.text.Budget)
+	pg.text.Cleaned.Add(d.Cleaned)
 	pg.text.Taken += taken
 	for i := range blocks {
 		blocks[i].SetDisplayWhole(sh.reasons)

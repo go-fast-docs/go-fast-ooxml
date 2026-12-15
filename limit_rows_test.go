@@ -119,6 +119,7 @@ func rowsOf(tables []*gofastcore.Table, err error) (int, error) {
 // (limittest.CheckRows). A row took its cells alone before, and a row
 // with no cell nothing.
 func TestRowsTakeTheirCost(t *testing.T) {
+	skipLarge(t)
 	if testing.Short() {
 		t.Skip("reads tables of two million rows")
 	}
@@ -185,6 +186,7 @@ func TestRowsTakeTheirCost(t *testing.T) {
 // that stores the number 1 has a detail with its type and no string,
 // which took nothing before.
 func TestCellDetailsTakeTheirCost(t *testing.T) {
+	skipLarge(t)
 	if testing.Short() {
 		t.Skip("reads sheets of two million cells")
 	}
