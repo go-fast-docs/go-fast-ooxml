@@ -387,7 +387,7 @@ func (b *builder) table(p *plan, declared []declaredTable) {
 			if b.sh.blanks > 0 {
 				// The entries of the row's cells that show nothing.
 				var n int64
-				b.blank, n = b.sh.blankDetails(b.blank[:0], rect{r0: row, r1: row, c0: r.c0, c1: r.c1}, p.number)
+				b.blank, n = b.sh.blankDetails(b.blank[:0], rect{r0: row, r1: row, c0: r.c0, c1: r.c1}, p.number, false)
 				cost += n
 				details += len(b.blank)
 			}
@@ -431,9 +431,11 @@ func (b *builder) table(p *plan, declared []declaredTable) {
 			continue
 		}
 		t.Rows[c.row-part.r0][c.col-part.c0] = c.text
+		b.sh.giveRead(c.read)
 		if detailed {
-			if d, ok := b.sh.cellDetail(c, int(c.row-part.r0), int(c.col-part.c0)); ok {
+			if d, read, ok := b.sh.cellDetail(c, int(c.row-part.r0), int(c.col-part.c0)); ok {
 				t.Cells = append(t.Cells, d)
+				b.sh.giveRead(read)
 			}
 		}
 		if b.owner != nil && id != 0 {
@@ -446,7 +448,7 @@ func (b *builder) table(p *plan, declared []declaredTable) {
 	if n := len(t.Cells); b.sh.blanks > 0 {
 		// The cells that show nothing among those of the table: each
 		// has its entry, its text empty.
-		t.Cells, _ = b.sh.blankDetails(t.Cells, part, p.number)
+		t.Cells, _ = b.sh.blankDetails(t.Cells, part, p.number, true)
 		if len(t.Cells) > n && n > 0 {
 			sort.Slice(t.Cells, func(i, j int) bool {
 				a, c := t.Cells[i], t.Cells[j]

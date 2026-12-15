@@ -53,6 +53,12 @@ func (p *parser) deepTable(emit func(gofastcore.Block)) {
 	deletedAt, hiddenAt := 0, 0
 	row := func(b gofastcore.Block) {
 		if deletedAt > 0 {
+			// Left out, and so is what cleaning counted in it.
+			if p.cell != nil {
+				p.rowCleaned = warn.Less(p.rowCleaned, p.paraCounts)
+			} else {
+				p.r.cleaned = warn.Less(p.r.cleaned, p.paraCounts)
+			}
 			return
 		}
 		if hiddenAt > 0 {
@@ -174,7 +180,7 @@ func (p *parser) plainBox() {
 	from := s.Offset()
 	deletedAt := 0 // the depth of the outermost row deleted that is open, or 0
 	end := func() bool {
-		text := p.clean(line, clean.Prose)
+		text, cleaned := p.clean(line, clean.Prose)
 		line = line[:0]
 		if text == "" {
 			return true
@@ -183,6 +189,7 @@ func (p *parser) plainBox() {
 			s.Abort(warn.ErrText)
 			return false
 		}
+		p.r.cleaned.Add(cleaned)
 		p.produced++
 		p.after = append(p.after, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Loc: p.loc(from)})
 		return true

@@ -41,7 +41,7 @@ func TestFormula(t *testing.T) {
 		XTI: []XTI{{0, 0, 0}, {0, 1, 1}, {0, 0, 1}, {1, 0, 0}, {2, 0, 0}, {0, 2, 2}, {0, 3, 3}, {0, 4, 4}, {0, 5, 5}, {0, 6, 6}, {0, 9, 9},
 			{3, 0, 0}, {3, 1, 1}, {3, 0, 1}, {4, -2, -2}, {3, -2, -2}, {0, 0, 7}, {3, -1, -1}},
 		Tables: func() map[uint32]Table {
-			return map[uint32]Table{7: {"Sales", []string{"Region", "Amount", "Q1", "Q4", "Unit $", "a[b]", ""}}}
+			return map[uint32]Table{7: {Name: "Sales", Columns: []string{"Region", "Amount", "Q1", "Q4", "Unit $", "a[b]", ""}}}
 		},
 	}
 	at := Place{Row: 4, Col: 2} // C5

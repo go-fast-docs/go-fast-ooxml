@@ -34,6 +34,7 @@ type cell struct {
 	row    int32 // from 0
 	col    int32
 	hidden gofastcore.Display // what the file declares about its display, where the cell itself is the reason
+	read   int32              // what cleaning counted in its text (readCounted), or 0
 }
 
 // rect is a rectangle of cells, both corners included.
@@ -50,8 +51,10 @@ type sheet struct {
 	ctx  context.Context
 	part gofastcore.Part
 	name string // the worksheet's part
-	rels map[string]opc.Rel
-	list []opc.Rel
+	// nameCleaned is what cleaning counted in the sheet's name.
+	nameCleaned clean.Counts
+	rels        map[string]opc.Rel
+	list        []opc.Rel
 	// partSize is the size the archive declares for the sheet's part, if
 	// it is read whole as XML, for foreseeing its cells (grow); else 0.
 	partSize int64
@@ -95,9 +98,16 @@ type sheet struct {
 	// late: sheets repeat them.
 	numbers *numfmt.Cache
 
-	noValue  int          // formulas stored without a result
-	cleaned  clean.Counts // control characters taken out, U+0080 to U+009F read as windows-1252
-	unmapped int          // codes of symbol fonts with no character
+	noValue int          // formulas stored without a result
+	cleaned clean.Counts // what cleaning counted in the text given: control characters taken out, U+0080 to U+009F read as windows-1252
+	// What cleaning counted in the texts of cells read and not yet given
+	// (counts.go): reads by number, textRead and formulaRead the numbers
+	// of the text and the formula of the cell being read, and once the
+	// shared strings given.
+	reads                 []cellRead
+	textRead, formulaRead int32
+	once                  given
+	unmapped              int // codes of symbol fonts with no character
 	// unknown counts the automatic numbers of the list items of its
 	// drawings' text that are in a scheme not known (dml.Para.Unknown);
 	// nil where there is none.
@@ -648,6 +658,7 @@ func (sh *sheet) readRow(row int32, preserve bool) (textBytes int64) {
 		sh.isDate = false
 		text, hidden := sh.value(typ, style, raw)
 		if text == "" {
+			sh.giveRead(sh.textRead) // nothing is left of it: no block gives it
 			// A cell that shows nothing: with Options.Cells, a number a
 			// format shows as nothing keeps its type and value.
 			if sh.wb.opts.Cells {
@@ -663,7 +674,7 @@ func (sh *sheet) readRow(row int32, preserve bool) (textBytes int64) {
 		if len(sh.cells) == cap(sh.cells) {
 			sh.grow()
 		}
-		sh.cells = append(sh.cells, cell{text: text, row: row, col: col, hidden: hidden})
+		sh.cells = append(sh.cells, cell{text: text, row: row, col: col, hidden: hidden, read: sh.textRead})
 		if sh.wb.opts.Cells {
 			sh.keepDetail(&sh.cells[len(sh.cells)-1], typ, raw, f, sh.isDate)
 		}
@@ -738,8 +749,10 @@ func known(hasRef, hasStyle bool) int {
 	return n
 }
 
-// value returns what a cell shows, given what it holds.
+// value returns what a cell shows, given what it holds. What cleaning
+// counted in it is kept as sh.textRead.
 func (sh *sheet) value(typ byte, style *cellStyle, raw []byte) (string, gofastcore.Display) {
+	sh.textRead = 0
 	switch typ {
 	case 's':
 		i, ok := atoi(clean.TrimSpaceBytes(raw))
@@ -747,6 +760,12 @@ func (sh *sheet) value(typ byte, style *cellStyle, raw []byte) (string, gofastco
 			return "", 0
 		}
 		text, _ := sh.wb.strings.at(i)
+		if t := sh.wb.strings; t != nil && len(t.dirty) > 0 {
+			if n := t.dirtyOf(i); n != 0 {
+				sh.reads = append(sh.reads, cellRead{shared: n})
+				sh.textRead = int32(len(sh.reads))
+			}
+		}
 		if runs := sh.wb.strings.runs(i); runs != nil {
 			var missing int
 			sh.symbols, missing = fontsOf(sh.symbols[:0], text, runs, style.symbol)
@@ -773,13 +792,13 @@ func (sh *sheet) value(typ byte, style *cellStyle, raw []byte) (string, gofastco
 			var n clean.Counts
 			var missing int
 			sh.symbols, n = cleanRuns(sh.symbols[:0], raw, sh.runs, !sh.bin)
-			sh.cleaned.Add(n)
+			sh.textRead = sh.readCounted(n)
 			out, missing = fontsOf(sh.out[:0], string(sh.symbols), sh.runs, style.symbol)
 			sh.unmapped += missing
 		} else {
 			var n clean.Counts
 			out, n = sh.textOf(sh.out[:0], raw)
-			sh.cleaned.Add(n)
+			sh.textRead = sh.readCounted(n)
 			if style.symbol != symbol.None && (typ == 'i' || typ == 't') && len(out) > 0 {
 				out = append(out[:0], sh.symbolText(style.symbol, out)...)
 			}
@@ -808,7 +827,7 @@ func (sh *sheet) value(typ byte, style *cellStyle, raw []byte) (string, gofastco
 	if err != nil {
 		// Not a number, whatever the cell says: its text.
 		out, n := sh.textOf(sh.out[:0], raw)
-		sh.cleaned.Add(n)
+		sh.textRead = sh.readCounted(n)
 		sh.out = out
 		return sh.text.put(out), 0
 	}

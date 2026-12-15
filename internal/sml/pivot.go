@@ -25,6 +25,7 @@ import (
 // fields, which no cell shows.
 type calcField struct {
 	name, formula string
+	cleaned       clean.Counts // what cleaning counted in its formula, counted where the stored part gives it
 }
 
 // maxCalculated bounds the calculated fields kept from a workbook.
@@ -346,14 +347,13 @@ func (b *Book) xmlSource(target string) (src cacheSource, ok bool) {
 				// values is not wanted here.
 				if f, ok := s.Attr(xmlscan.NoSpace, "formula"); ok {
 					formula, cleaned := clean.StringCounts(f, clean.Prose)
-					b.lost.Cleaned(cleaned)
 					n, _ := s.Attr(xmlscan.NoSpace, "name")
 					switch {
 					case formula == "":
 					case len(b.calculated) >= maxCalculated:
 						b.lost.Add(warn.CapCalculated, 1)
 					default:
-						b.calculated = append(b.calculated, calcField{name: b.lost.Name(string(n)), formula: strings.TrimPrefix(formula, "=")})
+						b.calculated = append(b.calculated, calcField{name: b.lost.Name(string(n)), formula: strings.TrimPrefix(formula, "="), cleaned: cleaned})
 					}
 				}
 				s.Skip()
@@ -436,6 +436,35 @@ type cacheField struct {
 	items  []string
 	pack   byte // 'x' a number of one of items, 'n' a number, 'd' a date, 's' a string
 	source bool // of the source's data, and so in each record (a binary cache)
+	// cleaned is what cleaning counted in its name, and read what it
+	// counted in items, for those that no row has given yet: both are
+	// counted where the table gives them.
+	cleaned clean.Counts
+	read    map[int]clean.Counts
+}
+
+// item is a value of a cache's field that records name by number.
+type item struct{ field, item int }
+
+// keepRead keeps what cleaning counted in the last of the field's items.
+func (f *cacheField) keepRead(n clean.Counts) {
+	if n == (clean.Counts{}) {
+		return
+	}
+	if f.read == nil {
+		f.read = map[int]clean.Counts{}
+	}
+	f.read[len(f.items)-1] = n
+}
+
+// give returns what cleaning counted in the field's item i, once.
+func (f *cacheField) give(i int) clean.Counts {
+	if len(f.read) == 0 {
+		return clean.Counts{}
+	}
+	n := f.read[i]
+	delete(f.read, i)
+	return n
 }
 
 // anyCacheFields is cacheFields for a definition in XML or in records.
@@ -471,6 +500,9 @@ func (b *Book) cacheTable(c pivotCache, room *gofastcore.TextBudget, lost *warn.
 	}
 	if !room.Take(gofastcore.BlockCost + gofastcore.RowCost + gofastcore.CellCost*cols + text) {
 		return block, false, true, damaged
+	}
+	for _, f := range fields {
+		lost.Cleaned(f.cleaned)
 	}
 	rows := [][]string{head}
 	// A row is taken from the budget when it is read: the row, its cells
@@ -511,7 +543,11 @@ func (b *Book) cacheTable(c pivotCache, room *gofastcore.TextBudget, lost *warn.
 					row[j] = f.items[i]
 				}
 			}
-			cut = !add(row)
+			if cut = !add(row); !cut {
+				for j := range fields {
+					lost.Cleaned(fields[j].give(i))
+				}
+			}
 		}
 	}
 	block = gofastcore.Block{Kind: gofastcore.KindTable, Table: &gofastcore.Table{Rows: rows, HeaderRows: 1},
@@ -555,9 +591,7 @@ func (b *Book) cacheFields(target string, lost *warn.Lost, note func(string, err
 				}
 				var f cacheField
 				if v, ok := s.Attr(xmlscan.NoSpace, "name"); ok {
-					var n clean.Counts
-					f.name, n = clean.StringCounts(v, clean.Prose)
-					lost.Cleaned(n)
+					f.name, f.cleaned = clean.StringCounts(v, clean.Prose)
 				}
 				depth := s.Depth()
 				for s.Next() != xmlscan.EOF && s.Depth() >= depth {
@@ -577,7 +611,9 @@ func (b *Book) cacheFields(target string, lost *warn.Lost, note func(string, err
 						continue
 					}
 					items++
-					f.items = append(f.items, b.cacheValue(&s, lost))
+					v, n := b.cacheValue(&s, lost)
+					f.items = append(f.items, v)
+					f.keepRead(n)
 				}
 				fields = append(fields, f)
 			case s.Is(ns.Sheet, "extLst"):
@@ -592,29 +628,27 @@ func (b *Book) cacheFields(target string, lost *warn.Lost, note func(string, err
 }
 
 // cacheValue reads a value of a cache (s, n, b, d, e, m), whose Start
-// token is current, as text.
-func (b *Book) cacheValue(s *xmlscan.Scanner, lost *warn.Lost) string {
+// token is current, as text, with what cleaning counted in it.
+func (b *Book) cacheValue(s *xmlscan.Scanner, lost *warn.Lost) (text string, cleaned clean.Counts) {
 	v, _ := s.Attr(xmlscan.NoSpace, "v")
 	switch string(s.Local()) {
 	case "m":
-		return ""
+		return "", cleaned
 	case "b":
 		if isTrue(v) {
-			return "TRUE"
+			return "TRUE", cleaned
 		}
-		return "FALSE"
+		return "FALSE", cleaned
 	case "n":
 		if f, err := strconv.ParseFloat(string(v), 64); err == nil {
 			out := strconv.AppendFloat(b.raw[:0], f, 'g', 15, 64)
-			return string(out)
+			return string(out), cleaned
 		}
 	case "d":
 		// ISO 8601 already; a date at midnight is a date.
-		return strings.TrimSuffix(lost.Label(string(v)), "T00:00:00")
+		return strings.TrimSuffix(lost.Label(string(v)), "T00:00:00"), cleaned
 	}
-	t, n := clean.StringCounts(v, clean.Prose)
-	lost.Cleaned(n)
-	return t
+	return clean.StringCounts(v, clean.Prose)
 }
 
 // cacheRecords reads a records part, handing each record to add as a
@@ -626,12 +660,15 @@ func (b *Book) cacheRecords(target string, fields []cacheField, add func([]strin
 		return false, err
 	}
 	defer closer.Close()
+	var items []item // those of a row that cleaning counted something in
 	for {
 		for s.Next() != xmlscan.EOF {
 			if s.Kind() != xmlscan.Start || !s.Is(ns.Sheet, "r") {
 				continue
 			}
 			row := make([]string, len(fields))
+			var cleaned clean.Counts // counted if the row is given
+			items = items[:0]
 			i := 0
 			depth := s.Depth()
 			for s.Next() != xmlscan.EOF && s.Depth() >= depth {
@@ -643,9 +680,14 @@ func (b *Book) cacheRecords(target string, fields []cacheField, add func([]strin
 						// A value of the field's shared items, by number.
 						if v, ok := intAttr(&s, "v"); ok && v >= 0 && v < len(fields[i].items) {
 							row[i] = fields[i].items[v]
+							if len(fields[i].read) > 0 {
+								items = append(items, item{i, v})
+							}
 						}
 					} else {
-						row[i] = b.cacheValue(&s, lost)
+						var n clean.Counts
+						row[i], n = b.cacheValue(&s, lost)
+						cleaned.Add(n)
 					}
 				}
 				i++
@@ -653,6 +695,10 @@ func (b *Book) cacheRecords(target string, fields []cacheField, add func([]strin
 			if !add(row) {
 				return true, s.Err()
 			}
+			for _, it := range items {
+				cleaned.Add(fields[it.field].give(it.item))
+			}
+			lost.Cleaned(cleaned)
 		}
 		if !b.wb.pkg.Again(closer) {
 			break

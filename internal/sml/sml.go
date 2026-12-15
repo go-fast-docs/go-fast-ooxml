@@ -77,6 +77,9 @@ type sheetRef struct {
 	hidden bool
 	target string // its part; empty if the workbook does not say
 	kind   string // the ending of its relationship type
+	// cleaned is what cleaning counted in its name, counted with the part
+	// that has the name (unit.SheetCleaned).
+	cleaned clean.Counts
 }
 
 // maxSheets bounds the sheets of a workbook that are listed at all.
@@ -100,11 +103,10 @@ type Book struct {
 	lateMu      sync.Mutex
 	lateDamaged []string
 	lateBudget  bool
-	external    int          // links to other workbooks and files
-	cleaned     clean.Counts // what cleaning the shared strings counted
-	stringsFull bool         // the shared strings were cut off at their limit
-	unreadNames int          // formulas a binary workbook keeps outside its sheets (defined names, calculated fields) not read back
-	linkParts   []linkPart   // the parts of a binary workbook's links to other files
+	external    int        // links to other workbooks and files
+	stringsFull bool       // the shared strings were cut off at their limit
+	unreadNames int        // formulas a binary workbook keeps outside its sheets (defined names, calculated fields) not read back
+	linkParts   []linkPart // the parts of a binary workbook's links to other files
 
 	// What the workbook stores and shows on no sheet (stored.go).
 	names       []definedName
@@ -260,13 +262,11 @@ func Open(pkg *opc.Package, main string, opts *gofastcore.Options, cfg Config) *
 		switch {
 		case ns.IsRel(rel.Type, ns.RelSharedStrings):
 			var full bool
-			var n clean.Counts
 			if bin {
-				loadBin(rel.Target, func(r *xlsb.Reader) { wb.strings, n, full = readBinaryStrings(r, wb.styles) })
+				loadBin(rel.Target, func(r *xlsb.Reader) { wb.strings, full = readBinaryStrings(r, wb.styles) })
 			} else {
-				load(rel.Target, func(s *xmlscan.Scanner) { wb.strings, n, full = readStrings(s, wb.styles.hasSymbolFont()) })
+				load(rel.Target, func(s *xmlscan.Scanner) { wb.strings, full = readStrings(s, wb.styles.hasSymbolFont()) })
 			}
-			b.cleaned.Add(n)
 			b.stringsFull = b.stringsFull || full
 		}
 	}
@@ -298,9 +298,7 @@ func (b *Book) readBook(main string, byID map[string]opc.Rel, load func(string, 
 					if bytes.Contains(v, []byte("_x")) {
 						v = unescape(nil, v)
 					}
-					var n clean.Counts
-					ref.name, n = clean.StringCounts(v, clean.Prose)
-					b.docLost.Cleaned(n)
+					ref.name, ref.cleaned = clean.StringCounts(v, clean.Prose)
 				}
 				if v, ok := s.Attr(xmlscan.NoSpace, "state"); ok {
 					ref.hidden = string(v) == "hidden" || string(v) == "veryHidden"
@@ -386,6 +384,7 @@ func (sh *sheet) result() *unit.Result {
 		Actions:  sh.actions,
 		Limited:  sh.budget || sh.capped || sh.cut != "" && sh.cut != "cancelled",
 		Unknown:  sh.unknown,
+		Sheet:    sh.sheetCleaned(),
 	}}
 }
 
@@ -399,7 +398,16 @@ func (b *Book) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	if b.stringsFull {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, "the shared strings are cut off at 4 GiB; cells that use later ones are empty")
 	}
-	out = append(out, b.docLost.Warnings()...)
+	// What cleaning counted in the names of the sheets read, with the
+	// other names and values, and in the shared strings the sheets give.
+	var lost warn.Lost
+	lost.Merge(&b.docLost)
+	for _, t := range tallies {
+		if t.Sheet != nil {
+			lost.Cleaned(t.Sheet.Name)
+		}
+	}
+	out = append(out, lost.Warnings()...)
 	out = append(out, warn.Package(b.wb.pkg)...)
 	unread := map[string]int{}
 	if b.unreadNames > 0 {
@@ -445,7 +453,7 @@ func (b *Book) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	if msg := names.Message(warn.DamagedOne, warn.DamagedMany); msg != "" {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged, msg)
 	}
-	warn.Cleaned(add, b.cleaned, "the shared strings")
+	warn.Cleaned(add, b.wb.strings.given(tallies), "the shared strings")
 	if w, ok := unit.UnknownSchemes(tallies); ok {
 		out = append(out, w)
 	}
@@ -474,7 +482,7 @@ func (wb *workbook) sheet(ctx context.Context, index int, ref sheetRef, budget b
 // readable is false for a sheet with no cells to read: one that is
 // missing, a chart, a dialog, or one the limit was reached before.
 func (wb *workbook) start(ctx context.Context, index int, ref sheetRef, budget bool) (sh *sheet, readable bool) {
-	sh = &sheet{wb: wb, ctx: ctx, name: ref.target, budget: budget, unread: map[string]int{}}
+	sh = &sheet{wb: wb, ctx: ctx, name: ref.target, nameCleaned: ref.cleaned, budget: budget, unread: map[string]int{}}
 	sh.numbers = numfmt.NewCache(cachedNumbers)
 	sh.bin = ref.target != "" && binary(wb.pkg, ref.target)
 	sh.room = gofastcore.TextBudgetFrom(ctx)

@@ -18,7 +18,6 @@ func (sh *sheet) chart(name string, out []placed, row, col int32, frame string, 
 	if c == nil {
 		return out, false
 	}
-	sh.cleaned.Add(c.Cleaned)
 	sh.external += c.External
 	sh.noteErr(opc.RelsName(name), c.RelsErr)
 	sh.noteErr(opc.RelsName(c.Shapes), c.ShapesRelsErr)
@@ -30,6 +29,7 @@ func (sh *sheet) chart(name string, out []placed, row, col int32, frame string, 
 	sh.lost.Merge(&c.Lost)
 	c.InWorkbook = true // its series name this workbook's cells
 	blocks, _, cut := c.Blocks(sh.room, frame)
+	sh.cleaned.Add(c.Cleaned)
 	for _, b := range blocks {
 		if unseen {
 			b.SetDisplayWhole(gofastcore.DisplayHidden)
@@ -52,10 +52,10 @@ func (sh *sheet) diagram(name string, rels map[string]opc.Rel, pal *dml.Palette,
 		return out, false
 	}
 	sh.noteErr(opc.RelsName(name), d.RelsErr)
-	sh.cleaned.Add(d.Cleaned)
 	sh.external += d.External
 	sh.lost.Merge(&d.Lost)
 	blocks, _, cut := d.Blocks(sh.room)
+	sh.cleaned.Add(d.Cleaned)
 	for _, b := range blocks {
 		if unseen {
 			b.SetDisplayWhole(gofastcore.DisplayHidden)

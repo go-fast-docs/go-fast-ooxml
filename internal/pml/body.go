@@ -301,6 +301,7 @@ func (pg *page) pic(g *group) {
 			// the picture's place and its display reasons.
 			b.Loc.BBox = bbox(&sh)
 			b.Display = sh.reasons
+			pg.text.Cleaned.Add(sh.cleaned)
 		}
 	}
 	if pg.role == roleSlide {

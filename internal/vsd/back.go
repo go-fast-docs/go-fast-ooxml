@@ -137,7 +137,8 @@ func (pg *page) background(blocks []gofastcore.Block, ref *pageRef, part *gofast
 // comment is a comment on a page.
 type comment struct {
 	author, date, text string
-	shape              int64 // the shape it is on, or -1 for the page
+	shape              int64        // the shape it is on, or -1 for the page
+	cleaned            clean.Counts // what cleaning counted in text
 }
 
 // maxCommentAuthors bounds the authors of comments that are kept.
@@ -176,9 +177,10 @@ func (d *drawing) readComments() {
 						text = append(text, s.Text()...)
 					}
 				}
-				var cleaned clean.Counts
-				c.text, cleaned = clean.StringCounts(text, clean.Prose)
-				d.lost.Cleaned(cleaned)
+				c.text, c.cleaned = clean.StringCounts(text, clean.Prose)
+				if c.text == "" {
+					d.lost.Cleaned(c.cleaned) // nothing is left of it: no page gives it
+				}
 				if c.text != "" && n < warn.MaxComments {
 					d.comments[page] = append(d.comments[page], c)
 					n++
@@ -217,6 +219,7 @@ func (pg *page) comments(blocks []gofastcore.Block, id int64, own int) []gofastc
 			pg.full = true
 			break
 		}
+		pg.cleaned.Add(c.cleaned)
 		if end, ok := pg.ends[c.shape]; ok && c.shape >= 0 && end > 0 && end <= own {
 			placed = append(placed, anchored{at: end, block: b})
 			continue

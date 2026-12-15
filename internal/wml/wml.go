@@ -49,6 +49,10 @@ type note struct {
 	date   string
 	rest   []gofastcore.Block  // pictures and notes inside it, given after it
 	loc    gofastcore.Location // its element's bytes in its part
+	// What cleaning counted in its text and rest, and in author and date,
+	// which are given with its text: counted where a reference gives the
+	// note.
+	cleaned, signed clean.Counts
 }
 
 // furnitureRef is a header or footer part, as a section names it or, with
@@ -304,7 +308,9 @@ func extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcor
 	// them (each section of a document may have parts of its own that say
 	// the same).
 	given := map[string]bool{} // the texts given, by kind, and whether shown
-	once := func(blocks []gofastcore.Block, kind gofastcore.Kind) []gofastcore.Block {
+	once := func(name string, kind gofastcore.Kind) []gofastcore.Block {
+		cleaned := r.cleaned
+		blocks := r.readFurniture(name, kind, off(name))
 		var key strings.Builder
 		key.WriteString(kind.String())
 		hidden := len(blocks) > 0
@@ -317,8 +323,11 @@ func extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcor
 		switch {
 		case len(blocks) == 0:
 		case given[k+"\x00shown"]:
-			return nil // the same text, shown already
+			// The same text, shown already: not given, nor counted.
+			r.cleaned = cleaned
+			return nil
 		case hidden && given[k+"\x00hidden"]:
+			r.cleaned = cleaned
 			return nil
 		case hidden:
 			given[k+"\x00hidden"] = true
@@ -329,7 +338,7 @@ func extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcor
 	}
 	for _, f := range r.furniture {
 		if f.header {
-			r.part.Blocks = append(r.part.Blocks, once(r.readFurniture(f.name, gofastcore.KindHeader, off(f.name)), gofastcore.KindHeader)...)
+			r.part.Blocks = append(r.part.Blocks, once(f.name, gofastcore.KindHeader)...)
 		}
 	}
 	if len(r.part.Blocks) == 0 {
@@ -339,7 +348,7 @@ func extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcor
 	}
 	for _, f := range r.furniture {
 		if !f.header {
-			r.part.Blocks = append(r.part.Blocks, once(r.readFurniture(f.name, gofastcore.KindFooter, off(f.name)), gofastcore.KindFooter)...)
+			r.part.Blocks = append(r.part.Blocks, once(f.name, gofastcore.KindFooter)...)
 		}
 	}
 	// What is typed in the separators of the notes, after the footers.
@@ -479,13 +488,17 @@ func (r *reader) readNotes(name, element string) map[int]note {
 			if element == "comment" {
 				author, _ := s.Attr(ns.Word, "author")
 				date, _ := s.Attr(ns.Word, "date")
-				n.author, n.date = p.clean(author, clean.Prose), p.clean(date, clean.Trim)
+				var on clean.Counts
+				n.author, n.signed = p.clean(author, clean.Prose)
+				n.date, on = p.clean(date, clean.Trim)
+				n.signed.Add(on)
 			}
 			// Its paragraphs and tables are its text. A picture in it,
 			// and a note of its own (text a tracked change removed, a
 			// field's code), are blocks of their own after it, as in a
 			// header: they are not lines of its text.
 			var blocks []gofastcore.Block
+			cleaned := r.cleaned
 			p.container(func(b gofastcore.Block) {
 				switch b.Kind {
 				case gofastcore.KindImage, gofastcore.KindNote, gofastcore.KindFootnote:
@@ -497,6 +510,11 @@ func (r *reader) readNotes(name, element string) map[int]note {
 			n.text, n.spans, n.hidden = join(blocks)
 			n.loc = p.loc(at)
 			p.after = p.after[:0]
+			if n.text != "" || len(n.rest) > 0 {
+				// Counted where a reference gives the note, if one does.
+				n.cleaned = warn.Less(r.cleaned, cleaned)
+				r.cleaned = cleaned
+			}
 			notes[id] = n
 		}
 	})
@@ -881,7 +899,7 @@ func (b *Body) Read(ctx context.Context, index int) *unit.Result {
 	unread, active, damaged := extract(ctx, b.pkg, b.main, b.opts, doc, b.Pages)
 	res := &unit.Result{Part: doc.Parts[0]}
 	res.Unread, res.Programs, res.Actions, res.FormMacros, res.Damaged = unread, active.DDE, active.Actions, active.FormMacros, damaged
-	res.MacroButtons, res.ScriptLinks, res.PrintFields = active.MacroButtons, active.ScriptLinks, active.PrintFields
+	res.MacroButtons, res.ScriptLinks, res.PrintFields = int32(active.MacroButtons), active.ScriptLinks, int32(active.PrintFields)
 	res.Warnings, res.Children = doc.Warnings, doc.Children
 	res.Limited = res.Part.Has(gofastcore.WarnLimitExceeded)
 	return res
@@ -908,9 +926,9 @@ func (b *Body) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 			unread[kind] += n
 		}
 		active += t.Programs
-		buttons += t.MacroButtons
+		buttons += int(t.MacroButtons)
 		scripts += t.ScriptLinks
-		prints += t.PrintFields
+		prints += int(t.PrintFields)
 	}
 	// A form field that runs a macro and a MACROBUTTON field are each a
 	// field that runs a macro. The w:hyperlink elements to a script are

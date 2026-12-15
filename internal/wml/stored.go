@@ -98,7 +98,9 @@ func (b *Body) readStored(ctx context.Context) *unit.Result {
 					label := p.Lost.Name(string(name))
 					val, _ := s.Attr(ns.Word, "val")
 					value, n := clean.StringCounts(val, clean.Prose)
-					p.Lost.Cleaned(n)
+					if value == "" {
+						p.Lost.Cleaned(n) // nothing is left of it: no block gives it
+					}
 					text := label + ": " + value
 					switch {
 					case value == "" && label == "":
@@ -111,8 +113,10 @@ func (b *Body) readStored(ctx context.Context) *unit.Result {
 					// Its place: the bytes of its element (w:docVar) in
 					// the settings part.
 					s.Skip()
-					p.Add(gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Loc: b.pkg.PartLoc(b.settings, at, s.Offset()),
-						Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredDocumentVariable, gofastcore.AttrName: label}})
+					if p.Add(gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Loc: b.pkg.PartLoc(b.settings, at, s.Offset()),
+						Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredDocumentVariable, gofastcore.AttrName: label}}) && value != "" {
+						p.Lost.Cleaned(n)
+					}
 				}
 				if !b.pkg.Again(c) {
 					break

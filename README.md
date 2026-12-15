@@ -339,15 +339,20 @@ with warnings that say what could not.
   only when the rows are read. Where a row's cells make several tables
   (tables side by side), each takes its 48 bytes for the row when it is
   made, and the rows read can be more than the limit has room for: the
-  tables are made one after another within the limit, one made while
-  there is room keeps every row read, the one there is no more room
-  for is cut off, and any made after it is left out ("the table is cut
+  tables are made one after another within the limit, in the order in
+  which they are given (by their first cells, from the top of the sheet,
+  then from the left), one made while there is room keeps every row
+  read, the one there is no more room for is cut off, and any after it
+  is left out, so what a limit leaves of a sheet's tables is their
+  beginning, with no hole in it ("the table is cut
   off after its row 82; reading stopped inside a table, which has its
   rows up to row 113; ..."). go-fast-xml ends these sentences with the
   bytes of input left unread; this library counts no such figure (a
   sheet's rows are all read before its tables are made) and ends them
-  with what is cut off, as it did. A chart's table, the building blocks
-  of the stored part and a Visio page keep their own sentences.
+  with what is cut off, as it did. A chart's table is taken row by row
+  too, after its block with its name and the ranges of its columns, and
+  one that is cut keeps the rows that fit. A chart's table, the building
+  blocks of the stored part and a Visio page keep their own sentences.
   The targets of links count as text does,
   each time a link is written: one address may be linked to any number of
   times. An address is kept whole up to 8 KiB. The other limits are in
@@ -512,9 +517,29 @@ with warnings that say what could not.
   the document properties ("the document properties"), of a workbook's
   shared strings ("the shared strings") and of names and values its
   parts share ("names and values": the names of sheets, number formats,
-  the authors of comments); the stored part of the custom properties
-  ("the custom properties"), of a template's building blocks ("the
-  building blocks") and of the rest it holds ("names and values"). Not
+  the names of a presentation's sections); the stored part of the custom
+  properties ("the custom properties"), of a template's building blocks
+  ("the building blocks") and of the rest it holds ("names and values").
+  **Only text that is given is counted, where it is given**, as in
+  go-fast-msbin: what a limit leaves out is not (a paragraph that does
+  not fit, the rows of a table past the cut, the cells of a sheet that
+  no table gives), nor is what the file holds and no block gives (a note
+  no text refers to, a table row a tracked change deleted, a header
+  given already), and of a text cut at its bound (a field's code, a
+  formula) only the part given is. The name of the author of a Word
+  or PowerPoint comment is counted with each comment that gives it. A shared string of a workbook
+  is counted once for the document, where a cell that is given first
+  gives it, however many cells do; a formula, which has the names it
+  uses in its text, with each cell that gives it, one shared by several
+  cells too. Counted though the blocks may not hold it: text that
+  cleaning left nothing of, for which no block is given; a number
+  format's code, where the workbook's formats are read; a custom
+  property's name and value, when the file is opened, where the text
+  limit leaves the block out; and the texts of a chart that gives a
+  block, where the limit cuts its table. Not counted, though given: the
+  text a slide takes from its layout and master, and a printed page from
+  the notes and handout masters, and what a Visio page takes from its
+  background pages. Not
   counted, though read by the same rule: a name or an address kept
   through go-fast-core's bounded functions (`clean.Label`, `clean.Name`,
   `clean.Address`: the name of a part, of a shape, of a form field, a

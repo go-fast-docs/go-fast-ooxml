@@ -103,6 +103,7 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 	defer c.Close()
 	room := p.Room()
 	var head []string
+	var headed clean.Counts  // what cleaning counted in head
 	keys := map[string]int{} // a column's attribute name to its place
 	var rows [][]string
 	started, stop := false, false
@@ -126,6 +127,7 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 			return false
 		}
 		rows = append(rows, head)
+		p.Lost.Cleaned(headed)
 		return true
 	}
 	for {
@@ -151,7 +153,7 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 				}
 				keys[string(key)] = len(head)
 				h, n := clean.StringCounts(label, clean.Prose)
-				p.Lost.Cleaned(n)
+				headed.Add(n)
 				head = append(head, p.Lost.Label(h))
 				s.Skip()
 			case s.Is(ns.ADORow, "row"):
@@ -165,6 +167,7 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 				}
 				row := make([]string, len(head))
 				n := gofastcore.RowCost
+				var cleaned clean.Counts // in the row, counted once it is given
 				for i := 0; i < s.NumAttr(); i++ {
 					space, local, value := s.AttrAt(i)
 					if space != xmlscan.NoSpace {
@@ -173,7 +176,7 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 					if j, ok := keys[string(local)]; ok {
 						var n clean.Counts
 						row[j], n = clean.StringCounts(value, clean.Prose)
-						p.Lost.Cleaned(n)
+						cleaned.Add(n)
 					}
 				}
 				for _, x := range row {
@@ -192,6 +195,7 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 					continue
 				}
 				rows = append(rows, row)
+				p.Lost.Cleaned(cleaned)
 			}
 		}
 		if !d.pkg.Again(c) {

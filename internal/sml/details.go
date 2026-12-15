@@ -34,6 +34,7 @@ type detail struct {
 	// table is the number of that table, 0 while none has it
 	// (claimBlanks).
 	table int32
+	read  int32 // what cleaning counted in its formula (readCounted), or 0
 }
 
 // sharedFormula is the first cell of a shared formula: its formula, and
@@ -41,6 +42,7 @@ type detail struct {
 type sharedFormula struct {
 	text     string
 	row, col int32
+	cleaned  counts32 // what cleaning counted in it, in each cell that has it
 }
 
 // Bounds on what a sheet keeps of formulas.
@@ -77,7 +79,7 @@ func (sh *sheet) formulaOf(s *xmlscan.Scanner, row, col int32) string {
 		rowInput = isTrue(v)
 	}
 	sh.fbuf = s.AppendText(sh.fbuf[:0])
-	text := verbatim(sh.fbuf, &sh.lost)
+	text := sh.formulaCounted(verbatim(sh.fbuf, &sh.lost))
 	switch {
 	case isShared:
 		if !shared {
@@ -88,13 +90,14 @@ func (sh *sheet) formulaOf(s *xmlscan.Scanner, row, col int32) string {
 				sh.shared = map[int]sharedFormula{}
 			}
 			if len(sh.shared) < maxShared {
-				sh.shared[si] = sharedFormula{text, row, col}
+				sh.shared[si] = sharedFormula{text, row, col, sh.countsOf(sh.formulaRead)}
 			} else {
 				sh.lost.Add(warn.CapSharedFormulas, 1)
 			}
 			return text
 		}
 		if m, ok := sh.shared[si]; ok {
+			sh.formulaRead = sh.readCounted(m.cleaned.counts())
 			return formula.Shift(m.text, int(row-m.row), int(col-m.col))
 		}
 		return text
@@ -118,8 +121,8 @@ func (sh *sheet) formulaOf(s *xmlscan.Scanner, row, col int32) string {
 // (clean.Verbatim: valid UTF-8, no control characters but line breaks
 // and tabs, a code point from U+0080 to U+009F read as the windows-1252
 // character of its value); nothing else is changed, and nothing is
-// trimmed. What cleaning counted goes to lost (Lost.Cleaned), which says
-// it with the sheet's or the workbook's.
+// trimmed. What cleaning counted is returned, to be counted where the
+// formula is given.
 //
 // The bound is on what is given. The text is cut to it where a character
 // starts, so that the cut makes no character U+FFFD and counts none as
@@ -128,17 +131,26 @@ func (sh *sheet) formulaOf(s *xmlscan.Scanner, row, col int32) string {
 // character of three), so what is past the bound after cleaning is cut
 // too (warn.CleanBounded), and what cleaning did is counted of the text
 // given. A formula cut is counted once.
-func verbatim(b []byte, lost *warn.Lost) string {
+func verbatim(b []byte, lost *warn.Lost) (string, clean.Counts) {
 	cut := len(b) > maxFormula
 	if cut {
 		b = charset.CutUTF8(b, maxFormula)
 	}
 	s, n, over := warn.CleanBounded(b, clean.Verbatim, maxFormula)
-	lost.Cleaned(n)
 	if cut || over > 0 {
 		lost.Add(warn.CapFormula, 1)
 	}
-	return s
+	return s, n
+}
+
+// formulaCounted returns f, the formula of the cell being read, and keeps
+// what cleaning counted in it as sh.formulaRead, for its detail.
+func (sh *sheet) formulaCounted(f string, n clean.Counts) string {
+	sh.formulaRead = sh.readCounted(n)
+	if f == "" {
+		sh.giveRead(sh.formulaRead) // nothing is left of it: no block gives it
+	}
+	return f
 }
 
 // keepDetail records what a cell just added holds besides its text, if
@@ -147,6 +159,9 @@ func verbatim(b []byte, lost *warn.Lost) string {
 // in sh.pending.
 func (sh *sheet) keepDetail(c *cell, typ byte, raw []byte, f string, date bool) {
 	d := detail{at: pos{c.row, c.col}, formula: f}
+	if f != "" {
+		d.read = sh.formulaRead
+	}
 	switch typ {
 	case 'n':
 		d.typ = gofastcore.CellNumber
@@ -226,8 +241,9 @@ func (sh *sheet) detailFrom(r rect) int {
 // blankDetails appends to dst the entries in the rows and columns of r of
 // the cells that show nothing and are of the table with the given number,
 // in order, placed from r's first cell, and returns what they take from
-// the text budget. The details are sorted.
-func (sh *sheet) blankDetails(dst []gofastcore.CellDetail, r rect, table int32) ([]gofastcore.CellDetail, int64) {
+// the text budget. give says that a block gives them: they are counted
+// then. The details are sorted.
+func (sh *sheet) blankDetails(dst []gofastcore.CellDetail, r rect, table int32, give bool) ([]gofastcore.CellDetail, int64) {
 	if sh.blanks == 0 {
 		return dst, 0
 	}
@@ -237,7 +253,10 @@ func (sh *sheet) blankDetails(dst []gofastcore.CellDetail, r rect, table int32) 
 		if !d.blank || d.table != table || d.at.col < r.c0 || d.at.col > r.c1 {
 			continue
 		}
-		e, _ := sh.cellDetail(&cell{row: d.at.row, col: d.at.col}, int(d.at.row-r.r0), int(d.at.col-r.c0)) // with its link
+		if give {
+			sh.giveRead(d.read)
+		}
+		e, _, _ := sh.cellDetail(&cell{row: d.at.row, col: d.at.col}, int(d.at.row-r.r0), int(d.at.col-r.c0)) // with its link
 		dst = append(dst, e)
 		bytes += int64(gofastcore.DetailCost + len(e.Href) + len(e.Formula) + len(e.Value))
 	}
@@ -383,16 +402,17 @@ func (sh *sheet) hrefOf(row, col int32) string {
 }
 
 // cellDetail returns the entry of Table.Cells for the cell c, placed at
-// r, c of its table, and whether it has one.
-func (sh *sheet) cellDetail(c *cell, r, col int) (gofastcore.CellDetail, bool) {
-	out := gofastcore.CellDetail{Row: r, Col: col}
+// r, c of its table, what cleaning counted in its formula (giveRead), and
+// whether it has an entry.
+func (sh *sheet) cellDetail(c *cell, r, col int) (out gofastcore.CellDetail, read int32, ok bool) {
+	out = gofastcore.CellDetail{Row: r, Col: col}
 	if sh.wb.opts.Spans && (sh.linkAt != nil || sh.links != nil) {
 		out.Href = sh.hrefOf(c.row, c.col)
 	}
 	if d := sh.detailOf(pos{c.row, c.col}); d != nil {
-		out.Formula, out.Type, out.Value = d.formula, d.typ, d.value
+		out.Formula, out.Type, out.Value, read = d.formula, d.typ, d.value, d.read
 	}
-	return out, out.Href != "" || out.Formula != "" || out.Type != gofastcore.CellUnset
+	return out, read, out.Href != "" || out.Formula != "" || out.Type != gofastcore.CellUnset
 }
 
 // detailBytes is what the entry of a cell takes from the text budget
@@ -401,7 +421,7 @@ func (sh *sheet) detailBytes(c *cell) (int64, bool) {
 	if len(sh.details) == 0 && sh.linkAt == nil && sh.links == nil {
 		return 0, false
 	}
-	d, ok := sh.cellDetail(c, 0, 0)
+	d, _, ok := sh.cellDetail(c, 0, 0)
 	if !ok {
 		return 0, false
 	}

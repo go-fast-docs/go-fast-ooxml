@@ -14,9 +14,10 @@ import (
 // choiceList is a drop-down list a sheet declares for some of its cells: a
 // data validation of type list.
 type choiceList struct {
-	ranges []rect
-	source string // the list as written: "\"a,b,c\"", or a reference or formula
-	arrow  bool   // the drop-down arrow is shown
+	ranges  []rect
+	source  string       // the list as written: "\"a,b,c\"", or a reference or formula
+	arrow   bool         // the drop-down arrow is shown
+	cleaned clean.Counts // what cleaning counted in names the source gives (a binary workbook), beside its text
 }
 
 const (
@@ -30,8 +31,9 @@ const (
 // when a cell it is for is selected (promptTitle, prompt) and its error
 // message when what is typed is refused (errorTitle, error).
 type validationMessage struct {
-	ranges []rect
-	texts  [4]string // in the order of validationAttrs
+	ranges  []rect
+	texts   [4]string       // in the order of validationAttrs
+	cleaned [4]clean.Counts // what cleaning counted in each
 }
 
 // validationAttrs are the attributes of a validation that hold text.
@@ -48,8 +50,9 @@ func (sh *sheet) readValidation(s *xmlscan.Scanner) {
 	for i, name := range validationAttrs {
 		if v, ok := s.Attr(xmlscan.NoSpace, name); ok && len(v) > 0 {
 			text, n := trimmedText(nil, v)
-			sh.cleaned.Add(n)
-			msg.texts[i] = clean.TrimSpace(string(text))
+			if msg.texts[i], msg.cleaned[i] = clean.TrimSpace(string(text)), n; msg.texts[i] == "" {
+				sh.cleaned.Add(n) // nothing is left of it: no block gives it
+			}
 			said = said || msg.texts[i] != ""
 		}
 	}
@@ -161,9 +164,10 @@ func (sh *sheet) choices() []placed {
 	for i := range sh.lists {
 		v := &sh.lists[i]
 		text, n := listText(sh.out[:0], v.source)
+		n.Add(v.cleaned)
 		sh.out = text
-		sh.cleaned.Add(n)
 		if len(text) == 0 {
+			sh.cleaned.Add(n) // nothing is left of it: no block gives it
 			continue
 		}
 		var where strings.Builder
@@ -183,6 +187,7 @@ func (sh *sheet) choices() []placed {
 			}
 			break
 		}
+		sh.cleaned.Add(n)
 		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: string(text), Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteChoices}}
 		b.Loc.Range = where.String()
 		if !v.arrow || sh.allHidden(v.ranges, cols) {
@@ -220,6 +225,7 @@ func (sh *sheet) choices() []placed {
 				sh.messages = nil
 				return out
 			}
+			sh.cleaned.Add(m.cleaned[i])
 			b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text,
 				Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, "attribute": validationAttrs[i]}}
 			b.Loc.Range = where

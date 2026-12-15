@@ -200,9 +200,9 @@ func (s Source) Macros(ctx context.Context, pkg *opc.Package, p *Part) {
 		}
 		for _, m := range project.Modules {
 			code, n := clean.StringCounts([]byte(m.Code), clean.Verbatim)
-			p.Lost.Cleaned(n)
 			code = strings.TrimRight(code, "\n")
 			if code == "" {
+				p.Lost.Cleaned(n) // nothing is left of it: no block gives it
 				// No source text (removed, so that only the compiled
 				// code runs, or none at all): not read, and said so.
 				if p.Unread == nil {
@@ -217,6 +217,7 @@ func (s Source) Macros(ctx context.Context, pkg *opc.Package, p *Part) {
 				gofastcore.AttrStored: gofastcore.StoredMacro, gofastcore.AttrName: p.Lost.Name(m.Name)}, Language: "vba"}) {
 				return
 			}
+			p.Lost.Cleaned(n)
 		}
 		p.cut = p.cut || project.Cut
 	}
@@ -230,9 +231,10 @@ func (s Source) XML(ctx context.Context, pkg *opc.Package, p *Part) {
 		if p.Full() || ctx.Err() != nil {
 			return
 		}
-		text, cut, err := customXML(pkg, name, p.room.Left(), &p.Lost)
+		text, cleaned, cut, err := customXML(pkg, name, p.room.Left(), &p.Lost)
 		p.note(name, err)
 		if text == "" {
+			p.Lost.Cleaned(cleaned) // nothing is left of it: no block gives it
 			continue
 		}
 		label := p.Lost.Label(path.Base(pkg.Written(name)))
@@ -242,6 +244,7 @@ func (s Source) XML(ctx context.Context, pkg *opc.Package, p *Part) {
 		if !p.Add(b) {
 			return
 		}
+		p.Lost.Cleaned(cleaned)
 		p.cut = p.cut || cut
 	}
 }
@@ -259,17 +262,20 @@ func (s Source) AfterEnd(pkg *opc.Package, p *Part) {
 		msg = "1 byte follows the end of the zip archive"
 	}
 	text, n := clean.StringCounts(data, clean.Prose)
-	p.Lost.Cleaned(n)
 	switch {
 	case !utf8.Valid(data):
 		msg += "; they are not text"
-	case text != "":
+	case text == "":
+		p.Lost.Cleaned(n) // nothing is left of it: no block gives it
+	default:
 		if int64(len(data)) < total {
 			msg += fmt.Sprintf("; the first %d are read", len(data))
 			p.Lost.Add(warn.CapTrailing, total-int64(len(data)))
 		}
-		p.Add(gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text,
-			Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredAfterEnd}})
+		if p.Add(gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text,
+			Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredAfterEnd}}) {
+			p.Lost.Cleaned(n)
+		}
 	}
 	p.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputTrailingData, msg)
 }
@@ -441,12 +447,13 @@ var scanOptions = &xmlscan.Options{Spaces: ns.Spaces, DeepNames: true}
 // element with text of its own, its name, a colon and the text. Attribute
 // values are not read: a part that keeps its data in them (the schema of
 // a document library, say) gives little or nothing. At most about room
-// bytes are given; cut says there was more.
-func customXML(pkg *opc.Package, name string, room int64, lost *warn.Lost) (text string, cut bool, err error) {
+// bytes are given; cut says there was more, and cleaned is what cleaning
+// counted in the text given.
+func customXML(pkg *opc.Package, name string, room int64, lost *warn.Lost) (text string, cleaned clean.Counts, cut bool, err error) {
 	var s xmlscan.Scanner
 	c, err := pkg.Scan(name, &s, scanOptions)
 	if err != nil {
-		return "", false, err
+		return "", cleaned, false, err
 	}
 	defer c.Close()
 	var sb strings.Builder
@@ -460,15 +467,16 @@ func customXML(pkg *opc.Package, name string, room int64, lost *warn.Lost) (text
 				own = append(own, s.Text()...)
 			case xmlscan.End:
 				value, n := clean.StringCounts(own, clean.Prose)
-				lost.Cleaned(n)
 				own = own[:0]
 				if value == "" {
+					cleaned.Add(n)
 					continue
 				}
 				local := lost.Name(string(s.Local()))
 				if int64(sb.Len()+len(local)+len(value)+3) > room {
-					return sb.String(), true, s.Err()
+					return sb.String(), cleaned, true, s.Err()
 				}
+				cleaned.Add(n)
 				if sb.Len() > 0 {
 					sb.WriteByte('\n')
 				}
@@ -481,5 +489,5 @@ func customXML(pkg *opc.Package, name string, room int64, lost *warn.Lost) (text
 			break
 		}
 	}
-	return sb.String(), false, s.Err()
+	return sb.String(), cleaned, false, s.Err()
 }

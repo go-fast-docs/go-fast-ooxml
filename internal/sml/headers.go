@@ -21,9 +21,10 @@ import (
 
 // pageText is a header or footer of a sheet.
 type pageText struct {
-	kind   gofastcore.Kind
-	text   string
-	hidden bool // the sheet does not use it: an even page's where odd and even pages do not differ
+	kind    gofastcore.Kind
+	text    string
+	cleaned clean.Counts // what cleaning counted in it, counted where a block gives it
+	hidden  bool         // the sheet does not use it: an even page's where odd and even pages do not differ
 	// from and end are the bytes of its element in the sheet's part.
 	from, end int64
 }
@@ -73,9 +74,10 @@ func (sh *sheet) readHeaderFooter(s *xmlscan.Scanner) {
 			sh.raw = append(sh.raw[:0], unescape(tmp[:0], sh.raw)...)
 		}
 		text, n := clean.StringCounts([]byte(headercode.Text(string(sh.raw))), clean.Prose)
-		sh.cleaned.Add(n)
-		if t.text, t.end = text, s.Offset(); t.text != "" {
+		if t.text, t.cleaned, t.end = text, n, s.Offset(); t.text != "" {
 			sh.pageTexts = append(sh.pageTexts, t)
+		} else {
+			sh.cleaned.Add(n) // nothing is left of it: no block gives it
 		}
 	}
 }
@@ -94,6 +96,7 @@ func (sh *sheet) pageBlocks(kind gofastcore.Kind) []gofastcore.Block {
 			}
 			break
 		}
+		sh.cleaned.Add(t.cleaned)
 		// Its place: the bytes of its element (oddHeader, firstFooter)
 		// in the sheet's part.
 		b := gofastcore.Block{Kind: kind, Text: t.text, Loc: sh.wb.pkg.PartLoc(sh.name, t.from, t.end)}

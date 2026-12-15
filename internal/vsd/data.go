@@ -40,18 +40,19 @@ func (pg *page) shapeData(v view, box dml.Rect, boxed bool) {
 	t := &gofastcore.Table{Rows: make([][]string, 0, len(rows))}
 	cost := gofastcore.BlockCost
 	hidden := false
+	var cleaned clean.Counts // in the rows, counted once the table is given
 	for _, r := range rows {
 		label, _ := r.cell("Label")
 		value, _ := r.cell("Value")
 		l, n := clean.StringCounts([]byte(label), clean.Prose)
-		pg.cleaned.Add(n)
+		cleaned.Add(n)
 		if l == "" {
 			// A row with no label is known by its name.
 			l, n = clean.StringCounts([]byte(r.name), clean.Prose)
-			pg.cleaned.Add(n)
+			cleaned.Add(n)
 		}
 		x, n := clean.StringCounts([]byte(value), clean.Prose)
-		pg.cleaned.Add(n)
+		cleaned.Add(n)
 		if inv, _ := r.cell("Invisible"); inv == "1" || strings.EqualFold(inv, "true") {
 			i := len(t.Rows)
 			if n := len(t.Display); n > 0 && t.Display[n-1].Row+t.Display[n-1].RowSpan == i {
@@ -73,6 +74,7 @@ func (pg *page) shapeData(v view, box dml.Rect, boxed bool) {
 		pg.full = true
 		return
 	}
+	pg.cleaned.Add(cleaned)
 	b := gofastcore.Block{Kind: gofastcore.KindTable, Table: t,
 		Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredShapeData}}
 	if hidden {

@@ -502,6 +502,11 @@ func table(group []*series, hidden bool, cut *bool) Table {
 // for in full keeps the rows that fit; cut reports that the budget ran
 // out. taken is what the blocks given take.
 func (c *Chart) Blocks(budget *gofastcore.TextBudget, name string) (blocks []gofastcore.Block, taken int64, cut bool) {
+	defer func() {
+		if cut && len(blocks) == 0 {
+			c.Cleaned = clean.Counts{} // no block gives any of its text
+		}
+	}()
 	if c.Title != "" {
 		n := gofastcore.BlockCost + len(c.Title)
 		if !budget.Take(n) {

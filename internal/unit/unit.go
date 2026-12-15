@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 )
@@ -37,7 +38,8 @@ type Tally struct {
 	// clicked; ScriptLinks, its HYPERLINK fields whose address runs a
 	// script (javascript:, vbscript:); PrintFields, its PRINT fields,
 	// which send code to the printer.
-	External, Programs, Actions, FormMacros, MacroButtons, ScriptLinks, PrintFields int
+	External, Programs, Actions, FormMacros, ScriptLinks int
+	MacroButtons, PrintFields                            int32 // a Tally is no larger for having Sheet
 	// Rels is the part's relationships, which name the files embedded
 	// in it.
 	Rels []opc.Rel
@@ -63,6 +65,18 @@ type Tally struct {
 	// written in digits; nil where there is none. The document says
 	// them once, of its parts in their order (UnknownSchemes).
 	Unknown *numbering.UnknownFormats
+	// Sheet is what cleaning counted in what a workbook's sheet gives
+	// that is said on the document; nil where it counted nothing.
+	Sheet *SheetCleaned
+}
+
+// SheetCleaned is what cleaning counted in what a sheet gives and the
+// document says, once for all its parts (internal/sml).
+type SheetCleaned struct {
+	Name clean.Counts // in the sheet's name
+	// Given are the shared strings the sheet gives that cleaning changed:
+	// each is counted once for the document.
+	Given []int32
 }
 
 // UnknownSchemes is the document's warning of the automatic numbers its
