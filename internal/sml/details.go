@@ -1,10 +1,10 @@
 package sml
 
 import (
-	"github.com/go-fast-docs/go-fast-core/charset"
 	"sort"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/formula"

@@ -3,13 +3,13 @@ package sml
 import (
 	"bytes"
 	"context"
-	"github.com/go-fast-docs/go-fast-core/numbering"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/numfmt"
 	"github.com/go-fast-docs/go-fast-core/symbol"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"

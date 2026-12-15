@@ -2558,11 +2558,10 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 	// not; their text is taken paragraph by paragraph. The room is taken
 	// row by row as the rows are read (a table read whole has taken
 	// BlockCost, RowCost for each row and CellCost for each cell of its
-	// grid). Where the
-	// document has no room for a row, that row is left out, whole, the
-	// table is given with the rows before it, and the reading ends
-	// there. A grid far larger than its cells is written as text below,
-	// and is charged for no more than a grid that is not.
+	// grid). Where the document has no room for a row, that row is left
+	// out, whole, the table is given with the rows before it, and the
+	// reading ends there. A grid far larger than its cells is written as
+	// text below, and is charged for no more than a grid that is not.
 	fit := warn.RowFit{Budget: p.r.text, Sparse: 4096}
 	cut := false
 	end := int64(-1) // where the last row kept ends, for a table that is cut

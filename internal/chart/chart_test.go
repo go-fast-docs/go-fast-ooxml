@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 	"strings"
 	"testing"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/limittest"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ooxmltest"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
 const (

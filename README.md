@@ -306,11 +306,12 @@ with warnings that say what could not.
   text, every row of a table 48, every cell of a table 16, empty or not,
   and every cell's detail (`Table.Cells`) 24 besides its strings (core's
   `BlockCost`, `RowCost`, `CellCost` and `DetailCost`): a file decides
-  how many there are as freely as how long a string is. **A table the limit ends in keeps the rows read whole.** A
-  table's room is taken row by row as its rows are read (a table read
-  whole has taken 128 bytes, 48 for each row and 16 for each cell of its
-  grid, besides its text). In a Word document and on a slide the row being read when
-  the limit is reached is left out, a row being whole or not there at
+  how many there are as freely as how long a string is. **A table the
+  limit ends in keeps the rows read whole.** A table's room is taken
+  row by row as its rows are read (a table read whole has taken 128
+  bytes, 48 for each row and 16 for each cell of its grid, besides its
+  text). In a Word document and on a slide the row being read when the
+  limit is reached is left out, a row being whole or not there at
   all, and the table is given with the rows before it; the warning says
   after which row, in go-fast-xml's words: "the limit on text
   (Limits.MaxTextBytes) was reached; the table is cut off after its row
@@ -539,9 +540,10 @@ with warnings that say what could not.
   notes, each number of a label of several ("3.1)" is two): a numbered
   paragraph that counts in its list and gives no label (one with no
   text, a title) is not. The body says it once, of all its labels; the
-  stored part says it of a template's building blocks. The labels
-  of a table row that is not given (the row the text limit is reached
-  in, a row deleted with its change tracked) are not counted. The automatic numbers of DrawingML's list items
+  stored part says it of a template's building blocks. The labels of a
+  table row that is not given (the row the text limit is reached in, a
+  row deleted with its change tracked) are not counted. The automatic
+  numbers of DrawingML's list items
   (`a:buAutoNum`) are flagged the same way: in the text of a slide's
   shapes and of the shapes on a sheet, the only DrawingML text whose
   items are given their label. 19 of the 41 schemes are written as they

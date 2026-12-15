@@ -1,10 +1,10 @@
 package wml
 
 import (
-	"github.com/go-fast-docs/go-fast-core/clean"
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 )

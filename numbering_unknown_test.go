@@ -2,11 +2,11 @@ package gofastooxml_test
 
 import (
 	"fmt"
-	"github.com/go-fast-docs/go-fast-core/numbering"
 	"strings"
 	"testing"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ooxmltest"
 )
 
