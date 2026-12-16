@@ -1,6 +1,7 @@
 package opc
 
 import (
+	"maps"
 	"sync"
 
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -114,15 +115,21 @@ func (r *Replaced) Take(from *Replaced) {
 	}
 }
 
-// With returns what was counted in all parts, in r and in also together.
-func (r *Replaced) With(also *Replaced) Counts {
+// Copy adds what from counted to r.
+func (r *Replaced) Copy(from *Replaced) {
+	from.mu.Lock()
+	n := maps.Clone(from.n)
+	from.mu.Unlock()
+	for name, c := range n {
+		r.Add(name, c)
+	}
+}
+
+// TotalOf returns what was counted in all parts, in all of rs together.
+func TotalOf(rs ...*Replaced) Counts {
 	var all Replaced
-	for _, one := range []*Replaced{r, also} {
-		one.mu.Lock()
-		for name, c := range one.n {
-			all.Add(name, c)
-		}
-		one.mu.Unlock()
+	for _, r := range rs {
+		all.Copy(r)
 	}
 	return all.Total()
 }

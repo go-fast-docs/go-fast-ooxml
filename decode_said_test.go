@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -454,6 +456,186 @@ func TestLimitOfPassesAtOnce(t *testing.T) {
 			}
 			if t.Failed() {
 				return
+			}
+		}
+	}
+}
+
+// chain is a file with another embedded in it, that with another, and so
+// on: kinds names them from the outermost. The innermost has long text. A
+// "box" is a file of another library, which knows nothing of this one's
+// readings.
+func chain(kinds ...string) []byte {
+	data := ooxmltest.Docx(strings.Repeat(ooxmltest.Para("Some words of the innermost document"), 3000)).Bytes()
+	for _, kind := range slices.Backward(kinds) {
+		if kind == "box" {
+			data = append([]byte("BOX "), data...)
+			continue
+		}
+		p, from, main := ooxmltest.Docx(ooxmltest.Para("outer")), "word/document.xml", "word/document.xml"
+		if kind == "pptx" {
+			p = ooxmltest.Pptx(ooxmltest.Slide{Shapes: ooxmltest.TextShape(2, 10, 10, 300, 50, "one")}, ooxmltest.Slide{Shapes: ooxmltest.TextShape(2, 10, 10, 300, 50, "two")})
+			from, main = "ppt/slides/slide1.xml", "ppt/presentation.xml"
+		}
+		withStored(p, main)
+		member := path.Dir(main) + "/embeddings/e.bin"
+		p.Rel(from, ooxmltest.RelPackage, "/"+member)
+		p.AddBytes(member, "application/octet-stream", data)
+		data = p.Bytes()
+		switch kind {
+		case "flat":
+			data, _ = ooxmltest.FlatOPC(data)
+		case "locked":
+			data = ooxmltest.Encrypt(data, "s3cret", ooxmltest.Encryption{SpinCount: 10})
+		}
+	}
+	return data
+}
+
+// The files of a chain, each embedded in the one before, are each read
+// twice at most when a limit is met, with any number of workers: not
+// twice by every file they are in.
+func TestChainReadTwiceAtMost(t *testing.T) {
+	for _, kinds := range [][]string{
+		{"docx"},
+		{"docx", "docx", "docx", "docx", "docx", "docx", "docx", "docx"},
+		{"docx", "pptx", "docx", "pptx", "docx", "pptx", "docx"},
+		{"pptx", "docx", "docx", "pptx", "pptx", "docx", "docx"},
+		{"docx", "flat", "docx", "flat", "docx"},
+		{"docx", "box", "docx", "box", "docx", "box", "docx"},
+		{"locked", "locked", "locked", "locked"},
+	} {
+		data := chain(kinds...)
+		for _, limits := range []gofastcore.Limits{
+			{MaxDepth: 20, MaxTextBytes: 60_000},
+			{MaxDepth: 20, MaxDecodedBytes: int64(3*len(data) + 200_000)},
+		} {
+			var want string
+			for _, workers := range []int{1, 2, 8} {
+				var mu sync.Mutex
+				calls := map[int]int{} // by depth
+				opts := &gofastcore.Options{Workers: workers, Password: "s3cret", Limits: limits}
+				opts.Child = func(ctx context.Context, name, mime string, r io.ReaderAt, size int64, o *gofastcore.Options) (*gofastcore.Document, error) {
+					mu.Lock()
+					calls[o.Depth]++
+					mu.Unlock()
+					var head [4]byte
+					if r.ReadAt(head[:], 0); string(head[:]) == "BOX " {
+						doc := gofastcore.New("box")
+						doc.Children = []*gofastcore.Document{o.ExtractChild(ctx, "inner", "", io.NewSectionReader(r, 4, size-4), size-4)}
+						return doc, nil
+					}
+					return gofastooxml.Extract(ctx, r, size, o)
+				}
+				doc, err := extractData(t.Context(), data, opts)
+				if err != nil {
+					t.Fatal(kinds, err)
+				}
+				if workers == 1 {
+					want = jsonOf(t, doc)
+					if !strings.Contains(want, gofastcore.WarnLimitExceeded) {
+						t.Errorf("%v, %+v: no limit was met", kinds, limits)
+					}
+				} else if jsonOf(t, doc) != want {
+					t.Errorf("%v, %+v: %d workers give another document than one", kinds, limits, workers)
+				}
+				for depth, n := range calls {
+					if most := min(workers, 2); n > most {
+						t.Errorf("%v, %+v, %d workers: the file at depth %d was read %d times, want %d at most", kinds, limits, workers, depth, n, most)
+					}
+				}
+			}
+		}
+	}
+}
+
+// A document says what was found in its own parts, not what reading other
+// parts of the same File found before; File.Warnings says all of it.
+func TestDocumentSaysItsOwn(t *testing.T) {
+	data := oddSheets()
+	for name, o := range map[string]gofastcore.Options{
+		"cut before the odd sheets": {Limits: gofastcore.Limits{MaxDecodedBytes: 600_000}},
+		"a range without them":      {Parts: gofastcore.PartRange{First: 1, Last: 1}},
+		"the first part alone":      {Limits: gofastcore.Limits{MaxParts: 1}},
+	} {
+		for _, workers := range []int{1, 4} {
+			opts := o
+			opts.Workers = workers
+			alone, err := extractData(t.Context(), data, &opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := gofastooxml.OpenBytes(data, &opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for number := 2; number <= 7; number++ {
+				if _, err := f.Part(t.Context(), number); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 {
+				doc, err := f.Document(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if a, b := jsonOf(t, alone), jsonOf(t, doc); a != b {
+					t.Errorf("%s, %d workers: after Part(2) to Part(7)\n%.1500s\nalone\n%.1500s", name, workers, b, a)
+				}
+			}
+			if ws := (gofastcore.Part{Warnings: f.Warnings()}); !ws.Has(gofastcore.WarnInputRepaired) {
+				t.Errorf("%s, %d workers: File.Warnings no longer says what Part(2) to Part(7) found: %v", name, workers, ws.Warnings)
+			}
+		}
+	}
+}
+
+// Rows within a loop over Parts and the loop leave each other alone: each
+// has the limit on decoded bytes to itself.
+func TestRowsWithinParts(t *testing.T) {
+	data := limitedDocs(t)["xlsx"]
+	for _, workers := range []int{1, 4} {
+		for limit := int64(2000); limit < 40_000; limit += 1000 {
+			opts := &gofastcore.Options{Workers: workers, Limits: gofastcore.Limits{MaxDecodedBytes: limit}}
+			rows := func(f *gofastooxml.File) string {
+				var doc gofastcore.Document
+				for part, err := range f.Rows(t.Context(), 3, 10) {
+					if err != nil {
+						return err.Error()
+					}
+					doc.Parts = append(doc.Parts, part)
+				}
+				return jsonOf(t, &doc)
+			}
+			parts := func(f *gofastooxml.File, within func()) string {
+				var doc gofastcore.Document
+				for part, err := range f.Parts(t.Context()) {
+					if err != nil {
+						return err.Error()
+					}
+					doc.Parts = append(doc.Parts, part)
+					within()
+				}
+				return jsonOf(t, &doc)
+			}
+			var files [3]*gofastooxml.File
+			for i := range files {
+				var err error
+				if files[i], err = gofastooxml.OpenBytes(data, opts); err != nil {
+					break
+				}
+			}
+			if files[2] == nil {
+				continue // the limit is too small to open it
+			}
+			wantParts, wantRows := parts(files[0], func() {}), rows(files[1])
+			got := parts(files[2], func() {
+				if got := rows(files[2]); got != wantRows {
+					t.Errorf("%d workers, limit %d: Rows within a loop over Parts gives\n%.500s\nalone\n%.500s", workers, limit, got, wantRows)
+				}
+			})
+			if got != wantParts {
+				t.Errorf("%d workers, limit %d: Parts with Rows within the loop gives\n%.500s\nalone\n%.500s", workers, limit, got, wantParts)
 			}
 		}
 	}

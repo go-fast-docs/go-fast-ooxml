@@ -48,8 +48,10 @@ import (
 // over one pass: one call of Document, Part or Children, or one run
 // through Parts or Rows. Passes that run at the same time share what is
 // read of the file, and one that meets a limit then reads its parts again
-// by itself: they are cut where they would have been alone. Only the files
-// embedded in them may be given more of Limits.MaxDecodedBytes than alone.
+// by itself: they are cut where they would have been alone. Rows, which
+// reads nothing twice, shares nothing: while another pass runs it opens
+// the file again for itself. Only the files embedded in the parts may be
+// given more of Limits.MaxDecodedBytes than alone.
 type File struct {
 	e         Extractor
 	opts      gofastcore.Options
@@ -73,7 +75,7 @@ type File struct {
 	sess     *session            // the reading in use
 	clean    bool                // no limit has cut it short, so it can be used again
 	tallies  map[int]*unit.Tally // what the parts read so far found out, by index
-	replaced opc.Replaced        // what the scanners read as U+FFFD in the readings before sess
+	replaced opc.Replaced        // what the scanners read as U+FFFD in the readings other than sess
 	over     bool                // the decompression budget ran out when the file was opened
 	// What the latest pass over the parts took, which the files embedded
 	// in them cannot have (Children): of the text, and of the
@@ -88,17 +90,48 @@ type File struct {
 // session is one opening of the package: its archive, with its
 // decompression budget, and the format's reader on it.
 type session struct {
-	pkg      *opc.Package
-	src      unit.Source
-	replaced opc.Replaced // what its scanners read as U+FFFD, since the latest pass began
+	pkg *opc.Package
+	src unit.Source
+	// What its scanners read as U+FFFD, until the latest pass began and
+	// since.
+	before, replaced opc.Replaced
 
-	// Under File.mu: the passes that use it now; whether more than one
-	// has since it was last free; whether one has it to itself, to read
-	// embedded files; and whether what it counted is to be forgotten, as
-	// the one pass that used it begins again on another.
-	users                 int
-	shared, alone, forget bool
+	// Under File.mu: the passes that use it now; whether a pass has used
+	// it; whether more than one has since it was last free; whether one
+	// has it to itself; and whether what it counted is to be forgotten,
+	// as the one pass that used it begins again on another.
+	users                       int
+	used, shared, alone, forget bool
 }
+
+// reading is what the context tells a file embedded in a document of the
+// reading of the parts it is read in (File.pass).
+type reading struct {
+	// inOrder: it is the second reading, and the last, which reads
+	// everything in it in order, as the one worker does that reads the
+	// document. No limit has any of it read again.
+	inOrder bool
+	// givenUp: a limit was met in an embedded file, which was read by
+	// several workers. All of the document is read again in order, the
+	// embedded file with it, which therefore is not read again before.
+	givenUp atomic.Bool
+	// cancel ends the reading: what it would still find is not wanted,
+	// and has the whole of the limits each embedded file gave back.
+	cancel context.CancelFunc
+}
+
+// giveUp says that a limit was met, and ends the reading.
+func (r *reading) giveUp() {
+	r.givenUp.Store(true)
+	r.cancel()
+}
+
+// readingKey is the context key of the reading.
+type readingKey struct{}
+
+// errReadAgain is the error of an embedded file that is not read to its
+// end, as the document it is in is read again.
+var errReadAgain = fmt.Errorf("gofastooxml: a limit was reached; the file is read again with the document that embeds it: %w", gofastcore.ErrLimitExceeded)
 
 // mark notes in res, just read, whether the decompression budget has run
 // out, which the package knows whether or not a reader took notice, and
@@ -429,43 +462,65 @@ func (f *File) NumParts() int { return f.parts }
 // It is empty for other formats.
 func (f *File) Sheets() []Sheet { return append([]Sheet(nil), f.sheets...) }
 
+// How a pass uses a reading (acquire).
+type sharing int
+
+const (
+	shared sharing = iota // with the passes that run at the same time
+	alone                 // with none
+	unused                // with none, nor any before
+)
+
 // acquire returns a reading to make a pass with: the one in use if no
-// limit has cut it short and no pass has it to itself, otherwise a new
-// one, since what a reading keeps after meeting a limit is what the limit
-// left of it. The limits count from here, unless another pass is using
-// it. The caller releases it.
-func (f *File) acquire(ctx context.Context) (*session, error) {
+// limit has cut it short, no pass has it to itself and how allows it,
+// otherwise a new one, since what a reading keeps after meeting a limit
+// is what the limit left of it. The limits count from here, unless
+// another pass is using it. used says that one has. The caller releases
+// it.
+func (f *File) acquire(ctx context.Context, how sharing) (sess *session, used bool, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if !f.clean || f.sess.alone || f.spent(f.sess) {
-		sess, err := f.open(false)
-		if err != nil {
-			return nil, f.r.explain(ctx, err)
+	sess = f.sess
+	usable := f.clean && !sess.alone && !f.spent(sess)
+	if !usable || how != shared && sess.users > 0 || how == unused && sess.used {
+		if sess, err = f.open(false); err != nil {
+			return nil, false, f.r.explain(ctx, err)
 		}
-		f.use(sess, true)
+		if !usable {
+			f.use(sess, true)
+		} // else the one in use stays so, for other passes
 	}
-	if f.sess.users == 0 {
+	if sess.users == 0 {
 		// What was counted until now stays counted if this pass gives
 		// the session up.
-		f.replaced.Take(&f.sess.replaced)
-		f.sess.src.Begin()
+		sess.before.Take(&sess.replaced)
+		sess.src.Begin()
 	}
-	f.join(f.sess)
-	return f.sess, nil
+	sess.alone = how != shared
+	used = sess.used
+	f.join(sess)
+	return sess, used, nil
 }
 
-// use puts sess in the place of the reading in use, whose counts are kept
-// unless they are to be forgotten. The caller holds f.mu.
+// use puts sess in the place of the reading in use, whose counts are
+// kept. The caller holds f.mu.
 func (f *File) use(sess *session, clean bool) {
-	if !f.sess.forget {
-		f.replaced.Take(&f.sess.replaced)
-	}
+	f.keep(f.sess)
 	f.sess, f.clean = sess, clean
+}
+
+// keep has the File count what sess did, unless that is to be forgotten.
+func (f *File) keep(sess *session) {
+	f.replaced.Copy(&sess.before)
+	if !sess.forget {
+		f.replaced.Copy(&sess.replaced)
+	}
 }
 
 // join counts one more pass that uses sess; the caller holds f.mu.
 func (f *File) join(sess *session) {
 	sess.users++
+	sess.used = true
 	sess.shared = sess.shared || sess.users > 1
 }
 
@@ -476,7 +531,10 @@ func (f *File) release(sess *session) {
 	}
 	f.mu.Lock()
 	if sess.users--; sess.users == 0 {
-		sess.shared = false
+		sess.shared, sess.alone = false, false
+	}
+	if sess != f.sess {
+		f.keep(sess)
 	}
 	f.mu.Unlock()
 }
@@ -496,7 +554,7 @@ func (f *File) disturbed(sess *session) bool {
 func (f *File) apart(sess *session, tallies []*unit.Tally, cost int64) (_ *session, done func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	own := sess
+	own, was := sess, sess.alone
 	if sess.users > 1 {
 		if !slices.ContainsFunc(tallies, func(t *unit.Tally) bool { return len(t.Rels) > 0 }) {
 			return sess, func() {} // nothing will be read
@@ -505,16 +563,16 @@ func (f *File) apart(sess *session, tallies []*unit.Tally, cost int64) (_ *sessi
 		if err != nil {
 			return sess, func() {} // the file can no longer be read, which reading them says
 		}
-		own = fresh
+		own, was = fresh, false
 	}
 	own.alone = true
 	own.src.Begin()
 	own.pkg.Restore(own.pkg.Budget() - cost)
 	return own, func() {
 		f.mu.Lock()
-		own.alone = false
-		if f.sess != own {
-			f.replaced.Take(&own.replaced)
+		own.alone = was
+		if own != sess {
+			sess.replaced.Copy(&own.replaced)
 		}
 		f.mu.Unlock()
 	}
@@ -584,14 +642,29 @@ func (f *File) kind() string {
 // nothing behind: what it found is its own and goes with it, and what
 // was taken of the limits is given back (attempt).
 //
+// A document that embeds this file may be in either of the two readings
+// itself (reading). In the first, this file is not read again but the
+// document told to be; in the second it is read in order at once. So the
+// files of a chain, each embedded in the one before, are read twice at
+// most, however long it is, and not twice at every step.
+//
+// document says that the parts are a document's, which is to say only
+// what was found in them: where they are not all the file has, or a limit
+// is met, they are read on a reading no other pass has used.
+//
 // The caller releases the session returned, with an error too; cost is
 // what the parts took of the decompression budget.
-func (f *File) pass(ctx context.Context, selected []int, window int, yield func(index int, res *unit.Result) bool) (used *session, cost int64, err error) {
-	sess, err := f.acquire(ctx)
+func (f *File) pass(ctx context.Context, selected []int, window int, document bool, yield func(index int, res *unit.Result) bool) (used *session, cost int64, err error) {
+	how := shared
+	if document && len(selected) < f.parts {
+		how = unused
+	}
+	sess, before, err := f.acquire(ctx, how)
 	if err != nil {
 		return nil, 0, err
 	}
 	whole, text := ctx, gofastcore.TextBudgetFrom(ctx)
+	outer, _ := whole.Value(readingKey{}).(*reading)
 	ctx, keep, undo := f.attempt(whole)
 	// What the parts take of the text the document may hold, and of the
 	// bytes it may decompress, is not there for the files they embed,
@@ -630,6 +703,10 @@ func (f *File) pass(ctx context.Context, selected []int, window int, yield func(
 		sess.forget = !sess.shared
 		f.mu.Unlock()
 		undo()
+		if outer != nil && !outer.inOrder {
+			outer.giveUp()
+			return nil, 0, errReadAgain
+		}
 		fresh, err := f.inOrder(whole, selected, handed, yield)
 		return fresh, 0, err
 	}
@@ -638,7 +715,7 @@ func (f *File) pass(ctx context.Context, selected []int, window int, yield func(
 		workers = runtime.GOMAXPROCS(0)
 	}
 	workers = min(workers, len(selected))
-	if workers <= 1 {
+	if workers <= 1 || outer != nil && outer.inOrder {
 		limited := false
 		for _, index := range selected {
 			res := sess.src.Read(ctx, index)
@@ -648,7 +725,7 @@ func (f *File) pass(ctx context.Context, selected []int, window int, yield func(
 			limited = limited || res.Limited || sess.src.Limited() || f.spent(sess)
 			if limited {
 				f.spoil(sess)
-				if f.disturbed(sess) {
+				if f.disturbed(sess) || document && before {
 					return again()
 				}
 			}
@@ -668,6 +745,9 @@ func (f *File) pass(ctx context.Context, selected []int, window int, yield func(
 	// nothing cut, and so were those before it, so a reading in order
 	// would have given the same; when a limit is met, the parts not yet
 	// handed on are read again in order.
+	first := &reading{}
+	ctx, first.cancel = context.WithCancel(context.WithValue(ctx, readingKey{}, first))
+	defer first.cancel()
 	n := len(selected)
 	results := make([]*unit.Result, n)
 	ready := make([]chan struct{}, n)
@@ -715,14 +795,12 @@ func (f *File) pass(ctx context.Context, selected []int, window int, yield func(
 		select {
 		case <-ready[k]:
 		case <-ctx.Done():
-			finish()
-			return sess, 0, ctx.Err()
 		}
-		if err := ctx.Err(); err != nil {
+		if err := ctx.Err(); err != nil && !first.givenUp.Load() {
 			finish()
 			return sess, 0, err
 		}
-		if limited.Load() || sess.src.Limited() || f.spent(sess) {
+		if limited.Load() || first.givenUp.Load() || sess.src.Limited() || f.spent(sess) {
 			finish()
 			f.spoil(sess)
 			return again()
@@ -754,7 +832,7 @@ func (f *File) inOrder(ctx context.Context, selected []int, handed int, yield fu
 	f.join(sess)
 	f.mu.Unlock()
 	sess.src.Begin()
-	ctx, keep, _ := f.attempt(ctx)
+	ctx, keep, _ := f.attempt(context.WithValue(ctx, readingKey{}, &reading{inOrder: true}))
 	defer keep()
 	for k, index := range selected {
 		res := sess.src.Read(ctx, index)
@@ -918,7 +996,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	}
 	pictures := once{}
 	var tallies []*unit.Tally
-	sess, cost, err := f.pass(ctx, selected, 0, func(index int, res *unit.Result) bool {
+	sess, cost, err := f.pass(ctx, selected, 0, true, func(index int, res *unit.Result) bool {
 		pictures.keep(&res.Part)
 		doc.Parts = append(doc.Parts, res.Part)
 		res.Tally.Part = int32(res.Part.Number)
@@ -938,7 +1016,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	if past > 0 {
 		ws = append(ws, objectsPast(past))
 	}
-	warnAll(doc, oneEach(append(f.decodeSaid(ws, tallies, over), f.replacedWarnings()...)))
+	warnAll(doc, oneEach(append(f.decodeSaid(ws, tallies, over), replacedWarnings(opc.TotalOf(&sess.before, &sess.replaced))...)))
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -992,7 +1070,7 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 		}
 		pictures := once{}
 		stopped := false
-		sess, _, err := f.pass(ctx, selected, 4*workers, func(index int, res *unit.Result) bool {
+		sess, _, err := f.pass(ctx, selected, 4*workers, false, func(index int, res *unit.Result) bool {
 			pictures.keep(&res.Part)
 			res.Tally.Part = int32(res.Part.Number)
 			tally := res.Tally
@@ -1019,7 +1097,7 @@ func (f *File) Part(ctx context.Context, number int) (gofastcore.Part, error) {
 		return gofastcore.Part{}, err
 	}
 	var part gofastcore.Part
-	sess, _, err := f.pass(ctx, []int{number - 1}, 1, func(index int, res *unit.Result) bool {
+	sess, _, err := f.pass(ctx, []int{number - 1}, 1, false, func(index int, res *unit.Result) bool {
 		part = res.Part
 		res.Tally.Part = int32(res.Part.Number)
 		tally := res.Tally
@@ -1061,28 +1139,33 @@ func (f *File) Part(ctx context.Context, number int) (gofastcore.Part, error) {
 // on a goroutine of its own, a few chunks ahead of the reading of its
 // rows; the bands are the same as with one.
 //
+// The limit on decompressed bytes is that of these rows alone. Where Rows
+// is called while another pass over the File runs, as within a loop over
+// Parts, it opens the file again for that, and reads again what the
+// sheets share.
+//
 // The iterator yields an error and stops as Parts does; for a file that
 // is not a workbook the error wraps gofastcore.ErrUnsupported.
 func (f *File) Rows(ctx context.Context, number, band int) iter.Seq2[gofastcore.Part, error] {
 	return func(yield func(gofastcore.Part, error) bool) {
-		sess, err := f.acquire(ctx)
-		defer f.release(sess)
-		var book *sml.Book
+		var sess *session
+		var err error
 		switch {
-		case err != nil:
 		case f.kind() != "workbook":
 			err = fmt.Errorf("gofastooxml: a %s has no rows: %w", f.kind(), gofastcore.ErrUnsupported)
 		case number < 1 || number > len(f.sheets):
 			err = fmt.Errorf("gofastooxml: sheet %d: the workbook has %s, numbered from 1: %w", number, counted(len(f.sheets), "sheets"), gofastcore.ErrNoPartsSelected)
 		default:
-			book = sess.src.(*sml.Book)
-			err = ctx.Err()
+			if err = ctx.Err(); err == nil {
+				sess, _, err = f.acquire(ctx, alone)
+			}
 		}
 		if err != nil {
 			yield(gofastcore.Part{}, err)
 			return
 		}
-		book.Begin() // it has no second reading, so it counts from here in any case
+		defer f.release(sess)
+		book := sess.src.(*sml.Book)
 		stopped := false
 		tally := book.Rows(ctx, number-1, band, func(part gofastcore.Part) bool {
 			if ctx.Err() != nil {
@@ -1115,25 +1198,22 @@ func (f *File) Warnings() []gofastcore.Warning {
 	ws = append(ws, sess.src.Summary(tallies)...)
 	f.mu.Lock()
 	past, over := f.past, f.childOver
+	replaced := opc.TotalOf(&f.replaced, &f.sess.before, &f.sess.replaced)
 	f.mu.Unlock()
 	if past > 0 {
 		ws = append(ws, objectsPast(past))
 	}
-	warnAll(&doc, oneEach(append(f.decodeSaid(ws, tallies, over), f.replacedWarnings()...)))
+	warnAll(&doc, oneEach(append(f.decodeSaid(ws, tallies, over), replacedWarnings(replaced)...)))
 	return doc.Warnings
 }
 
-// replacedWarnings are the warnings of what the scanners read as U+FFFD
-// in the parts read so far: character references to no character, and
-// bytes that are not UTF-8; of what their bounds cut; and of what they
-// read past that breaks a rule of XML, kept as written, and of the
-// document type declarations with an internal subset passed over unread,
-// with what go-fast-core's opc counted in the table of content types and
-// the relationships parts it read (CountReplaced).
-func (f *File) replacedWarnings() []gofastcore.Warning {
-	f.mu.Lock()
-	n := f.replaced.With(&f.sess.replaced)
-	f.mu.Unlock()
+// replacedWarnings are the warnings of n, what scanners read as U+FFFD
+// (character references to no character, and bytes that are not UTF-8),
+// what their bounds cut, what they read past that breaks a rule of XML,
+// kept as written, and the document type declarations with an internal
+// subset passed over unread, with what go-fast-core's opc counted in the
+// table of content types and the relationships parts (CountReplaced).
+func replacedWarnings(n opc.Counts) []gofastcore.Warning {
 	var w []gofastcore.Warning
 	if n.CharRefs > 0 {
 		w = append(w, gofastcore.Warning{Code: gofastcore.WarnTextUnmappedGlyphs, Severity: gofastcore.SeverityWarning, Message: warn.CharRefs(n.CharRefs)})
