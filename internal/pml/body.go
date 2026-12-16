@@ -1,6 +1,7 @@
 package pml
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -10,6 +11,7 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/outside"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
@@ -266,55 +268,100 @@ func (pg *page) pic(g *group) {
 	// A picture on a slide, or one a layout or master puts on every slide
 	// that shows it; not the empty frame of a placeholder there.
 	shown := pg.role == roleSlide || !sh.ph.has
-	if rel, found := pg.rels[sh.blip]; sh.hasBlip && found && shown {
-		switch {
-		case pg.p.opts.Images == gofastcore.ImagesNone:
-			// No image block. The picture's alternative text (descr) is
-			// text its author wrote: it is kept as a note where the image
-			// block would stand (media.AltNote); a picture with none
-			// gives nothing.
-			pg.sawImage = true
-			if media.HasAlt(sh.alt) {
-				if !pg.said(gofastcore.BlockCost + len(sh.alt)) {
-					return
-				}
-				pg.blocks = append(pg.blocks, media.AltNote(sh.alt, media.AltDescr))
-			}
-		case !pg.said(gofastcore.BlockCost + len(sh.alt) + len(sh.href)):
-			// Where the picture links to counts as a link's address does.
-			return
-		case rel.External:
-			// A picture that is not in the file: named, not fetched. Its
-			// address counts as a link's does.
-			if !pg.said(len(rel.Target)) {
-				return
-			}
-			pg.blocks = append(pg.blocks, gofastcore.Block{Kind: gofastcore.KindImage, Text: sh.alt, Image: &gofastcore.Image{Href: sh.href},
-				Attrs: map[string]string{"href": rel.Target}})
-		default:
-			found, err := pg.p.image(rel.Target)
-			pg.fail(rel.Target, err, false)
-			img := found.Image
-			img.Href = sh.href
-			var turn picture.Turn
-			if sh.xfrm.Set {
-				turn = sh.xfrm.Local().Then(g.m).Turn()
-			}
-			pg.p.marks.Place(&img, found.Format, sh.cut, turn)
-			pg.blocks = append(pg.blocks, gofastcore.Block{Kind: gofastcore.KindImage, Text: sh.alt, Image: &img})
-		}
-		if len(pg.blocks) > first {
-			b := &pg.blocks[first]
-			// The note that stands for the picture with ImagesNone has
-			// the picture's place and its display reasons.
-			b.Loc.BBox = bbox(&sh)
-			b.Display = sh.reasons
-			pg.text.Cleaned.Add(sh.cleaned)
-		}
+	if rel, found := pg.rels[sh.blip]; sh.hasBlip && found && shown && !pg.picture(&sh, g, rel, media.AltDescr) {
+		return
 	}
 	if pg.role == roleSlide {
 		pg.add(&sh, g, first, false)
 	}
+}
+
+// picture gives the block of the picture that a shape shows, whose
+// alternative text is from the attribute of the name attribute. It reports
+// whether the text the document may hold has room for it; if not, the
+// reading of the page ends.
+func (pg *page) picture(sh *props, g *group, rel opc.Rel, attribute string) bool {
+	first := len(pg.blocks)
+	switch {
+	case pg.p.opts.Images == gofastcore.ImagesNone:
+		// No image block. The picture's alternative text (descr) is
+		// text its author wrote: it is kept as a note where the image
+		// block would stand (media.AltNote); a picture with none
+		// gives nothing.
+		pg.sawImage = true
+		if media.HasAlt(sh.alt) {
+			if !pg.said(gofastcore.BlockCost + len(sh.alt)) {
+				return false
+			}
+			pg.blocks = append(pg.blocks, media.AltNote(sh.alt, attribute))
+		}
+	case !pg.said(gofastcore.BlockCost + len(sh.alt) + len(sh.href)):
+		// Where the picture links to counts as a link's address does.
+		return false
+	case rel.External:
+		// A picture that is not in the file: named, not fetched. Its
+		// address counts as a link's does.
+		if !pg.said(len(rel.Target)) {
+			return false
+		}
+		pg.blocks = append(pg.blocks, gofastcore.Block{Kind: gofastcore.KindImage, Text: sh.alt, Image: &gofastcore.Image{Href: sh.href},
+			Attrs: map[string]string{"href": rel.Target}})
+	default:
+		found, err := pg.p.image(rel.Target)
+		pg.fail(rel.Target, err, false)
+		img := found.Image
+		img.Href = sh.href
+		var turn picture.Turn
+		if sh.xfrm.Set {
+			turn = sh.xfrm.Local().Then(g.m).Turn()
+		}
+		pg.p.marks.Place(&img, found.Format, sh.cut, turn)
+		pg.blocks = append(pg.blocks, gofastcore.Block{Kind: gofastcore.KindImage, Text: sh.alt, Image: &img})
+	}
+	if len(pg.blocks) > first {
+		b := &pg.blocks[first]
+		// The note that stands for the picture with ImagesNone has
+		// the picture's place and its display reasons.
+		b.Loc.BBox = bbox(sh)
+		b.Display = sh.reasons
+		pg.text.Cleaned.Add(sh.cleaned)
+	}
+	return true
+}
+
+// vmlPicture returns the picture that the shape of a name shows in the
+// VML drawing of the page, nil where there is none. PowerPoint wrote what
+// an embedded object looks like there alone until 2010, and the object
+// names its shape (p:oleObj spid).
+func (pg *page) vmlPicture(shape string) *media.VMLPicture {
+	if pg.vml == nil {
+		pg.vml = map[string]*media.VMLPicture{}
+		var drawings []string
+		for _, rel := range pg.rels {
+			if !rel.External && ns.IsRel(rel.Type, ns.RelVMLDrawing) {
+				drawings = append(drawings, rel.Target)
+			}
+		}
+		slices.Sort(drawings)
+		for _, name := range slices.Compact(drawings) {
+			rels, err := media.VMLRels(pg.p.pkg, name)
+			pg.fail(opc.RelsName(name), err, false)
+			if rels == nil {
+				continue
+			}
+			pg.p.load(name, func(s *xmlscan.Scanner) {
+				media.VMLPictures(s, rels, func(p *media.VMLPicture) {
+					for _, id := range [2]string{p.Shape, p.ID} {
+						if id != "" && pg.vml[id] == nil {
+							c := *p
+							pg.vml[id] = &c
+						}
+					}
+				})
+			})
+		}
+	}
+	return pg.vml[shape]
 }
 
 // frame reads a graphic frame (p:graphicFrame): a table, a chart, a
@@ -330,6 +377,8 @@ func (pg *page) frame(g *group) {
 	defer pg.inPart(shapeFirst, from)
 	choice := -1
 	object := false // it holds an OLE object
+	shape := ""     // the name of its shape in the VML drawing
+	looks := false  // what it looks like is given with it
 	// A fallback read after its choice holds the same object again: it
 	// is counted once (outside.Places.Again).
 	mark, held, holding := 0, outside.Hold{}, false
@@ -367,10 +416,14 @@ func (pg *page) frame(g *group) {
 			id, _ := s.Attr(ns.Rel, "id")
 			pg.places.Use(pg.rels, id)
 			object = true
+			if v, ok := s.Attr(xmlscan.NoSpace, "spid"); ok {
+				shape = string(v)
+			}
 		case s.Is(ns.Pres, "pic") && pg.role.notes():
 			s.Skip() // what an object looks like: the object is counted
 		case s.Is(ns.Pres, "pic"):
 			pg.pic(g) // what an embedded object looks like on the slide
+			looks = true
 		case s.Is(ns.MC, "Choice"):
 			choice, mark = pg.yield(), pg.places.Mark()
 		case s.Is(ns.MC, "Fallback"):
@@ -390,5 +443,21 @@ func (pg *page) frame(g *group) {
 	pg.place(&sh, g)
 	if object && pg.role.notes() {
 		pg.count(unreadNotesObject) // once, in whichever forms it is given
+	}
+	if !object || looks || shape == "" || pg.role.paper() {
+		return
+	}
+	if p := pg.vmlPicture(shape); p != nil {
+		if outside.Counts(p.Rel) {
+			pg.external++
+		}
+		sh.alt, sh.cleaned, sh.cut = p.Alt, p.Cleaned, p.Cut
+		if p.Hidden {
+			sh.reasons |= gofastcore.DisplayHidden
+		}
+		first := len(pg.blocks)
+		if pg.picture(&sh, g, p.Rel, p.Attribute) && pg.role == roleSlide {
+			pg.add(&sh, g, first, false)
+		}
 	}
 }

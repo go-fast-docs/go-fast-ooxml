@@ -83,6 +83,7 @@ type sheet struct {
 	cellPictures []cellPicture
 	listRanges   int // the ranges of all of them
 	drawings     []string
+	legacy       string    // its VML drawing
 	controls     []control // the form controls the sheet names
 	// controlSeen holds the shape ids of the controls read: a control
 	// given in two forms is read once.
@@ -311,6 +312,9 @@ func (sh *sheet) read() {
 			}
 		case "drawing":
 			sh.addDrawing(sh.target(ns.RelDrawing))
+			s.Skip()
+		case "legacyDrawing":
+			sh.legacy, _ = sh.target(ns.RelVMLDrawing)
 			s.Skip()
 		case "headerFooter":
 			if sh.pass == passWhole {

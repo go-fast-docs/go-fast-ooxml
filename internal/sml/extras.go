@@ -473,61 +473,13 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 					continue
 				}
 				if sh.wb.opts.Images == gofastcore.ImagesNone {
-					// No image block. The picture's alternative text
-					// (descr) is text its author wrote: it is kept as a
-					// note where the image block would stand
-					// (media.AltNote); a picture with none gives nothing.
 					sawImage = true
-					if !media.HasAlt(alt) {
-						sh.cleaned.Add(altRead) // nothing is left of it: no block gives it
-						continue
-					}
-					if !sh.room.Take(gofastcore.BlockCost + len(alt)) {
-						s.Abort(warn.ErrText)
-						continue
-					}
-					sh.cleaned.Add(altRead)
-					// It carries the display reason the image block
-					// would carry.
-					b := media.AltNote(alt, media.AltDescr)
-					if unseen {
-						b.SetDisplayWhole(gofastcore.DisplayHidden)
-					}
-					b.Loc.Range = cellName(row, col)
-					out = append(out, placed{row: row, col: col, block: b})
-					continue
 				}
-				// What a picture says counts as text does: its
-				// alternative text, where it links to and, if the
-				// picture is not in the file, its address, which like a
-				// link's may be given any number of times.
-				said := gofastcore.BlockCost + len(alt) + len(href)
-				if rel.External {
-					said += len(rel.Target)
-				}
-				if !sh.room.Take(said) {
+				var room bool
+				out, shown, format, room = sh.picture(out, rel, alt, media.AltDescr, altRead, href, unseen, row, col)
+				if shownAt = s.Depth(); !room {
 					s.Abort(warn.ErrText)
-					continue
 				}
-				sh.cleaned.Add(altRead)
-				var b gofastcore.Block
-				if rel.External {
-					// A picture that is not in the file: named, not fetched.
-					b = gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &gofastcore.Image{}, Attrs: map[string]string{"href": rel.Target}}
-				} else {
-					var err error
-					b, format, err = sh.wb.image(rel.Target, alt)
-					sh.noteErr(rel.Target, err)
-					shown, shownAt = b.Image, s.Depth()
-				}
-				if b.Image != nil {
-					b.Image.Href = href
-				}
-				if unseen {
-					b.SetDisplayWhole(gofastcore.DisplayHidden)
-				}
-				b.Loc.Range = cellName(row, col)
-				out = append(out, placed{row: row, col: col, block: b})
 			case s.Is(ns.Chart, "chart"), s.Is(ns.ChartEx, "chart"):
 				id, _ := s.Attr(ns.Rel, "id")
 				rel, found := byID[string(id)]
@@ -561,6 +513,90 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 		place(picture.Cut{})
 	})
 	return out, sawImage
+}
+
+// picture adds the block of a picture of a drawing at a cell: alt is its
+// alternative text, from the attribute of the name attribute, and cleaned
+// what cleaning counted in it. shown is its image, for what is cut off it,
+// nil where it is not in the file; room is false where the text the
+// document may hold is spent, and nothing is added.
+func (sh *sheet) picture(out []placed, rel opc.Rel, alt, attribute string, cleaned clean.Counts, href string, unseen bool, row, col int32) (_ []placed, shown *gofastcore.Image, format string, room bool) {
+	var b gofastcore.Block
+	if sh.wb.opts.Images == gofastcore.ImagesNone {
+		// No image block. The picture's alternative text (descr) is
+		// text its author wrote: it is kept as a note where the image
+		// block would stand (media.AltNote); a picture with none gives
+		// nothing.
+		if !media.HasAlt(alt) {
+			sh.cleaned.Add(cleaned) // nothing is left of it: no block gives it
+			return out, nil, "", true
+		}
+		if !sh.room.Take(gofastcore.BlockCost + len(alt)) {
+			return out, nil, "", false
+		}
+		// It carries the display reason the image block would carry.
+		b = media.AltNote(alt, attribute)
+	} else {
+		// What a picture says counts as text does: its alternative text,
+		// where it links to and, if the picture is not in the file, its
+		// address, which like a link's may be given any number of times.
+		said := gofastcore.BlockCost + len(alt) + len(href)
+		if rel.External {
+			said += len(rel.Target)
+		}
+		if !sh.room.Take(said) {
+			return out, nil, "", false
+		}
+		if rel.External {
+			// A picture that is not in the file: named, not fetched.
+			b = gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &gofastcore.Image{}, Attrs: map[string]string{"href": rel.Target}}
+		} else {
+			var err error
+			b, format, err = sh.wb.image(rel.Target, alt)
+			sh.noteErr(rel.Target, err)
+			shown = b.Image
+		}
+		b.Image.Href = href
+	}
+	sh.cleaned.Add(cleaned)
+	if unseen {
+		b.SetDisplayWhole(gofastcore.DisplayHidden)
+	}
+	b.Loc.Range = cellName(row, col)
+	return append(out, placed{row: row, col: col, block: b}), shown, format, true
+}
+
+// vmlDrawing reads the sheet's VML drawing for the pictures in it: what an
+// embedded object, a control or a signature line looks like on the sheet,
+// which no other part names but for a copy of the name at the object. The
+// notes on cells, which are in it too, are read from their own part. It
+// reports whether there are pictures that were not asked for.
+func (sh *sheet) vmlDrawing(target string, out []placed) ([]placed, bool) {
+	rels, err := media.VMLRels(sh.wb.pkg, target)
+	sh.noteErr(opc.RelsName(target), err)
+	if rels == nil {
+		return out, false
+	}
+	var places outside.Places
+	saw := false
+	sh.load(target, func(s *xmlscan.Scanner) {
+		media.VMLPictures(s, rels, func(p *media.VMLPicture) {
+			places.Use(rels, []byte(p.Rel.ID))
+			saw = saw || sh.wb.opts.Images == gofastcore.ImagesNone
+			row, col := int32(min(p.Row, maxRows-1)), int32(min(p.Col, maxCols-1))
+			var shown *gofastcore.Image
+			var format string
+			var room bool
+			if out, shown, format, room = sh.picture(out, p.Rel, p.Alt, p.Attribute, p.Cleaned, "", p.Hidden, row, col); !room {
+				s.Abort(warn.ErrText)
+			}
+			if shown != nil {
+				sh.wb.marks.Place(shown, format, p.Cut, 0)
+			}
+		})
+	})
+	sh.external += places.Total(rels)
+	return out, saw
 }
 
 // textBody reads the text of a shape (the element whose Start token is

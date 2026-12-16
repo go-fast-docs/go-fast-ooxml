@@ -170,6 +170,7 @@ const (
 	RelSharedStrings   = "sharedStrings"
 	RelTable           = "table"
 	RelDrawing         = "drawing"
+	RelVMLDrawing      = "vmlDrawing" // of a slide too
 	RelCtrlProp        = "ctrlProp"
 	RelThreadedComment = "threadedComment"
 	RelPerson          = "person"

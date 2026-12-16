@@ -143,8 +143,16 @@ with warnings that say what could not.
   in Excel or Visio or a legacy (VML) one that is turned, and a turn of the
   group a Word picture is in. The data's transparency and, but for a JPEG
   of four inks, its colours are as they are stored.
+- **What an embedded object looks like is a picture**, at the object. Where
+  the object names it (a `p:pic`, or Word's `w:object`), it is read there;
+  else from the VML drawing beside the slide or the sheet
+  (`vmlDrawing`), which alone has it in a presentation written before
+  2010 and in every workbook. In a workbook that drawing also has the
+  looks of ActiveX controls and signature lines, each given at the cell
+  it begins at. The pictures of a sheet's header and footer
+  (`legacyDrawingHF`) are not read.
 - **A picture that is cropped is given cropped**, in Word, PowerPoint and
-  Excel: what its `a:srcRect`, or for a legacy (VML) picture in Word its
+  Excel: what its `a:srcRect`, or for a legacy (VML) picture its
   `v:imagedata`, cuts off is not in the data. `Image.Crop` says what is cut
   off and how large the picture is whole, `Image.ID` has the pixels that
   are left after the part's name
@@ -180,7 +188,7 @@ with warnings that say what could not.
   in Word, `p:cNvPr` in PowerPoint, `xdr:cNvPr` in Excel); `title`,
   which Word's `wp:docPr` keeps beside it, read where there is no
   description; `alt`, a legacy (VML) picture's shape's, else `o:title`,
-  its `v:imagedata`'s, in Word; `Text`, the key of the rich value of a
+  its `v:imagedata`'s; `Text`, the key of the rich value of a
   picture placed in an Excel cell. A picture with no alternative text,
   or with one that is empty or all white space, gives no note, and a picture a Word file holds twice, for new readers
   and for old (`mc:AlternateContent`), gives the note of the one read
@@ -670,7 +678,7 @@ with warnings that say what could not.
   four, the charts and SmartArt diagrams read. A Word field that brings
   in a file is a place, one with the picture or object of its result
   (see What a file stores and shows nowhere). What is not read is not
-  counted: Excel's legacy VML drawings, the frames of a Word document
+  counted: what is in Excel's legacy VML drawings beside the pictures, the frames of a Word document
   saved as a web page (`webSettings`). An action that opens a file (`ppaction://hlinkfile`, or
   `ppaction://hlinkpres`, another presentation at one of its slides) is
   not counted here: it is counted in `input.active_content`, as an

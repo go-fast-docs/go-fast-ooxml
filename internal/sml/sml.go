@@ -632,6 +632,11 @@ func (sh *sheet) content() (sawImage bool) {
 		blocks, saw = sh.drawing(target, blocks)
 		sawImage = sawImage || saw
 	}
+	if sh.legacy != "" {
+		var saw bool
+		blocks, saw = sh.vmlDrawing(sh.legacy, blocks)
+		sawImage = sawImage || saw
+	}
 	blocks = append(blocks, sh.controlBlocks()...)
 	pics, saw := sh.cellPictureBlocks()
 	blocks = append(blocks, pics...)

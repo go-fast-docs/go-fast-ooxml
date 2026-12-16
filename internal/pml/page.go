@@ -404,6 +404,9 @@ type page struct {
 	// has a header [0] and a footer [1] of its own, in place of the notes
 	// master's.
 	ownHF [2]bool
+	// vml has the pictures of the page's VML drawing by the names of
+	// their shapes, nil until one is asked for (vmlPicture).
+	vml map[string]*media.VMLPicture
 }
 
 // reset makes the page ready to read a part, or to read it again.
@@ -415,6 +418,7 @@ func (pg *page) reset() {
 	pg.ids, pg.texts = pg.ids[:0], pg.texts[:0]
 	pg.unit = 0
 	pg.hf, pg.hfBlock, pg.ownHF = [2]bool{true, true}, [2][]int{}, [2]bool{}
+	pg.vml = nil
 	pg.title, pg.sawImage, pg.unread, pg.charts = "", false, nil, pg.charts[:0]
 	pg.external, pg.programs, pg.cut, pg.failure = 0, 0, "", nil
 	pg.places.Reset()

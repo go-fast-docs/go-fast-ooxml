@@ -623,6 +623,9 @@ func (sh *sheet) readBin(r *xlsb.Reader) {
 		case xlsb.Drawing:
 			buf = f.String(buf[:0])
 			sh.addDrawing(sh.relTarget(buf, ns.RelDrawing))
+		case xlsb.LegacyDrawing:
+			buf = f.String(buf[:0])
+			sh.legacy, _ = sh.relTarget(buf, ns.RelVMLDrawing)
 		}
 	}
 	// A part that ends inside its data: the row read so far is kept, as

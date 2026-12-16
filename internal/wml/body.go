@@ -2276,7 +2276,7 @@ func (p *parser) drawing(deleted bool) {
 				if rel, found := p.rels[string(id)]; found {
 					target, external, picUnseen = rel.Target, rel.External, len(hid) > 0
 					blipIn, turn = 0, 0
-					blipAt, cut = 0, vmlCut(s)
+					blipAt, cut = 0, media.VMLCut(s)
 					picAt = boxes
 					if n := len(shapes); n > 0 {
 						picAt = shapes[n-1].at
@@ -2320,7 +2320,7 @@ func (p *parser) drawing(deleted bool) {
 				mark(from)
 			}
 		case s.Is(ns.VML, "group"):
-			if v, ok := s.Attr(xmlscan.NoSpace, "style"); ok && vmlHidden(v) {
+			if v, ok := s.Attr(xmlscan.NoSpace, "style"); ok && media.VMLHidden(v) {
 				hide(s.Depth())
 			}
 		case s.Is(ns.VML, "shape"), s.Is(ns.VML, "rect"), s.Is(ns.VML, "roundrect"), s.Is(ns.VML, "oval"):
@@ -2328,7 +2328,7 @@ func (p *parser) drawing(deleted bool) {
 				alt, altCleaned = p.clean(v, clean.Prose)
 				altName = media.AltVML
 			}
-			if v, ok := s.Attr(xmlscan.NoSpace, "style"); ok && vmlHidden(v) {
+			if v, ok := s.Attr(xmlscan.NoSpace, "style"); ok && media.VMLHidden(v) {
 				hide(s.Depth())
 			}
 			if v, ok := s.Attr(ns.Office, "hr"); ok && vmlOn(v) {
@@ -2569,48 +2569,6 @@ func vmlOn(v []byte) bool {
 		return true
 	}
 	return false
-}
-
-// vmlHidden reports whether the style attribute of a legacy drawing shape
-// says it is not shown (visibility:hidden).
-func vmlHidden(style []byte) bool {
-	for len(style) > 0 {
-		decl := style
-		if i := bytes.IndexByte(style, ';'); i >= 0 {
-			decl, style = style[:i], style[i+1:]
-		} else {
-			style = nil
-		}
-		name, value, ok := bytes.Cut(decl, []byte(":"))
-		if ok && bytes.EqualFold(clean.TrimSpaceBytes(name), []byte("visibility")) && bytes.EqualFold(clean.TrimSpaceBytes(value), []byte("hidden")) {
-			return true
-		}
-	}
-	return false
-}
-
-// vmlCut reads what the v:imagedata whose Start token is current cuts off
-// its picture: at each side a part of its width or height, as a fraction
-// ("0.25"), in 65536ths ("16384f") or as a percentage.
-func vmlCut(s *xmlscan.Scanner) picture.Cut {
-	part := func(side string) float64 {
-		v, ok := s.Attr(xmlscan.NoSpace, side)
-		if !ok {
-			return 0
-		}
-		v, of := clean.TrimSpaceBytes(v), 1.0
-		if n := len(v); n > 0 && v[n-1] == 'f' {
-			v, of = v[:n-1], 65536
-		} else if n > 0 && v[n-1] == '%' {
-			v, of = v[:n-1], 100
-		}
-		f, err := strconv.ParseFloat(string(v), 64)
-		if err != nil {
-			return 0
-		}
-		return f / of
-	}
-	return picture.Cut{Left: part("cropleft"), Top: part("croptop"), Right: part("cropright"), Bottom: part("cropbottom")}
 }
 
 // cellProps reads w:tcPr.
