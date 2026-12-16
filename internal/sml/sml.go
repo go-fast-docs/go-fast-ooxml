@@ -366,7 +366,11 @@ func (b *Book) Read(ctx context.Context, index int) *unit.Result {
 		// read. A document has at least one part, and this one says why
 		// it is empty.
 		res := &unit.Result{Part: gofastcore.Part{Kind: gofastcore.PartSheet, Number: 1}}
-		res.Part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, "the workbook lists no sheets")
+		if b.budget {
+			res.Part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, "nothing was read before the limit")
+		} else {
+			res.Part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, "the workbook lists no sheets")
+		}
 		res.Part.Finish()
 		return res
 	}
@@ -456,9 +460,6 @@ func (b *Book) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	warn.Cleaned(add, b.wb.strings.given(tallies), "the shared strings")
 	if w, ok := unit.UnknownSchemes(tallies); ok {
 		out = append(out, w)
-	}
-	if b.budget && len(tallies) == 0 {
-		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("no sheet was read"))
 	}
 	return out
 }

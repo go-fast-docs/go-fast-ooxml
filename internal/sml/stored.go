@@ -113,10 +113,8 @@ func (b *Book) readStored(ctx context.Context) *unit.Result {
 		if ref.kind != ns.RelMacrosheet && ref.kind != ns.RelIntlMacrosheet || ref.target == "" {
 			continue
 		}
-		code, cleaned, damaged := b.macroCode(ref.target, p.Room().Left(), &p.Lost)
-		if damaged {
-			p.Damaged = append(p.Damaged, ref.target)
-		}
+		code, cleaned, err := b.macroCode(ref.target, p.Room().Left(), &p.Lost)
+		p.Note(ref.target, err)
 		if code == "" {
 			continue
 		}
@@ -136,10 +134,8 @@ func (b *Book) readStored(ctx context.Context) *unit.Result {
 		if c.gone == "" {
 			continue
 		}
-		block, ok, full, damaged := b.cacheTable(c, p.Room(), &p.Lost, p.Note)
-		if damaged {
-			p.Damaged = append(p.Damaged, c.target)
-		}
+		block, ok, full, err := b.cacheTable(c, p.Room(), &p.Lost, p.Note)
+		p.Note(c.target, err)
 		if ok {
 			p.Blocks = append(p.Blocks, block)
 		}
@@ -164,9 +160,9 @@ func (b *Book) readStored(ctx context.Context) *unit.Result {
 
 // macroCode returns the formulas of a macro sheet, one cell to a line
 // ("A1\t=ECHO(FALSE)"), as Excel shows them when it shows formulas, up to
-// about room bytes. cleaned is what cleaning counted in them. damaged says
-// the part could not be read to its end.
-func (b *Book) macroCode(target string, room int64, lost *warn.Lost) (code string, cleaned clean.Counts, damaged bool) {
+// about room bytes. cleaned is what cleaning counted in them. err is what
+// kept the part from being read to its end.
+func (b *Book) macroCode(target string, room int64, lost *warn.Lost) (code string, cleaned clean.Counts, err error) {
 	if binary(b.wb.pkg, target) {
 		return b.binMacroCode(target, room, lost)
 	}
@@ -174,7 +170,7 @@ func (b *Book) macroCode(target string, room int64, lost *warn.Lost) (code strin
 	var s xmlscan.Scanner
 	c, err := b.wb.pkg.Scan(target, &s, scanOptions)
 	if err != nil {
-		return "", cleaned, true
+		return "", cleaned, err
 	}
 	defer c.Close()
 	var ref []byte
@@ -205,8 +201,5 @@ func (b *Book) macroCode(target string, room int64, lost *warn.Lost) (code strin
 			break
 		}
 	}
-	if s.Err() != nil {
-		damaged = true
-	}
-	return sb.String(), cleaned, damaged
+	return sb.String(), cleaned, s.Err()
 }

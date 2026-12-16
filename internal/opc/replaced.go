@@ -1,6 +1,7 @@
 package opc
 
 import (
+	"maps"
 	"sync"
 
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -101,6 +102,36 @@ func (r *Replaced) Add(name string, c Counts) {
 	cuts.MostCuts(&c.Cuts)
 	r.n[name] = Counts{CharRefs: max(was.CharRefs, c.CharRefs), InvalidUTF8: max(was.InvalidUTF8, c.InvalidUTF8), Cuts: cuts, Malformed: malformed,
 		Lenient: max(was.Lenient, c.Lenient), Doctypes: max(was.Doctypes, c.Doctypes)}
+}
+
+// Take adds what from counted to r, and leaves from empty.
+func (r *Replaced) Take(from *Replaced) {
+	from.mu.Lock()
+	n := from.n
+	from.n = nil
+	from.mu.Unlock()
+	for name, c := range n {
+		r.Add(name, c)
+	}
+}
+
+// Copy adds what from counted to r.
+func (r *Replaced) Copy(from *Replaced) {
+	from.mu.Lock()
+	n := maps.Clone(from.n)
+	from.mu.Unlock()
+	for name, c := range n {
+		r.Add(name, c)
+	}
+}
+
+// TotalOf returns what was counted in all parts, in all of rs together.
+func TotalOf(rs ...*Replaced) Counts {
+	var all Replaced
+	for _, r := range rs {
+		all.Copy(r)
+	}
+	return all.Total()
 }
 
 // Total returns what was counted in all parts.

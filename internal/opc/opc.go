@@ -15,6 +15,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/go-fast-docs/go-fast-core/fieldcode"
 	"github.com/go-fast-docs/go-fast-core/opc"
@@ -75,6 +76,7 @@ type Package struct {
 	flatDamage *FlatDamage // where a Flat OPC package breaks off
 	untyped    bool        // a Visio package with no content-types table, known by its relationships
 	replaced   *Replaced   // where what the parts' scanners read as U+FFFD is counted
+	spent      atomic.Bool // a read has gone over the decompression budget (Spent)
 	index      Counts      // what the index of a file that is one XML file read of it (CountIndex)
 
 	// The package's own relationships (_rels/.rels), read once: the main
@@ -95,7 +97,7 @@ type Package struct {
 func (p *Package) Rels(source string) ([]Rel, error) {
 	rels, err := p.Package.Rels(source)
 	p.noteScripts(source, rels)
-	return rels, err
+	return rels, p.note(err)
 }
 
 // RelsWith is go-fast-core's RelsWith, noting the hyperlinks to a script
@@ -103,7 +105,7 @@ func (p *Package) Rels(source string) ([]Rel, error) {
 func (p *Package) RelsWith(source string, s *xmlscan.Scanner) ([]Rel, error) {
 	rels, err := p.Package.RelsWith(source, s)
 	p.noteScripts(source, rels)
-	return rels, err
+	return rels, p.note(err)
 }
 
 func (p *Package) noteScripts(source string, rels []Rel) {

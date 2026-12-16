@@ -5,6 +5,7 @@ package wml
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -901,7 +902,9 @@ func (b *Body) Read(ctx context.Context, index int) *unit.Result {
 	res.Unread, res.Programs, res.Actions, res.FormMacros, res.Damaged = unread, active.DDE, active.Actions, active.FormMacros, damaged
 	res.MacroButtons, res.ScriptLinks, res.PrintFields = int32(active.MacroButtons), active.ScriptLinks, int32(active.PrintFields)
 	res.Warnings, res.Children = doc.Warnings, doc.Children
-	res.Limited = res.Part.Has(gofastcore.WarnLimitExceeded)
+	// What the stored part took meanwhile may have cut an embedded file
+	// only, or nothing, though together they went over the limit on text.
+	res.Limited = res.Part.Has(gofastcore.WarnLimitExceeded) || gofastcore.TextBudgetFrom(ctx).Spent() || slices.ContainsFunc(doc.Children, media.SaysLimit)
 	return res
 }
 

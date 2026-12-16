@@ -73,7 +73,7 @@ func (b *Body) readStored(ctx context.Context) *unit.Result {
 		var s xmlscan.Scanner
 		c, err := b.pkg.Scan(b.settings, &s, scanOptions)
 		if err != nil {
-			p.Damaged = append(p.Damaged, b.settings)
+			p.Note(b.settings, err)
 		} else {
 			n := 0
 			for {
@@ -123,9 +123,7 @@ func (b *Body) readStored(ctx context.Context) *unit.Result {
 				}
 			}
 			c.Close()
-			if s.Err() != nil {
-				p.Damaged = append(p.Damaged, b.settings)
-			}
+			p.Note(b.settings, s.Err())
 		}
 	}
 	res := &unit.Result{}

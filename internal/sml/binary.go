@@ -1036,7 +1036,7 @@ func (sh *sheet) readOwn(chunks bool) (opened bool, err error) {
 
 // binMacroCode is macroCode for a binary macro sheet: its formulas, one
 // cell to a line.
-func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code string, cleaned clean.Counts, damaged bool) {
+func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code string, cleaned clean.Counts, err error) {
 	var sb strings.Builder
 	line := func(row, col int32, f string, named clean.Counts) {
 		if f == "" {
@@ -1053,7 +1053,7 @@ func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code st
 		cleaned.Add(named)
 		sb.WriteString(strings.ReplaceAll(f, "\n", " "))
 	}
-	err := records(b.wb.pkg, target, func(r *xlsb.Reader) {
+	err = records(b.wb.pkg, target, func(r *xlsb.Reader) {
 		row := int32(-1)
 		shared := map[pos]binFormula{}
 		var pend *pos // a cell waiting for its shared formula, which the next record gives
@@ -1126,5 +1126,5 @@ func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code st
 			line(pend.row, pend.col, "", clean.Counts{})
 		}
 	})
-	return sb.String(), cleaned, err != nil
+	return sb.String(), cleaned, err
 }

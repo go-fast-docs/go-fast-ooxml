@@ -234,6 +234,7 @@ func (s Source) XML(ctx context.Context, pkg *opc.Package, p *Part) {
 		text, cleaned, cut, err := customXML(pkg, name, p.room.Left(), &p.Lost)
 		p.note(name, err)
 		if text == "" {
+			p.cut = p.cut || cut
 			p.Lost.Cleaned(cleaned) // nothing is left of it: no block gives it
 			continue
 		}

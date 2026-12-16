@@ -55,6 +55,11 @@ type Tally struct {
 	// depends on what else was being read at the time, so a document
 	// with a part so marked is read again, in order.
 	Limited bool
+	// Over says that the decompression budget had run out by the end of
+	// the reading, and Told that a warning of the part says so: where a
+	// document has the one and no part the other, the document says it.
+	// Both are the caller's to set.
+	Over, Told bool
 	// Warnings are warnings about the document that the reader has
 	// made itself, and Children the embedded files it has extracted. A
 	// reader that leaves both to the caller sets neither.

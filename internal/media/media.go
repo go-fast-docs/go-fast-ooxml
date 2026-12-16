@@ -13,6 +13,7 @@ import (
 	_ "image/png"
 	"io"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -54,8 +55,13 @@ func Image(pkg *opc.Package, name string, mode gofastcore.ImageMode) (*gofastcor
 	cfg, _, err := image.DecodeConfig(io.LimitReader(rc, 1<<20))
 	if err == nil {
 		img.Width, img.Height = cfg.Width, cfg.Height
+		return img, nil
 	}
-	return img, budget(err)
+	if pkg.Spent() {
+		// The decoders give an error of their own for a header cut short.
+		return img, opc.ErrBudget
+	}
+	return img, nil
 }
 
 func budget(err error) error {
@@ -165,8 +171,13 @@ func Embedded(ctx context.Context, pkg *opc.Package, opts *gofastcore.Options, r
 			damaged = append(damaged, rel.Target)
 		}
 		if object {
-			var equation bool
-			name, mime, data, equation = unwrap(name, mime, data, pkg.Remaining())
+			var equation, over bool
+			name, mime, data, equation, over = unwrap(name, mime, data, pkg.Remaining())
+			if over {
+				failure = opc.ErrBudget
+				add(listed(name, mime, size))
+				continue
+			}
 			if equation {
 				equations++
 				continue
@@ -179,19 +190,34 @@ func Embedded(ctx context.Context, pkg *opc.Package, opts *gofastcore.Options, r
 		// The limit on decompressed bytes is the document's and its
 		// embedded files' together. The package has counted what the
 		// document read so far; the budget the child draws on is brought
-		// to that, and what the child used is then taken from what the
-		// package may still read.
+		// to that, and what the child used is then charged to the
+		// package.
 		decoded := gofastcore.DecodeBudgetFrom(ctx)
 		decoded.Settle(pkg.Budget())
 		// data was read for this object alone (io.ReadAll, lazyAt's
 		// buffer, or what unwrap took out of it), so the child is given
 		// it, not a copy.
-		add(opts.ExtractChild(ctx, name, mime, gofastcore.OwnedBytes(data), int64(len(data))))
-		if left := decoded.Left(); left < pkg.Budget() {
-			pkg.Restore(max(left, 0))
+		had := decoded.Left()
+		child := opts.ExtractChild(ctx, name, mime, gofastcore.OwnedBytes(data), int64(len(data)))
+		add(child)
+		left := decoded.Left()
+		pkg.Charge(had - max(left, 0)) // beside what a part read meanwhile took
+		if left < 0 || left == 0 && SaysLimit(child) {
+			// The child asked for more than there was: the limit, which is
+			// the document's, is reached for what follows too.
+			pkg.Charge(max(pkg.Budget(), 0) + 1)
+			failure = opc.ErrBudget
 		}
 	}
 	return out, damaged, equations, past, failure
+}
+
+// SaysLimit reports whether a document or one of its parts says that a
+// limit cut it.
+func SaysLimit(doc *gofastcore.Document) bool {
+	says := func(w gofastcore.Warning) bool { return w.Code == gofastcore.WarnLimitExceeded }
+	return slices.ContainsFunc(doc.Warnings, says) ||
+		slices.ContainsFunc(doc.Parts, func(p gofastcore.Part) bool { return slices.ContainsFunc(p.Warnings, says) })
 }
 
 // unwrap takes the file out of an OLE object, named name with the media
@@ -202,30 +228,33 @@ func Embedded(ctx context.Context, pkg *opc.Package, opts *gofastcore.Options, r
 // PowerPoint 97-2003 document, which is the compound file itself, named
 // with its extension and media type. An equation is reported, and is no
 // file. An object that is not a compound file, or that cannot be
-// unwrapped within limit bytes, is handed on as it is.
-func unwrap(name, mime string, data []byte, limit int64) (string, string, []byte, bool) {
+// unwrapped, is handed on as it is; over says that it holds more than
+// limit bytes.
+func unwrap(name, mime string, data []byte, limit int64) (_, _ string, _ []byte, equation, over bool) {
 	if !bytes.HasPrefix(data, cfbSignature) {
-		return name, mime, data, false
+		return name, mime, data, false, false
 	}
 	f, err := cfb.Open(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return name, mime, data, false
+		return name, mime, data, false, false
 	}
 	label := strings.TrimSuffix(name, path.Ext(name))
 	o := oleobject.Inspect(f, label)
 	inner, file, _, err := o.Read(f, limit)
 	switch {
 	case errors.Is(err, oleobject.ErrEquation):
-		return name, mime, nil, true
+		return name, mime, nil, true, false
+	case errors.Is(err, cfb.ErrLimit):
+		return name, mime, data, false, true
 	case errors.Is(err, oleobject.ErrWhole):
 		if o.Kind == oleobject.Storage {
-			return name, mime, data, false // a program's own storage: as it is
+			return name, mime, data, false, false // a program's own storage: as it is
 		}
-		return o.Name, o.MIME, data, false
+		return o.Name, o.MIME, data, false, false
 	case err != nil && len(file) == 0:
-		return name, mime, data, false
+		return name, mime, data, false, false
 	}
-	return inner, o.MIME, file, false
+	return inner, o.MIME, file, false, false
 }
 
 // controls returns rels with, in place of each relationship to an ActiveX
