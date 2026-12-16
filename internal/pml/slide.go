@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -48,6 +49,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 	// paragraph as the slide, its notes and its comments are read.
 	room := gofastcore.TextBudgetFrom(ctx)
 	pg.text.Budget, pg.text.Taken = room, 0
+	pg.drawn, pg.linked = metafile.Remarks{}, false
 
 	unmapped, sawImage := 0, false
 	var cleaned clean.Counts
@@ -182,6 +184,10 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 					pg.lost.Merge(l.master.lost)
 				}
 				pg.lost.Merge(l.lost)
+				if above != nil {
+					pg.drawn.Join(&l.master.drawn)
+				}
+				pg.drawn.Join(&l.drawn)
 				blocks = appendShown(&p.marks, blocks, above, hideAbove, pg.number)
 				// A layout often repeats what its master has, in the same
 				// place; a reader sees it once.
@@ -277,7 +283,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 		// the picture, which was seen: it is not text of the part.
 		if b := &part.Blocks[i]; b.Kind == gofastcore.KindImage {
 			hasImage = true
-		} else if !media.IsAltNote(b) {
+		} else if !media.OfPicture(b) {
 			hasText = true
 		}
 	}
@@ -293,6 +299,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.Unmapped(unmapped))
 	}
 	part.Finish()
+	res.Drawings, res.Linked = unit.Drawn(&pg.drawn), pg.linked
 	return res
 }
 
@@ -358,7 +365,7 @@ func (pg *page) sheet(l *layout, rels []opc.Rel, master bool) {
 	l.acts = append([]gofastcore.Block(nil), pg.acts...)
 	// Its own text, from the top down.
 	l.static = append([]gofastcore.Block(nil), pg.blocks...)
-	l.sawImage = pg.sawImage
+	l.sawImage, l.drawn = pg.sawImage, pg.drawn
 	sort.SliceStable(l.static, func(i, j int) bool {
 		a, b := l.static[i].Loc.BBox, l.static[j].Loc.BBox
 		if a.Y0 != b.Y0 {
@@ -933,8 +940,11 @@ func (p *presentation) readPaper(which int) (blocks []gofastcore.Block, from []i
 // blockBytes is what a block a slide repeats from its layout, master or
 // notes master takes from the text budget each time: BlockCost, its text,
 // its links and where a picture links to, and the rows and cells of a
-// table.
+// table. The text that a drawing draws is given once and counted then.
 func blockBytes(b *gofastcore.Block) int {
+	if b.Attrs[gofastcore.AttrNoteType] == gofastcore.NotePictureText {
+		return 0 // taken where the note stays (metafile.Texts)
+	}
 	n := gofastcore.BlockCost + len(b.Text) + len(b.Attrs["href"])
 	if b.Image != nil {
 		n += len(b.Image.Href)

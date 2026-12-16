@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/unit"
@@ -24,6 +25,7 @@ type backEntry struct {
 	damaged  []string
 	unread   map[string]int
 	sawImage bool
+	drawn    metafile.Remarks
 	external int  // its places that refer outside the file, counted once
 	scripts  int  // its links to an address that runs a script, counted once
 	cut      bool // the limit on text cut it off
@@ -67,6 +69,9 @@ func (d *drawing) back(index int) *backEntry {
 				}
 				continue
 			}
+			if b.Attrs[gofastcore.AttrNoteType] == gofastcore.NotePictureText {
+				continue // counted where it stays (metafile.Texts)
+			}
 			if b.Table != nil {
 				// Shape data stays a table where it is.
 				e.bytes += gofastcore.BlockCost
@@ -85,6 +90,7 @@ func (d *drawing) back(index int) *backEntry {
 			e.bytes += len(b.Text)
 		}
 		e.lost.Merge(&bp.lost)
+		e.drawn = bp.drawn
 		e.damaged, e.unread, e.sawImage, e.external, e.scripts = bp.damaged, bp.unread, bp.sawImage, bp.external, bp.scripts
 	})
 	return e
@@ -110,6 +116,7 @@ func (pg *page) background(blocks []gofastcore.Block, ref *pageRef, part *gofast
 		pg.damaged = append(pg.damaged, e.damaged...)
 		pg.lost.Merge(&e.lost)
 		pg.sawImage = pg.sawImage || e.sawImage
+		pg.drawn.Join(&e.drawn)
 		switch n := int64(len(e.blocks)); {
 		case n == 0:
 		case d.repeated.Add(-n) < 0:

@@ -2386,6 +2386,15 @@ func (p *parser) drawing(deleted bool) {
 		// stand, with the name of the attribute that holds it
 		// (media.AltNote). A picture with none gives nothing.
 		p.r.sawImage = true
+		if !external && media.IsDrawing(p.r.pkg, target) {
+			// The text a drawing of Windows draws follows it, as it would
+			// the image block.
+			var b gofastcore.Block
+			if picUnseen {
+				b.Display = gofastcore.DisplayHidden
+			}
+			p.drawnText(picAt, &b, target, oleTarget, cut, turn)
+		}
 		if !media.HasAlt(alt) {
 			return
 		}
@@ -2434,25 +2443,39 @@ func (p *parser) drawing(deleted bool) {
 		p.picture(picAt, b)
 		return
 	}
-	b := p.r.imageBlock(target, alt, cut, turn)
-	b.Image.Href = href
+	img := p.r.image(target).Image
+	img.Href = href
+	b := gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &img}
 	if picUnseen {
 		b.SetDisplayWhole(gofastcore.DisplayHidden)
 	}
+	p.drawnText(picAt, &b, target, oleTarget, cut, turn)
 	if oleTarget != "" && p.inBody() {
 		// The picture of an embedded object: it names the object's
 		// document once the objects are handed on (reader.embedded).
 		if b.Attrs == nil {
 			b.Attrs = map[string]string{}
 		}
-		b.Attrs[objectAttr] = oleTarget
+		b.Attrs[media.ObjectAttr] = oleTarget
 	}
 	p.picture(picAt, b)
 }
 
-// objectAttr holds, until the embedded files are handed on, the member an
-// object's picture shows; it never reaches the output.
-const objectAttr = "\x00object"
+// drawnText makes b, the block of the picture target, describe it as the
+// document shows it, and puts the text it draws, if it is a drawing of
+// Windows that draws any, at the place of b: b goes before it. b has no
+// image with ImagesNone. object is the member of the embedded file whose
+// look the picture is, if it is one: where that file is read, the text is in
+// it and is not given here.
+func (p *parser) drawnText(at int, b *gofastcore.Block, target, object string, c picture.Cut, t picture.Turn) {
+	r := p.r
+	found := r.image(target)
+	text, drawn := found.Place(r.marks, b, c, t)
+	r.drawings.Add(found.ID, found.Info)
+	if drawn && (object == "" || !p.inBody() || !r.objects.Reads(r.pkg, r.opts, object)) {
+		p.picture(at, text)
+	}
+}
 
 // picture puts the picture of a drawing where the blocks of the shape
 // that shows it begin (at), before the text the shape holds: a shape
@@ -2515,9 +2538,11 @@ const attrAttribute = "attribute"
 
 // isAttrNote reports whether b is a note of type attribute: text of an
 // attribute of an element, which carries the display reasons the file
-// declares for that element (go-fast-core's README, note types).
+// declares for that element (go-fast-core's README, note types), or the
+// text drawn in a picture, which carries those of the picture.
 func isAttrNote(b *gofastcore.Block) bool {
-	return b.Kind == gofastcore.KindNote && b.Attrs[gofastcore.AttrNoteType] == gofastcore.NoteAttribute
+	typ := b.Attrs[gofastcore.AttrNoteType]
+	return b.Kind == gofastcore.KindNote && (typ == gofastcore.NoteAttribute || typ == gofastcore.NotePictureText)
 }
 
 // isShape reports whether the current element is a shape of a drawing,

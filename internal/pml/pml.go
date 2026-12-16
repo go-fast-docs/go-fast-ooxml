@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
@@ -76,11 +77,12 @@ type shared struct {
 	repeated atomic.Int64 // blocks of layouts and masters that may still be repeated on slides
 	exceeded atomic.Bool  // the decompression budget ran out
 
-	mu     sync.Mutex
-	sheets map[string]*layout
-	themes map[string]*themeEntry
-	images map[string]*media.Picture
-	marks  picture.Marks // the pictures shown turned or mirrored
+	mu      sync.Mutex
+	sheets  map[string]*layout
+	themes  map[string]*themeEntry
+	images  map[string]*media.Picture
+	objects media.Objects
+	marks   picture.Marks // the pictures shown turned or mirrored
 
 	// What the notes master [0] and the handout master [1] put on every
 	// page they make, read once, and the bytes of its text.
@@ -244,7 +246,8 @@ type Deck struct {
 	sheetActs []gofastcore.Block
 	// unused is what the layouts and masters no slide uses hold, for the
 	// stored part (readUnused).
-	unused []gofastcore.Block
+	unused      []gofastcore.Block
+	unusedDrawn metafile.Remarks // what there is to say of the drawings of Windows in them
 	// unusedNames is what cleaning counted in the name of each, by the
 	// index in unused of the first block that gives the name.
 	unusedNames map[int]clean.Counts
@@ -459,6 +462,7 @@ func (d *Deck) readUnused() {
 		if l.lost != nil {
 			d.lost.Merge(l.lost)
 		}
+		d.unusedDrawn.Join(&l.drawn)
 	}
 	for _, m := range p.slideMasters {
 		if !p.pkg.Has(m) || p.exceeded.Load() {
@@ -602,7 +606,11 @@ func (d *Deck) Read(ctx context.Context, index int) *unit.Result {
 		}
 		for i, b := range d.unused {
 			// A picture with no text is given all the same.
-			if p.Full() || !p.Room().Take(gofastcore.BlockCost+len(b.Text)) {
+			bytes := gofastcore.BlockCost + len(b.Text)
+			if b.Attrs[gofastcore.AttrNoteType] == gofastcore.NotePictureText {
+				bytes = 0 // taken where the note stays (metafile.Texts)
+			}
+			if p.Full() || !p.Room().Take(bytes) {
 				p.Cut()
 				break
 			}
@@ -612,7 +620,7 @@ func (d *Deck) Read(ctx context.Context, index int) *unit.Result {
 		d.extra.Macros(ctx, d.p.pkg, p)
 		d.extra.XML(ctx, d.p.pkg, p)
 		d.extra.AfterEnd(d.p.pkg, p)
-		res := &unit.Result{Marks: &d.p.marks}
+		res := &unit.Result{Marks: &d.p.marks, Drawings: unit.Drawn(&d.unusedDrawn)}
 		res.Limited = p.Finish()
 		res.Part, res.Damaged = p.Part, p.Damaged
 		res.Unread = p.AddUnread(res.Unread)

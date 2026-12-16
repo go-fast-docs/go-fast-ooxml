@@ -7,6 +7,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -195,6 +196,7 @@ type layout struct {
 	// extracted: a slide that shows it holds a picture then
 	// (part.image_only whatever Options.Images is).
 	sawImage bool
+	drawn    metafile.Remarks // what there is to say of the drawings of Windows in it
 	// staticBytes is the size of that text: what a slide that repeats it
 	// adds to the text of the document.
 	staticBytes int
@@ -407,6 +409,11 @@ type page struct {
 	// vml has the pictures of the page's VML drawing by the names of
 	// their shapes, nil until one is asked for (vmlPicture).
 	vml map[string]*media.VMLPicture
+	// drawn is what there is to say of the drawings of Windows read, and
+	// linked says that a picture is the look of an embedded file. Both are
+	// of all that is read for a slide.
+	drawn  metafile.Remarks
+	linked bool
 }
 
 // reset makes the page ready to read a part, or to read it again.
@@ -749,7 +756,7 @@ func (pg *page) items(g *group) {
 		case s.Is(ns.Pres, "sp"):
 			pg.sp(g)
 		case s.Is(ns.Pres, "pic"):
-			pg.pic(g)
+			pg.pic(g, "")
 		case s.Is(ns.Pres, "graphicFrame"):
 			pg.frame(g)
 		case (s.Is(ns.Pres, "grpSp") || s.Is(ns.MC, "AlternateContent")) && s.Depth() > warn.MaxGroupDepth:
@@ -846,7 +853,7 @@ func (pg *page) flat(g *group) {
 		case s.Is(ns.Pres, "sp"):
 			pg.sp(&in)
 		case s.Is(ns.Pres, "pic"):
-			pg.pic(&in)
+			pg.pic(&in, "")
 		case s.Is(ns.Pres, "graphicFrame"):
 			pg.frame(&in)
 		case s.Is(ns.Pres, "grpSp"), s.Is(ns.MC, "AlternateContent"):

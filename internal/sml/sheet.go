@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/numfmt"
 	"github.com/go-fast-docs/go-fast-core/symbol"
@@ -83,8 +84,13 @@ type sheet struct {
 	cellPictures []cellPicture
 	listRanges   int // the ranges of all of them
 	drawings     []string
-	legacy       string    // its VML drawing
-	controls     []control // the form controls the sheet names
+	legacy       string // its VML drawing
+	// looks has the embedded files of the sheet by the number of the
+	// shape in the VML drawing that shows what each looks like.
+	looks    map[string]string
+	drawn    metafile.Remarks // what there is to say of the drawings of Windows shown
+	linked   bool             // a picture is the look of an embedded file
+	controls []control        // the form controls the sheet names
 	// controlSeen holds the shape ids of the controls read: a control
 	// given in two forms is read once.
 	controlSeen map[string]bool
@@ -342,6 +348,17 @@ func (sh *sheet) read() {
 	}
 }
 
+// look keeps which file the object of a shape embeds, by the ID of its
+// relationship.
+func (sh *sheet) look(shape string, id []byte) {
+	if rel, ok := sh.rels[string(id)]; ok && !rel.External && shape != "" {
+		if sh.looks == nil {
+			sh.looks = map[string]string{}
+		}
+		sh.looks[shape] = rel.Target
+	}
+}
+
 // objects reads oleObjects: each object, embedded or linked to a file
 // outside (r:id), is one place if it is linked, however many of its
 // elements name the link. The fallback of alternate content holds the
@@ -376,6 +393,8 @@ func (sh *sheet) objects() {
 			id, _ := s.Attr(ns.Rel, "id")
 			sh.places.Use(sh.rels, id)
 			object = s.Depth()
+			shape, _ := s.Attr(xmlscan.NoSpace, "shapeId")
+			sh.look(string(shape), id)
 		case object > 0 && s.Depth() > object:
 			// The object's picture (objectPr r:id): the same place.
 			id, _ := s.Attr(ns.Rel, "id")

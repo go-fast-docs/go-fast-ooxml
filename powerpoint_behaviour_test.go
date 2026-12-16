@@ -836,7 +836,7 @@ func TestPowerPointContentThatIsNotRead(t *testing.T) {
 	expectSlides(t, doc,
 		`slide 1 ""`,
 		`  paragraph "Figures"`,
-		`  image image(ppt/media/image1.png image/png 4x3 0 bytes)`,
+		`  image child=1 image(ppt/media/image1.png image/png 4x3 0 bytes)`,
 		`  image image(ppt/media/image1.png image/png 4x3 0 bytes)`,
 		`  paragraph "The newer form"`,
 		`  paragraph "Run"`,

@@ -172,6 +172,27 @@ with warnings that say what could not.
   CPUs by default), with up to 256 MiB for all that are made at once. A
   photograph of 12 megapixels takes about a quarter of a second of one
   worker. The document is the same with any number of workers.
+- **A drawing of Windows (WMF, EMF) is read for two things**, by
+  go-fast-core's `metafile` and as its README has them (Images), in all
+  four formats. One that paints one bitmap and nothing else that is seen
+  is given as that bitmap: a PNG, with `-bitmap` in its `Image.ID`
+  (`word/media/image3.emf-bitmap`). Any other is given as it is stored,
+  its `MIME` `image/emf` or `image/wmf`, whichever of the older names the
+  file uses; it is never drawn. The text that it draws is a `note` of type
+  `picture_text` after it, with the same place, and with `ImagesNone` too:
+  the labels of a diagram, or the cells of a worksheet that a slide shows.
+  A drawing shown many times, such as a logo of a layout, has its text
+  once. With `ImagesNone` these drawings alone are read of the pictures.
+  What cannot be read of them (records of EMF+, damage, text whose
+  characters the file does not give) is counted in `input.unread_content`;
+  a compressed drawing (`.emz`, `.wmz`) is given as it is stored, and its
+  text is not read and not counted.
+- **The picture of an embedded file says which file it stands for**: its
+  `Attrs["child"]` is the number of the file in `Document.Children`, in
+  Word, PowerPoint and Excel. Where `Options.Child` can be expected to read the file
+  (`Options.ReadsChild`), the text drawn in its picture is left out, as the
+  file itself has it. From `File.Part`, which reads one part alone, it is
+  the number among the files of that part.
 - **With `ImagesNone` a picture's alternative text is kept**, as
   go-fast-core's README has it for every library: there is no image
   block, and the alternative text, text its author wrote, is a `note` of

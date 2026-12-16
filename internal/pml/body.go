@@ -207,8 +207,9 @@ func (pg *page) said(n int) bool {
 	return true
 }
 
-// pic reads a picture (p:pic).
-func (pg *page) pic(g *group) {
+// pic reads a picture (p:pic), the look of the embedded file that is the
+// member object unless that is "".
+func (pg *page) pic(g *group, object string) {
 	s := &pg.s
 	var sh props
 	defer pg.giveActions(&sh)
@@ -268,7 +269,7 @@ func (pg *page) pic(g *group) {
 	// A picture on a slide, or one a layout or master puts on every slide
 	// that shows it; not the empty frame of a placeholder there.
 	shown := pg.role == roleSlide || !sh.ph.has
-	if rel, found := pg.rels[sh.blip]; sh.hasBlip && found && shown && !pg.picture(&sh, g, rel, media.AltDescr) {
+	if rel, found := pg.rels[sh.blip]; sh.hasBlip && found && shown && !pg.picture(&sh, g, rel, media.AltDescr, object) {
 		return
 	}
 	if pg.role == roleSlide {
@@ -277,13 +278,23 @@ func (pg *page) pic(g *group) {
 }
 
 // picture gives the block of the picture that a shape shows, whose
-// alternative text is from the attribute of the name attribute. It reports
-// whether the text the document may hold has room for it; if not, the
-// reading of the page ends.
-func (pg *page) picture(sh *props, g *group, rel opc.Rel, attribute string) bool {
+// alternative text is from the attribute of the name attribute, and the
+// note with the text it draws. object is the member of the embedded file
+// whose look it is, "" for any other picture. It reports whether the text
+// the document may hold has room for it; if not, the reading of the page
+// ends.
+func (pg *page) picture(sh *props, g *group, rel opc.Rel, attribute, object string) bool {
 	first := len(pg.blocks)
+	none := pg.p.opts.Images == gofastcore.ImagesNone
+	var b gofastcore.Block // what stands for the picture; with ImagesNone there can be nothing
+	var found *media.Picture
+	if !rel.External && (!none || media.IsDrawing(pg.p.pkg, rel.Target)) {
+		var err error
+		found, err = pg.p.image(rel.Target)
+		pg.fail(rel.Target, err, false)
+	}
 	switch {
-	case pg.p.opts.Images == gofastcore.ImagesNone:
+	case none:
 		// No image block. The picture's alternative text (descr) is
 		// text its author wrote: it is kept as a note where the image
 		// block would stand (media.AltNote); a picture with none
@@ -293,7 +304,7 @@ func (pg *page) picture(sh *props, g *group, rel opc.Rel, attribute string) bool
 			if !pg.said(gofastcore.BlockCost + len(sh.alt)) {
 				return false
 			}
-			pg.blocks = append(pg.blocks, media.AltNote(sh.alt, attribute))
+			b = media.AltNote(sh.alt, attribute)
 		}
 	case !pg.said(gofastcore.BlockCost + len(sh.alt) + len(sh.href)):
 		// Where the picture links to counts as a link's address does.
@@ -304,26 +315,44 @@ func (pg *page) picture(sh *props, g *group, rel opc.Rel, attribute string) bool
 		if !pg.said(len(rel.Target)) {
 			return false
 		}
-		pg.blocks = append(pg.blocks, gofastcore.Block{Kind: gofastcore.KindImage, Text: sh.alt, Image: &gofastcore.Image{Href: sh.href},
-			Attrs: map[string]string{"href": rel.Target}})
+		b = gofastcore.Block{Kind: gofastcore.KindImage, Text: sh.alt, Image: &gofastcore.Image{Href: sh.href},
+			Attrs: map[string]string{"href": rel.Target}}
 	default:
-		found, err := pg.p.image(rel.Target)
-		pg.fail(rel.Target, err, false)
 		img := found.Image
 		img.Href = sh.href
+		b = gofastcore.Block{Kind: gofastcore.KindImage, Text: sh.alt, Image: &img}
+	}
+	// The note that stands for the picture with ImagesNone has the
+	// picture's place and its display reasons.
+	b.Loc.BBox = bbox(sh)
+	b.Display = sh.reasons
+	var text gofastcore.Block
+	drawn := false
+	if found != nil {
 		var turn picture.Turn
 		if sh.xfrm.Set {
 			turn = sh.xfrm.Local().Then(g.m).Turn()
 		}
-		pg.p.marks.Place(&img, found.Format, sh.cut, turn)
-		pg.blocks = append(pg.blocks, gofastcore.Block{Kind: gofastcore.KindImage, Text: sh.alt, Image: &img})
+		text, drawn = found.Place(&pg.p.marks, &b, sh.cut, turn)
+		pg.drawn.Add(found.ID, found.Info)
+	}
+	// What a slide embeds is handed on, and what a layout does is not.
+	if object != "" && pg.role == roleSlide {
+		if b.Image != nil {
+			if b.Attrs == nil {
+				b.Attrs = map[string]string{}
+			}
+			b.Attrs[media.ObjectAttr], pg.linked = object, true
+		}
+		drawn = drawn && !pg.p.objects.Reads(pg.p.pkg, pg.p.opts, object)
+	}
+	if b.Image != nil || b.Attrs != nil {
+		pg.blocks = append(pg.blocks, b)
+	}
+	if drawn {
+		pg.blocks = append(pg.blocks, text)
 	}
 	if len(pg.blocks) > first {
-		b := &pg.blocks[first]
-		// The note that stands for the picture with ImagesNone has
-		// the picture's place and its display reasons.
-		b.Loc.BBox = bbox(sh)
-		b.Display = sh.reasons
 		pg.text.Cleaned.Add(sh.cleaned)
 	}
 	return true
@@ -377,6 +406,7 @@ func (pg *page) frame(g *group) {
 	defer pg.inPart(shapeFirst, from)
 	choice := -1
 	object := false // it holds an OLE object
+	member := ""    // the embedded file it is
 	shape := ""     // the name of its shape in the VML drawing
 	looks := false  // what it looks like is given with it
 	// A fallback read after its choice holds the same object again: it
@@ -416,13 +446,16 @@ func (pg *page) frame(g *group) {
 			id, _ := s.Attr(ns.Rel, "id")
 			pg.places.Use(pg.rels, id)
 			object = true
+			if rel, ok := pg.rels[string(id)]; ok && !rel.External {
+				member = rel.Target
+			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "spid"); ok {
 				shape = string(v)
 			}
 		case s.Is(ns.Pres, "pic") && pg.role.notes():
 			s.Skip() // what an object looks like: the object is counted
 		case s.Is(ns.Pres, "pic"):
-			pg.pic(g) // what an embedded object looks like on the slide
+			pg.pic(g, member) // what an embedded object looks like on the slide
 			looks = true
 		case s.Is(ns.MC, "Choice"):
 			choice, mark = pg.yield(), pg.places.Mark()
@@ -456,7 +489,7 @@ func (pg *page) frame(g *group) {
 			sh.reasons |= gofastcore.DisplayHidden
 		}
 		first := len(pg.blocks)
-		if pg.picture(&sh, g, p.Rel, p.Attribute) && pg.role == roleSlide {
+		if pg.picture(&sh, g, p.Rel, p.Attribute, member) && pg.role == roleSlide {
 			pg.add(&sh, g, first, false)
 		}
 	}
