@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
@@ -124,6 +125,7 @@ type drawing struct {
 	stencil bool // the masters are parts, and counted as parts are
 
 	images map[string]*media.Picture // pictures read, by part
+	marks  picture.Marks             // those given otherwise than they are stored
 
 	commentOnce sync.Once
 	comments    map[int64][]comment // by page ID

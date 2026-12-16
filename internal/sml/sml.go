@@ -828,8 +828,8 @@ func (sh *sheet) load(name string, read func(*xmlscan.Scanner)) {
 	sh.noteErr(name, s.Err())
 }
 
-// image returns the block of a picture, as it is stored, and what
-// image.DecodeConfig calls its format. Its bytes, if asked for, are
+// image returns the block of a picture, as it is stored, and its format
+// (media.Picture). Its bytes, if asked for, are
 // read once; which of the blocks that show it carries them is settled
 // when the sheets are put together.
 //

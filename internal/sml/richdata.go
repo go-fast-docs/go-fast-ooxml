@@ -3,6 +3,7 @@ package sml
 import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
@@ -237,8 +238,10 @@ func (sh *sheet) cellPictureBlocks() (out []placed, saw bool) {
 			// kept as a note at the cell (media.AltNote).
 			b = media.AltNote(p.img.alt, media.AltRichValue)
 		} else {
+			var format string
 			var err error
-			b, _, err = sh.wb.image(p.img.target, p.img.alt)
+			b, format, err = sh.wb.image(p.img.target, p.img.alt)
+			sh.wb.marks.Place(b.Image, format, picture.Cut{}, 0)
 			sh.noteErr(p.img.target, err)
 		}
 		b.Loc.Range = cellName(p.row, p.col)

@@ -12,6 +12,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/order"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
@@ -101,7 +102,7 @@ func (pg *page) reset(ref *pageRef, room *gofastcore.TextBudget) {
 // read reads a page into a part.
 func (pg *page) read(ctx context.Context, index int, ref *pageRef) *unit.Result {
 	d := pg.d
-	res := &unit.Result{}
+	res := &unit.Result{Marks: &d.marks}
 	part := &res.Part
 	part.Kind, part.Number = gofastcore.PartPage, index+1
 	room := gofastcore.TextBudgetFrom(ctx)
@@ -708,6 +709,7 @@ func (pg *page) picture(v view, box dml.Rect, boxed bool) {
 	}
 	pg.sawImage = true
 	cp := img.Image
+	pg.d.marks.Place(&cp, img.Format, picture.Cut{}, 0)
 	if media.Links(pg.d.opts) {
 		// The shape's link is the picture's: where it links to, which
 		// counts as a link's address does.

@@ -6,6 +6,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/numbering"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
@@ -338,6 +339,12 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 		var shown *gofastcore.Image
 		var format string
 		var shownAt int
+		place := func(c picture.Cut) {
+			if shown != nil {
+				sh.wb.marks.Place(shown, format, c, 0)
+				shown = nil
+			}
+		}
 		// What the current shape's actions that start a program, open a
 		// file or run a macro do (dml.ActionLines), given after its
 		// blocks, at its cell, when the next shape begins or the drawing
@@ -450,11 +457,10 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 				out = sh.textBody(s, out, &pal, row, col, ink, unseen, link)
 			case s.Is(ns.Draw, "srcRect"):
 				if shown != nil && s.Depth() == shownAt {
-					sh.wb.marks.Place(shown, format, dml.ReadCut(s), 0)
-					shown = nil
+					place(dml.ReadCut(s))
 				}
 			case s.Is(ns.Draw, "blip"):
-				shown = nil
+				place(picture.Cut{}) // the one before it is not cropped
 				embed, ok := s.Attr(ns.Rel, "embed")
 				link, linked := s.Attr(ns.Rel, "link")
 				places.Use(byID, embed, link)
@@ -552,6 +558,7 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 				}
 			}
 		}
+		place(picture.Cut{})
 	})
 	return out, sawImage
 }

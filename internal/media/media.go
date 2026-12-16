@@ -20,14 +20,15 @@ import (
 	"github.com/go-fast-docs/go-fast-core/cfb"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/oleobject"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
-// Picture is a picture as a package stores it. Format is what the
-// standard library calls the format its header is in ("png", "jpeg"), ""
-// where it can read none.
+// Picture is a picture as a package stores it. Format is the format its
+// header is in, as go-fast-core's picture.Format has it ("png", "jpeg"),
+// "" where the standard library can read none.
 type Picture struct {
 	gofastcore.Image
 	Format string
@@ -55,14 +56,14 @@ func Image(pkg *opc.Package, name string, mode gofastcore.ImageMode) (*Picture, 
 		}
 		img.Data = data
 		if cfg, format, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
-			img.Width, img.Height, img.Format = cfg.Width, cfg.Height, format
+			img.Width, img.Height, img.Format = cfg.Width, cfg.Height, picture.Format(format, cfg)
 		}
 		return img, nil
 	}
 	// Only the header is needed for the size.
 	cfg, format, err := image.DecodeConfig(io.LimitReader(rc, 1<<20))
 	if err == nil {
-		img.Width, img.Height, img.Format = cfg.Width, cfg.Height, format
+		img.Width, img.Height, img.Format = cfg.Width, cfg.Height, picture.Format(format, cfg)
 		return img, nil
 	}
 	if pkg.Spent() {

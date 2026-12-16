@@ -136,12 +136,13 @@ with warnings that say what could not.
   mirrors give. `Image.ID` then has the position after the part's name
   (`ppt/media/image5.jpeg-r90`), and the size is that of the picture as it
   is shown, with `ImagesMeta` too. Given as stored: every picture that is
-  shown as it is stored, with the file's own bytes; a turned one that is
-  not a PNG or JPEG, or cannot be decoded, with the warning
+  shown as it is stored, with the file's own bytes, but for a JPEG of four
+  inks (below); a turned one that is not a PNG or JPEG, or cannot be
+  decoded, with the warning
   `image.as_stored`; and, without a word, what is not looked at: a picture
   in Excel or Visio or a legacy (VML) one that is turned, and a turn of the
-  group a Word picture is in. The data's colours and transparency are as
-  they are stored.
+  group a Word picture is in. The data's transparency and, but for a JPEG
+  of four inks, its colours are as they are stored.
 - **A picture that is cropped is given cropped**, in Word, PowerPoint and
   Excel: what its `a:srcRect`, or for a legacy (VML) picture in Word its
   `v:imagedata`, cuts off is not in the data. `Image.Crop` says what is cut
@@ -153,6 +154,11 @@ with warnings that say what could not.
   given as it is stored, with `Image.Crop` and the warning
   `image.as_stored`. The crop is to a rectangle: the shape a picture is cut
   to (`a:prstGeom`, `a:custGeom`) is not applied.
+- **A JPEG of four inks (CMYK) is given as an RGB JPEG**, also where the
+  document neither crops nor turns it, as go-fast-core's README has it
+  (Images): few programs show the colours of inks, and some show them
+  inverted. Its `Image.ID` does not say so. One that cannot be decoded is
+  given as it is stored, with the warning `image.as_stored`.
 - **With `ImagesNone` a picture's alternative text is kept**, as
   go-fast-core's README has it for every library: there is no image
   block, and the alternative text, text its author wrote, is a `note` of

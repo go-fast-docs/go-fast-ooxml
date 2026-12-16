@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"image/gif"
 	"image/png"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -335,8 +336,8 @@ func TestPictureAsStored(t *testing.T) {
 	}{
 		{"image1.gif", "image/gif", g.Bytes(), 0, "ppt/media/image1.gif", 5, 3, "its format is not decoded here: image/gif", false},
 		{"image1.emf", "image/x-emf", []byte("not looked at"), 0, "ppt/media/image1.emf", 0, 0, "its format is not decoded here: image/x-emf", false},
-		{"image1.png", "image/png", stored[:50], 0, "ppt/media/image1.png-r90", 3, 2, "it is not decoded: png: invalid format", false},
-		{"image1.png", "image/png", large, 150000, "ppt/media/image1.png-r90", 400, 300, "it is not decoded: decoding it would take more than the limits allow", true},
+		{"image1.png", "image/png", stored[:50], 0, "ppt/media/image1.png", 3, 2, "it is not decoded: png: invalid format", false},
+		{"image1.png", "image/png", large, 150000, "ppt/media/image1.png", 400, 300, "it is not decoded: decoding it would take more than the limits allow", true},
 	} {
 		pkg := ooxmltest.Pptx(ooxmltest.Slide{Shapes: slidePicture(2, "rId2", ` rot="5400000"`) + slidePicture(3, "rId2", ` rot="5400000"`)}).AddBytes("ppt/media/"+c.name, c.mime, c.data)
 		pkg.Rel("ppt/slides/slide1.xml", ooxmltest.RelImage, "../media/"+c.name)
@@ -549,6 +550,43 @@ func TestPictureCroppedOnEverySlide(t *testing.T) {
 	}
 }
 
+// TestPictureNames: a picture whose name is that of another and what a
+// turn or a crop adds to it is an image of its own, and has its data.
+func TestPictureNames(t *testing.T) {
+	stored, other := croppedGrid.png(t), storedGrid.png(t)
+	check := func(name string, pkg *ooxmltest.Package, want ...string) {
+		t.Helper()
+		for _, mode := range []gofastcore.ImageMode{gofastcore.ImagesMeta, gofastcore.ImagesData} {
+			got := images(extractWith(t, pkg.Bytes(), gofastcore.Options{Images: mode}))
+			if len(got) != len(want) {
+				t.Fatalf("%s: %d images", name, len(got))
+			}
+			for i, img := range got {
+				if img.ID != want[i] || mode == gofastcore.ImagesData && bytes.Equal(img.Data, other) != (i == 1) {
+					t.Errorf("%s: image %d is %s, %d bytes; want %s", name, i+1, img.ID, len(img.Data), want[i])
+				}
+			}
+		}
+	}
+	deck := ooxmltest.Pptx(ooxmltest.Slide{Shapes: slidePicture(2, "rId2", ` rot="10800000"`) + slidePicture(3, "rId3", "")}).
+		AddBytes("ppt/media/a.png", "image/png", stored).AddBytes("ppt/media/a.png-r180", "image/png", other)
+	deck.Rel("ppt/slides/slide1.xml", ooxmltest.RelImage, "../media/a.png")
+	deck.Rel("ppt/slides/slide1.xml", ooxmltest.RelImage, "../media/a.png-r180")
+	check("a slide", deck, "ppt/media/a.png-r180", "ppt/media/a.png-r180-r0")
+
+	anchor := func(row int, rel, src string) string {
+		return fmt.Sprintf(`<xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>%d</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="100" cy="100"/>`+
+			`<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="%d" name="p"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="%s"/>%s</xdr:blipFill><xdr:spPr/></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`, row, row+2, rel, src)
+	}
+	book := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1, xlStr("A1", "cell")), Extra: `<drawing r:id="rId1"/>`})
+	book.Rel(firstSheet, relBase+"drawing", "../drawings/drawing1.xml")
+	book.Add("xl/drawings/drawing1.xml", ctDrawing, drawingHeader+anchor(1, "rId1", `<a:srcRect l="25000"/>`)+anchor(2, "rId2", "")+anchor(3, "rId1", `<a:srcRect l="50000"/>`)+`</xdr:wsDr>`)
+	book.Rel("xl/drawings/drawing1.xml", ooxmltest.RelImage, "../media/a.png")
+	book.Rel("xl/drawings/drawing1.xml", ooxmltest.RelImage, "../media/a.png-crop1-0-3-2")
+	book.AddBytes("xl/media/a.png", "image/png", stored).AddBytes("xl/media/a.png-crop1-0-3-2", "image/png", other)
+	check("a sheet", book, "xl/media/a.png-crop1-0-3-2", "xl/media/a.png-crop1-0-3-2-r0", "xl/media/a.png-crop2-0-2-2")
+}
+
 // TestPictureAsShownElsewhere: a picture that a sheet turns is not turned
 // in the data, as the README says: no file tried has one.
 func TestPictureAsShownElsewhere(t *testing.T) {
@@ -562,6 +600,95 @@ func TestPictureAsShownElsewhere(t *testing.T) {
 	got := images(extractWith(t, pkg.Bytes(), gofastcore.Options{Images: gofastcore.ImagesData}))
 	if len(got) != 1 || got[0].ID != "xl/media/image1.png" || !bytes.Equal(got[0].Data, stored) {
 		t.Errorf("%+v", got)
+	}
+}
+
+// checkInks checks the images that extract gives of a document that shows
+// testdata/cmyk.jpg, a JPEG of four inks: they have the IDs of want, the
+// first has an RGB JPEG as its data, and without data they are the same.
+func checkInks(t testing.TB, name string, extract func(gofastcore.ImageMode) *gofastcore.Document, want ...string) {
+	t.Helper()
+	with, without := extract(gofastcore.ImagesData), images(extract(gofastcore.ImagesMeta))
+	got := images(with)
+	if len(got) != len(want) || len(without) != len(want) {
+		t.Fatalf("%s: %d and %d images, want %d", name, len(got), len(without), len(want))
+	}
+	for i, img := range got {
+		if m := without[i]; img.ID != want[i] || m.ID != want[i] || m.Width != img.Width || m.Height != img.Height || m.Data != nil {
+			t.Errorf("%s: image %d is %s %dx%d, without data %s %dx%d; want %s", name, i+1, img.ID, img.Width, img.Height, m.ID, m.Width, m.Height, want[i])
+		}
+		if i > 0 && want[i] == want[0] {
+			if img.Data != nil {
+				t.Errorf("%s: image %d has its data again", name, i+1)
+			}
+			continue
+		}
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(img.Data))
+		if err != nil || format != "jpeg" || cfg.ColorModel != color.YCbCrModel || cfg.Width != img.Width || cfg.Height != img.Height {
+			t.Errorf("%s: image %d is a %s of %dx%d, %v", name, i+1, format, cfg.Width, cfg.Height, err)
+		}
+	}
+	for _, p := range with.Parts {
+		if p.Has(gofastcore.WarnImageAsStored) {
+			t.Errorf("%s: %v", name, p.Warnings)
+		}
+	}
+}
+
+// inks returns testdata/cmyk.jpg, which go-fast-core's
+// picture/testdata/make.py makes: 23 wide and 17 high.
+func inks(t testing.TB) []byte {
+	t.Helper()
+	data, err := os.ReadFile("testdata/cmyk.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// TestPictureInks: a JPEG of four inks is given as an RGB JPEG, also where
+// the document neither crops nor turns it, with the ID it has as it is
+// stored.
+func TestPictureInks(t *testing.T) {
+	data := inks(t)
+	check := func(name string, pkg *ooxmltest.Package, want ...string) {
+		t.Helper()
+		checkInks(t, name, func(m gofastcore.ImageMode) *gofastcore.Document {
+			return extractWith(t, pkg.Bytes(), gofastcore.Options{Images: m})
+		}, want...)
+	}
+	deck := ooxmltest.Pptx(ooxmltest.Slide{Shapes: slidePicture(2, "rId2", "")}, ooxmltest.Slide{Shapes: slidePicture(2, "rId2", "") + slidePicture(3, "rId2", ` rot="10800000"`)}).
+		AddBytes("ppt/media/a.jpg", "image/jpeg", data)
+	deck.Rel("ppt/slides/slide1.xml", ooxmltest.RelImage, "../media/a.jpg")
+	deck.Rel("ppt/slides/slide2.xml", ooxmltest.RelImage, "../media/a.jpg")
+	check("slides", deck, "ppt/media/a.jpg", "ppt/media/a.jpg", "ppt/media/a.jpg-r180")
+
+	text := ooxmltest.Docx(wordPicture("rId1", "")).AddBytes("word/media/a.jpg", "image/jpeg", data)
+	text.Rel("word/document.xml", ooxmltest.RelImage, "media/a.jpg")
+	check("a text", text, "word/media/a.jpg")
+
+	book := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1, xlStr("A1", "cell")), Extra: `<drawing r:id="rId1"/>`})
+	book.Rel(firstSheet, relBase+"drawing", "../drawings/drawing1.xml")
+	book.Add("xl/drawings/drawing1.xml", ctDrawing, drawingHeader+`<xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="100" cy="100"/>`+
+		`<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="3" name="p"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill><xdr:spPr/></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>`)
+	book.Rel("xl/drawings/drawing1.xml", ooxmltest.RelImage, "../media/a.jpg")
+	book.AddBytes("xl/media/a.jpg", "image/jpeg", data)
+	check("a sheet", book, "xl/media/a.jpg")
+
+	// A drawing: on a page, and on the page behind two others.
+	const shape = `<Shape ID="1" Type="Foreign"><Cell N="PinX" V="2"/><Cell N="PinY" V="2"/><Cell N="Width" V="2"/><Cell N="Height" V="2"/><ForeignData ForeignType="Bitmap"><Rel r:id="pic1"/></ForeignData></Shape>`
+	for name, d := range map[string]struct {
+		pages []ooxmltest.VisioPage
+		part  string
+		want  []string
+	}{
+		"a page":            {[]ooxmltest.VisioPage{{Name: "P", Shapes: shape}}, "visio/pages/page1.xml", []string{"visio/media/a.jpg"}},
+		"a page behind two": {[]ooxmltest.VisioPage{{Name: "P", Back: "2"}, {Name: "Q", Back: "2"}, {Name: "B", Background: true, Shapes: shape}}, "visio/pages/page3.xml", []string{"visio/media/a.jpg", "visio/media/a.jpg"}},
+	} {
+		pkg := ooxmltest.Visio{Pages: d.pages}.Package()
+		pkg.RelID(d.part, "pic1", relBase+"image", "../media/a.jpg")
+		pkg.AddBytes("visio/media/a.jpg", "image/jpeg", data)
+		check(name, pkg, d.want...)
 	}
 }
 
