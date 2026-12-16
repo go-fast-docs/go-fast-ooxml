@@ -17,6 +17,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/outside"
@@ -122,7 +123,7 @@ type drawing struct {
 
 	stencil bool // the masters are parts, and counted as parts are
 
-	images map[string]*gofastcore.Image // pictures read, by part
+	images map[string]*media.Picture // pictures read, by part
 
 	commentOnce sync.Once
 	comments    map[int64][]comment // by page ID
@@ -230,7 +231,7 @@ func Open(pkg *opc.Package, main string, opts *gofastcore.Options, cfg Config) *
 	d := &drawing{
 		pkg: pkg, opts: opts, maxCells: cfg.MaxCells,
 		byID: map[int64]int{}, masters: map[int64]*masterRef{}, styles: map[int64]*shape{},
-		backs: map[int64]*backEntry{}, images: map[string]*gofastcore.Image{},
+		backs: map[int64]*backEntry{}, images: map[string]*media.Picture{},
 		stencil: cfg.Stencil,
 	}
 	d.cells.Store(cfg.MaxCells)

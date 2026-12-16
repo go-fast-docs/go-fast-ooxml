@@ -25,13 +25,21 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
+// Picture is a picture as a package stores it. Format is what the
+// standard library calls the format its header is in ("png", "jpeg"), ""
+// where it can read none.
+type Picture struct {
+	gofastcore.Image
+	Format string
+}
+
 // Image describes the picture in the named part: its name in the archive,
 // its type, its size in pixels where the format is one the standard
 // library can read a header of, and with ImagesData its bytes as stored.
 // The error is opc.ErrBudget if the decompression budget ran out, and nil
 // otherwise: a picture that cannot be read is still named.
-func Image(pkg *opc.Package, name string, mode gofastcore.ImageMode) (*gofastcore.Image, error) {
-	img := &gofastcore.Image{ID: pkg.Label(pkg.Written(name)), MIME: pkg.Label(pkg.ContentType(name))}
+func Image(pkg *opc.Package, name string, mode gofastcore.ImageMode) (*Picture, error) {
+	img := &Picture{Image: gofastcore.Image{ID: pkg.Label(pkg.Written(name)), MIME: pkg.Label(pkg.ContentType(name))}}
 	if !pkg.Has(name) {
 		return img, nil
 	}
@@ -46,15 +54,15 @@ func Image(pkg *opc.Package, name string, mode gofastcore.ImageMode) (*gofastcor
 			return img, budget(err)
 		}
 		img.Data = data
-		if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
-			img.Width, img.Height = cfg.Width, cfg.Height
+		if cfg, format, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
+			img.Width, img.Height, img.Format = cfg.Width, cfg.Height, format
 		}
 		return img, nil
 	}
 	// Only the header is needed for the size.
-	cfg, _, err := image.DecodeConfig(io.LimitReader(rc, 1<<20))
+	cfg, format, err := image.DecodeConfig(io.LimitReader(rc, 1<<20))
 	if err == nil {
-		img.Width, img.Height = cfg.Width, cfg.Height
+		img.Width, img.Height, img.Format = cfg.Width, cfg.Height, format
 		return img, nil
 	}
 	if pkg.Spent() {

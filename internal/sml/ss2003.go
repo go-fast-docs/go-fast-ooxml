@@ -14,6 +14,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/symbol"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/formula"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/stored"
@@ -136,7 +137,7 @@ func SSIndex(x *xmlindex.Index) *SSLayout {
 // OpenSS opens a SpreadsheetML 2003 workbook, whose parts pkg holds as
 // layout says, as Open does an .xlsx one.
 func OpenSS(pkg *opc.Package, layout *SSLayout, opts *gofastcore.Options, cfg Config) *Book {
-	wb := &workbook{pkg: pkg, opts: opts, ss: true, images: map[string]*gofastcore.Image{}}
+	wb := &workbook{pkg: pkg, opts: opts, ss: true, images: map[string]*media.Picture{}}
 	b := &Book{wb: wb, cfg: cfg}
 	b.docLost.Add(warn.CapSheets, layout.past)
 	b.extra = stored.Find(pkg, nil) // its custom properties

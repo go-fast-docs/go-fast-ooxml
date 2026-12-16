@@ -14,6 +14,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/fieldcode"
 	"github.com/go-fast-docs/go-fast-core/numbering"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/symbol"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
@@ -2121,6 +2122,10 @@ func (p *parser) drawing(deleted bool) {
 		}
 	}()
 	boxes := len(p.after)
+	// The depth of the pic:pic that is open, that of the one that holds
+	// the blip that is shown, and how that one is turned.
+	inPic, blipIn := 0, 0
+	var turn picture.Turn
 	// The drawing is declared hidden whole by wp:docPr hidden. A part of
 	// it is by the element that holds it: a VML shape or group whose
 	// style says visibility:hidden, or a shape, group or picture of a
@@ -2164,6 +2169,9 @@ func (p *parser) drawing(deleted bool) {
 			break
 		}
 		if k == xmlscan.End {
+			if s.Depth() < inPic {
+				inPic = 0
+			}
 			for n := len(hid); n > 0 && s.Depth() < hid[n-1]; n-- {
 				hid = hid[:n-1]
 			}
@@ -2185,6 +2193,15 @@ func (p *parser) drawing(deleted bool) {
 			shapes = append(shapes, open{depth: s.Depth(), at: len(p.after)})
 		}
 		switch {
+		case s.Is(ns.Picture, "pic"):
+			inPic = s.Depth()
+		case s.Is(ns.Draw, "xfrm") && inPic > 0 && s.Depth() == inPic+2:
+			// How the picture of the pic:pic is turned (its pic:spPr,
+			// which follows the blip). That of a group around it is not
+			// looked at.
+			if x := dml.ReadXfrm(s); blipIn == inPic {
+				turn = x.Local().Turn()
+			}
 		case s.Is(ns.WordDraw, "docPr"):
 			if v, ok := s.Attr(xmlscan.NoSpace, "hidden"); ok && isOn(v) {
 				unseen = true
@@ -2235,6 +2252,7 @@ func (p *parser) drawing(deleted bool) {
 			}
 			if rel, found := p.rels[string(id)]; ok && found {
 				target, external, picUnseen = rel.Target, rel.External, len(hid) > 0
+				blipIn, turn = inPic, 0
 				picAt = boxes
 				if n := len(shapes); n > 0 {
 					picAt = shapes[n-1].at
@@ -2249,6 +2267,7 @@ func (p *parser) drawing(deleted bool) {
 			if id, ok := s.Attr(ns.Rel, "id"); ok {
 				if rel, found := p.rels[string(id)]; found {
 					target, external, picUnseen = rel.Target, rel.External, len(hid) > 0
+					blipIn, turn = 0, 0
 					picAt = boxes
 					if n := len(shapes); n > 0 {
 						picAt = shapes[n-1].at
@@ -2406,7 +2425,7 @@ func (p *parser) drawing(deleted bool) {
 		p.picture(picAt, b)
 		return
 	}
-	b := p.r.imageBlock(target, alt)
+	b := p.r.imageBlock(target, alt, turn)
 	b.Image.Href = href
 	if picUnseen {
 		b.SetDisplayWhole(gofastcore.DisplayHidden)

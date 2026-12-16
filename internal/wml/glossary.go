@@ -7,6 +7,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/stored"
@@ -67,8 +68,8 @@ func (b *Body) buildingBlocks(ctx context.Context, p *stored.Part, res *unit.Res
 		part:          &gofastcore.Part{Kind: gofastcore.PartStored},
 		seenFurniture: map[string]bool{},
 		usedNotes:     map[string]bool{},
-		images:        map[string]*gofastcore.Image{},
-		delivered:     map[string]bool{},
+		images:        map[string]*media.Picture{},
+		marks:         &b.marks,
 		children:      map[string]bool{},
 	}
 	r.num.Unknown = &r.unknown

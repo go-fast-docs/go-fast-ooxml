@@ -3,6 +3,7 @@ package dml
 import (
 	"math"
 
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 )
@@ -38,6 +39,10 @@ func (m Matrix) Apply(x, y float64) (float64, float64) { return m.apply(x, y) }
 func (m Matrix) apply(x, y float64) (float64, float64) {
 	return m.A*x + m.C*y + m.E, m.B*x + m.D*y + m.F
 }
+
+// Turn returns the position nearest to how a picture that m places is
+// shown.
+func (m Matrix) Turn() picture.Turn { return picture.Of(m.A, m.B, m.C, m.D) }
 
 // Xfrm is where a shape or a group lies (a:xfrm), in points: its corner
 // and size in the space of what contains it, how far it is turned

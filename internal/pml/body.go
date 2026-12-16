@@ -291,8 +291,11 @@ func (pg *page) pic(g *group) {
 		default:
 			found, err := pg.p.image(rel.Target)
 			pg.fail(rel.Target, err, false)
-			img := *found
+			img := found.Image
 			img.Href = sh.href
+			if sh.xfrm.Set {
+				pg.p.marks.Place(&img, found.Format, sh.xfrm.Local().Then(g.m).Turn())
+			}
 			pg.blocks = append(pg.blocks, gofastcore.Block{Kind: gofastcore.KindImage, Text: sh.alt, Image: &img})
 		}
 		if len(pg.blocks) > first {

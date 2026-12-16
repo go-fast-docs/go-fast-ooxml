@@ -12,6 +12,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/numbering"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
@@ -38,7 +39,7 @@ func (pg *page) index(rels []opc.Rel) {
 // slide reads one slide into a part.
 func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result {
 	p := pg.p
-	res := &unit.Result{}
+	res := &unit.Result{Marks: &p.marks}
 	part := &res.Part
 	part.Kind, part.Number, part.Width, part.Height = gofastcore.PartSlide, index+1, p.width, p.height
 	pg.exceeded, pg.damaged, pg.cells, pg.full = false, nil, 0, false
@@ -181,12 +182,12 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 					pg.lost.Merge(l.master.lost)
 				}
 				pg.lost.Merge(l.lost)
-				blocks = appendShown(blocks, above, hideAbove, pg.number)
+				blocks = appendShown(&p.marks, blocks, above, hideAbove, pg.number)
 				// A layout often repeats what its master has, in the same
 				// place; a reader sees it once.
 				for i := range l.static {
 					if above == nil || !l.repeats[i] || hideAbove != hideAll {
-						blocks = appendShown(blocks, l.static[i:i+1], hideAll, pg.number)
+						blocks = appendShown(&p.marks, blocks, l.static[i:i+1], hideAll, pg.number)
 					}
 				}
 			}
@@ -699,9 +700,9 @@ func (p *presentation) authorNames() map[string]author {
 // the slide switches it off (hide), the reason hidden. Each copy has
 // spans and table regions of its own, so that marking it, here or when
 // a hidden slide's part is finished, leaves the layout's as it is.
-func appendShown(blocks, from []gofastcore.Block, hide bool, number string) []gofastcore.Block {
+func appendShown(marks *picture.Marks, blocks, from []gofastcore.Block, hide bool, number string) []gofastcore.Block {
 	start := len(blocks)
-	blocks = appendRepeated(blocks, from)
+	blocks = appendRepeated(marks, blocks, from)
 	added := blocks[start:]
 	if len(added) == 0 {
 		return blocks
@@ -726,11 +727,10 @@ func appendShown(blocks, from []gofastcore.Block, hide bool, number string) []go
 	return blocks
 }
 
-func appendRepeated(blocks, from []gofastcore.Block) []gofastcore.Block {
+func appendRepeated(marks *picture.Marks, blocks, from []gofastcore.Block) []gofastcore.Block {
 	for _, b := range from {
 		if b.Image != nil {
-			img := *b.Image
-			b.Image = &img
+			b.Image = marks.Copy(b.Image)
 		}
 		blocks = append(blocks, b)
 	}
@@ -801,7 +801,7 @@ func (pg *page) addPaper(blocks []gofastcore.Block, which int, own [2]bool, room
 	case !room.Take(bytes):
 		pg.full = true
 	default:
-		blocks = appendRepeated(blocks, paper)
+		blocks = appendRepeated(&p.marks, blocks, paper)
 	}
 	return blocks
 }

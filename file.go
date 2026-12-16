@@ -19,6 +19,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
@@ -876,23 +877,6 @@ func (f *File) inOrder(ctx context.Context, selected []int, handed int, yield fu
 	return sess, nil
 }
 
-// once leaves the bytes of a picture with the first block that shows it
-// among the parts it is given, in order, and takes them from the others.
-type once map[string]bool
-
-func (seen once) keep(part *gofastcore.Part) {
-	for i := range part.Blocks {
-		img := part.Blocks[i].Image
-		if img == nil || img.Data == nil {
-			continue
-		}
-		if seen[img.ID] {
-			img.Data = nil
-		}
-		seen[img.ID] = true
-	}
-}
-
 // record keeps what reading a part found out about the document. Most
 // parts find out nothing, and of those nothing is kept: what a File holds
 // on to does not grow with the parts read.
@@ -1023,10 +1007,10 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	if asked > len(selected) {
 		ws = append(ws, f.capped(asked, len(selected)))
 	}
-	pictures := once{}
+	var pictures picture.Delivery
 	var tallies []*unit.Tally
 	sess, cost, err := f.pass(ctx, selected, 0, true, func(index int, res *unit.Result) bool {
-		pictures.keep(&res.Part)
+		pictures.Part(ctx, &res.Part, res.Marks)
 		doc.Parts = append(doc.Parts, res.Part)
 		res.Tally.Part = int32(res.Part.Number)
 		tally, kept := res.Tally, res.Tally
@@ -1097,10 +1081,10 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 		if workers <= 0 {
 			workers = runtime.GOMAXPROCS(0)
 		}
-		pictures := once{}
+		var pictures picture.Delivery
 		stopped := false
 		sess, _, err := f.pass(ctx, selected, 4*workers, false, func(index int, res *unit.Result) bool {
-			pictures.keep(&res.Part)
+			pictures.Part(ctx, &res.Part, res.Marks)
 			res.Tally.Part = int32(res.Part.Number)
 			tally := res.Tally
 			f.record(index, &tally)
@@ -1127,6 +1111,7 @@ func (f *File) Part(ctx context.Context, number int) (gofastcore.Part, error) {
 	}
 	var part gofastcore.Part
 	sess, _, err := f.pass(ctx, []int{number - 1}, 1, false, func(index int, res *unit.Result) bool {
+		new(picture.Delivery).Part(ctx, &res.Part, res.Marks)
 		part = res.Part
 		res.Tally.Part = int32(res.Part.Number)
 		tally := res.Tally

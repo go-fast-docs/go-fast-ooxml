@@ -129,6 +129,19 @@ with warnings that say what could not.
 - **Pictures are blocks.** Every picture is an `image` block with its
   place, its size and its alternative text, unless `Options.Images` is
   `ImagesNone`; `ImagesData` adds the bytes.
+- **The data of a picture is the picture as the document shows it**, as
+  go-fast-core's README has it (Images), in Word and PowerPoint: turned and
+  mirrored as the picture's `a:xfrm` says, and in PowerPoint the groups it
+  is in, to the nearest of the eight positions that right angles and
+  mirrors give. `Image.ID` then has the position after the part's name
+  (`ppt/media/image5.jpeg-r90`), and the size is that of the picture as it
+  is shown, with `ImagesMeta` too. Given as stored: every picture that is
+  shown as it is stored, with the file's own bytes; a turned one that is
+  not a PNG or JPEG, or cannot be decoded, with the warning
+  `image.as_stored`; and, without a word, what is not looked at: a picture
+  in Excel or Visio or a legacy (VML) one that is turned, and a turn of the
+  group a Word picture is in. The data is not cropped, and its colours and
+  transparency are as they are stored.
 - **With `ImagesNone` a picture's alternative text is kept**, as
   go-fast-core's README has it for every library: there is no image
   block, and the alternative text, text its author wrote, is a `note` of

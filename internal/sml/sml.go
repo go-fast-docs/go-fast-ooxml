@@ -68,7 +68,7 @@ type workbook struct {
 	cells atomic.Int64 // cells that may still be kept
 
 	mu     sync.Mutex
-	images map[string]*gofastcore.Image
+	images map[string]*media.Picture
 }
 
 // sheetRef is a sheet as the workbook lists it.
@@ -160,7 +160,7 @@ type SheetInfo struct {
 // fail: what could not be read is reported by Summary, and a workbook
 // that lists no sheets has one part that says so.
 func Open(pkg *opc.Package, main string, opts *gofastcore.Options, cfg Config) *Book {
-	wb := &workbook{pkg: pkg, opts: opts, images: map[string]*gofastcore.Image{}}
+	wb := &workbook{pkg: pkg, opts: opts, images: map[string]*media.Picture{}}
 	b := &Book{wb: wb, cfg: cfg}
 	note := b.note
 	load := func(name string, read func(*xmlscan.Scanner)) {
@@ -843,6 +843,6 @@ func (wb *workbook) image(name, alt string) (gofastcore.Block, error) {
 			wb.images[name] = img // one that was cut short is read again
 		}
 	}
-	copy := *img
+	copy := img.Image
 	return gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &copy}, err
 }

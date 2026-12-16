@@ -707,7 +707,7 @@ func (pg *page) picture(v view, box dml.Rect, boxed bool) {
 		return
 	}
 	pg.sawImage = true
-	cp := *img
+	cp := img.Image
 	if media.Links(pg.d.opts) {
 		// The shape's link is the picture's: where it links to, which
 		// counts as a link's address does.
@@ -727,7 +727,7 @@ func (pg *page) picture(v view, box dml.Rect, boxed bool) {
 }
 
 // image describes the picture in the named part, read once.
-func (d *drawing) image(name string) (*gofastcore.Image, error) {
+func (d *drawing) image(name string) (*media.Picture, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	img, ok := d.images[name]

@@ -9,6 +9,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/numbering"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 )
 
@@ -16,6 +17,9 @@ import (
 // found out about the document as a whole.
 type Result struct {
 	Part gofastcore.Part
+	// Marks says which of the part's pictures are shown in another
+	// position than they are stored in; nil where none can be.
+	Marks *picture.Marks
 	Tally
 }
 
