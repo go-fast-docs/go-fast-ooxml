@@ -238,7 +238,7 @@ func (sh *sheet) cellPictureBlocks() (out []placed, saw bool) {
 			b = media.AltNote(p.img.alt, media.AltRichValue)
 		} else {
 			var err error
-			b, err = sh.wb.image(p.img.target, p.img.alt)
+			b, _, err = sh.wb.image(p.img.target, p.img.alt)
 			sh.noteErr(p.img.target, err)
 		}
 		b.Loc.Range = cellName(p.row, p.col)

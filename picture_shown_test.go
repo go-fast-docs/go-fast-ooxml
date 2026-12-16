@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"image/gif"
 	"image/png"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -322,7 +323,7 @@ func TestPictureAsStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := storedGrid.png(t)
-	large := pngBytes(t, 400, 300) // 480,000 bytes of pixels
+	large := pngBytes(t, 400, 300) // 1,440,000 bytes of memory, where 8 times the limit is less
 	for _, c := range []struct {
 		name, mime string
 		data       []byte
@@ -335,7 +336,7 @@ func TestPictureAsStored(t *testing.T) {
 		{"image1.gif", "image/gif", g.Bytes(), 0, "ppt/media/image1.gif", 5, 3, "its format is not decoded here: image/gif", false},
 		{"image1.emf", "image/x-emf", []byte("not looked at"), 0, "ppt/media/image1.emf", 0, 0, "its format is not decoded here: image/x-emf", false},
 		{"image1.png", "image/png", stored[:50], 0, "ppt/media/image1.png-r90", 3, 2, "it is not decoded: png: invalid format", false},
-		{"image1.png", "image/png", large, 400000, "ppt/media/image1.png-r90", 400, 300, "it is not decoded: decoding it would take more than the limits allow", true},
+		{"image1.png", "image/png", large, 150000, "ppt/media/image1.png-r90", 400, 300, "it is not decoded: decoding it would take more than the limits allow", true},
 	} {
 		pkg := ooxmltest.Pptx(ooxmltest.Slide{Shapes: slidePicture(2, "rId2", ` rot="5400000"`) + slidePicture(3, "rId2", ` rot="5400000"`)}).AddBytes("ppt/media/"+c.name, c.mime, c.data)
 		pkg.Rel("ppt/slides/slide1.xml", ooxmltest.RelImage, "../media/"+c.name)
@@ -364,8 +365,192 @@ func TestPictureAsStored(t *testing.T) {
 	}
 }
 
-// TestPictureAsShownElsewhere: a picture that a sheet turns is given as
-// it is stored, as the README says: no file tried has one.
+// croppedGrid is the picture the crops are tried on.
+var croppedGrid = grid{"abcd", "efgh"}
+
+// crops are the ways a file can crop it: what is cut off each side, with
+// the position it is then shown in, and what the ID then has after it. An
+// empty shown is a picture given as it is stored.
+var crops = []struct {
+	cut           gofastcore.ImageCrop // as the file says it
+	flipH         bool
+	quarters      int
+	suffix, shown string
+	says          *gofastcore.ImageCrop
+}{
+	{gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5}, false, 0, "-crop1-0-3-1", "bcd", &gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5, Width: 4, Height: 2}},
+	// The side cut is that of the picture as it is stored.
+	{gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5}, true, 0, "-crop1-0-3-1-m", "dcb", &gofastcore.ImageCrop{Left: 0.25, Bottom: 0.5, Width: 4, Height: 2}},
+	{gofastcore.ImageCrop{Right: 0.5}, false, 1, "-crop0-0-2-2-r90", "ea/fb", &gofastcore.ImageCrop{Right: 0.5, Width: 4, Height: 2}},
+	// A border is not added, and not said.
+	{gofastcore.ImageCrop{Left: -0.5, Right: 0.25}, false, 0, "-crop0-0-3-2", "abc/efg", &gofastcore.ImageCrop{Right: 0.25, Width: 4, Height: 2}},
+	{gofastcore.ImageCrop{Left: -0.5, Top: -0.5}, false, 0, "", "", nil},
+	// Less than half a pixel.
+	{gofastcore.ImageCrop{Left: 0.1}, false, 0, "", "", nil},
+	// Nothing is left.
+	{gofastcore.ImageCrop{Left: 0.5, Right: 0.5}, false, 0, "", "", &gofastcore.ImageCrop{Left: 0.5, Right: 0.5, Width: 4, Height: 2}},
+}
+
+// checkCrops checks the images of a document that shows croppedGrid in
+// each way of crops, stored with the given ID and bytes.
+func checkCrops(t *testing.T, name, id string, stored []byte, extract func(gofastcore.ImageMode) *gofastcore.Document) {
+	t.Helper()
+	doc := extract(gofastcore.ImagesData)
+	with, without := images(doc), images(extract(gofastcore.ImagesMeta))
+	if len(with) != len(crops) || len(without) != len(crops) {
+		t.Fatalf("%s: %d and %d images, want %d", name, len(with), len(without), len(crops))
+	}
+	given := false
+	for i, c := range crops {
+		img, want := with[i], c.shown
+		if want == "" {
+			want = strings.Join(croppedGrid, "/")
+		}
+		if img.ID != id+c.suffix || img.Width != strings.Index(want+"/", "/") || img.Height != strings.Count(want, "/")+1 || !reflect.DeepEqual(img.Crop, c.says) {
+			t.Errorf("%s %+v: %s %dx%d, crop %+v", name, c, img.ID, img.Width, img.Height, img.Crop)
+		}
+		if m := without[i]; m.ID != img.ID || m.Width != img.Width || m.Height != img.Height || m.Data != nil || !reflect.DeepEqual(m.Crop, c.says) {
+			t.Errorf("%s %+v: without data %+v", name, c, m)
+		}
+		switch {
+		case c.suffix != "":
+			if img.Data == nil || readGrid(t, img.Data) != want {
+				t.Errorf("%s %+v: %q, want %s", name, c, img.Data, want)
+			}
+		case given != (img.Data == nil) || !given && !bytes.Equal(img.Data, stored):
+			t.Errorf("%s %+v: the stored picture is not given once, as it is", name, c)
+		default:
+			given = true
+		}
+	}
+	if w := asStored(doc); len(w) != 1 || w[0] != "the data of 1 image is not as the document shows it: the document crops it and leaves nothing of it" {
+		t.Errorf("%s: %q", name, w)
+	}
+}
+
+// TestPictureCropped: the data of a picture that a document, a slide or a
+// sheet crops is the part it shows, the image says what is cut off and how
+// large the picture is whole, and each part is an image with an ID of its
+// own.
+func TestPictureCropped(t *testing.T) {
+	stored := croppedGrid.png(t)
+	var word, vml, slide, sheet, names strings.Builder
+	for i, c := range crops {
+		src := fmt.Sprintf(`<a:srcRect l="%.0f" t="%.0f" r="%.0f" b="%.0f"/>`, c.cut.Left*1e5, c.cut.Top*1e5, c.cut.Right*1e5, c.cut.Bottom*1e5)
+		if i == 0 {
+			src = `<a:srcRect l="25%" b="50%"/>` // as Strict files say it
+		}
+		attrs := xfrmAttrs(c.flipH, false, float64(90*c.quarters))
+		blip := func(s string) string { return strings.Replace(s, "</pic:blipFill>", src+"</pic:blipFill>", 1) }
+		word.WriteString(blip(wordPicture("rId1", attrs)))
+		slide.WriteString(strings.Replace(slidePicture(i+2, "rId2", attrs), "</p:blipFill>", src+"</p:blipFill>", 1))
+		sheet.WriteString(fmt.Sprintf(`<xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>%d</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="100" cy="100"/>`+
+			`<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="%d" name="p"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/>%s</xdr:blipFill><xdr:spPr/></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`, i+1, i+3, src))
+		if !c.flipH && c.quarters == 0 {
+			// The legacy drawing says it in 65536ths, or as a fraction.
+			vml.WriteString(fmt.Sprintf(`<w:p><w:r><w:pict><v:shape><v:imagedata r:id="rId1" cropleft="%.0ff" croptop="%v" cropright="%v" cropbottom="%.0ff"/></v:shape></w:pict></w:r></w:p>`,
+				c.cut.Left*65536, c.cut.Top, c.cut.Right, c.cut.Bottom*65536))
+			names.WriteString(" word/media/image1.png" + c.suffix)
+		}
+	}
+	doc := ooxmltest.Docx(word.String()).AddBytes("word/media/image1.png", "image/png", stored)
+	doc.Rel("word/document.xml", ooxmltest.RelImage, "media/image1.png")
+	deck := ooxmltest.Pptx(ooxmltest.Slide{Shapes: slide.String()}).AddBytes("ppt/media/image1.png", "image/png", stored)
+	deck.Rel("ppt/slides/slide1.xml", ooxmltest.RelImage, "../media/image1.png")
+	for name, pkg := range map[string]*ooxmltest.Package{"word": doc, "ppt": deck} {
+		checkCrops(t, name, name+"/media/image1.png", stored, func(m gofastcore.ImageMode) *gofastcore.Document {
+			return extractWith(t, pkg.Bytes(), gofastcore.Options{Images: m})
+		})
+	}
+
+	// The same pictures in a legacy drawing.
+	legacy := ooxmltest.Docx(vml.String()).AddBytes("word/media/image1.png", "image/png", stored)
+	legacy.Rel("word/document.xml", ooxmltest.RelImage, "media/image1.png")
+	got := ""
+	for _, img := range images(extractWith(t, legacy.Bytes(), gofastcore.Options{})) {
+		got += " " + img.ID
+	}
+	if got != names.String() {
+		t.Errorf("legacy drawing:%s, want%s", got, names.String())
+	}
+
+	// A sheet's pictures are cropped, and not turned.
+	book := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1, xlStr("A1", "cell")), Extra: `<drawing r:id="rId1"/>`})
+	book.Rel(firstSheet, relBase+"drawing", "../drawings/drawing1.xml")
+	book.Add("xl/drawings/drawing1.xml", ctDrawing, drawingHeader+sheet.String()+`</xdr:wsDr>`)
+	book.Rel("xl/drawings/drawing1.xml", ooxmltest.RelImage, "../media/image1.png")
+	book.AddBytes("xl/media/image1.png", "image/png", stored)
+	given := map[string]bool{}
+	for i, img := range images(extractWith(t, book.Bytes(), gofastcore.Options{Images: gofastcore.ImagesData})) {
+		c := crops[i]
+		id := "xl/media/image1.png" + strings.TrimSuffix(strings.TrimSuffix(c.suffix, "-m"), "-r90")
+		if img.ID != id || !reflect.DeepEqual(img.Crop, c.says) || (img.Data == nil) != given[id] {
+			t.Errorf("a sheet, %+v: %s, %d bytes, crop %+v", c, img.ID, len(img.Data), img.Crop)
+		}
+		if !given[id] && !c.flipH && c.quarters == 0 && c.shown != "" && readGrid(t, img.Data) != c.shown {
+			t.Errorf("a sheet, %+v: %s", c, readGrid(t, img.Data))
+		}
+		given[id] = true
+	}
+	if len(given) != 4 {
+		t.Errorf("a sheet: %v", given)
+	}
+}
+
+// TestPictureCroppedOnEverySlide: a picture of a layout in a group, which
+// crops it, is cropped on each slide that shows it, and a crop of a
+// picture that is not decoded here is said.
+func TestPictureCroppedOnEverySlide(t *testing.T) {
+	var g bytes.Buffer
+	if err := gif.Encode(&g, image.NewGray(image.Rect(0, 0, 5, 3)), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, mime, id, message string
+		data                    []byte
+		says                    gofastcore.ImageCrop
+	}{
+		{"a.png", "image/png", "ppt/media/a.png-crop1-0-3-2-m", "", croppedGrid.png(t), gofastcore.ImageCrop{Left: 0.25, Width: 4, Height: 2}},
+		{"a.gif", "image/gif", "ppt/media/a.gif", "the data of 1 image is not as the document shows it: the document crops it, so that its data holds more than the document shows, and turns or mirrors it, and its format is not decoded here: image/gif",
+			g.Bytes(), gofastcore.ImageCrop{Left: 0.25, Width: 5, Height: 3}},
+		{"a.emf", "image/x-emf", "ppt/media/a.emf", "the data of 1 image is not as the document shows it: the document crops it, so that its data holds more than the document shows, and turns or mirrors it, and its format is not decoded here: image/x-emf",
+			[]byte("not looked at"), gofastcore.ImageCrop{Left: 0.25}},
+	} {
+		pkg := ooxmltest.Pptx(make([]ooxmltest.Slide, 3)...).AddBytes("ppt/media/"+c.name, c.mime, c.data)
+		id := pkg.Rel("ppt/slideLayouts/slideLayout1.xml", ooxmltest.RelImage, "../media/"+c.name)
+		pic := strings.Replace(slidePicture(9, id, ""), "</p:blipFill>", `<a:srcRect l="25000"/></p:blipFill>`, 1)
+		pkg.Layout("", `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="90" name="g"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm flipH="1"><a:off x="0" y="0"/><a:ext cx="1270000" cy="1270000"/>`+
+			`<a:chOff x="0" y="0"/><a:chExt cx="1270000" cy="1270000"/></a:xfrm></p:grpSpPr>`+pic+`</p:grpSp>`, "")
+		doc := extractWith(t, pkg.Bytes(), gofastcore.Options{Images: gofastcore.ImagesData})
+		got := images(doc)
+		if len(got) != 3 {
+			t.Fatalf("%s: %d images", c.name, len(got))
+		}
+		for i, img := range got {
+			if img.ID != c.id || img.Crop == nil || *img.Crop != c.says || (img.Data != nil) != (i == 0) {
+				t.Errorf("%s, slide %d: %+v", c.name, i+1, img)
+			}
+		}
+		if c.message == "" {
+			if got := readGrid(t, got[0].Data); got != "dcb/hgf" {
+				t.Errorf("%s: %s", c.name, got)
+			}
+		} else if !bytes.Equal(got[0].Data, c.data) {
+			t.Errorf("%s: other bytes", c.name)
+		}
+		for i, m := range asStored(doc) {
+			if m != c.message {
+				t.Errorf("%s, warning %d: %s", c.name, i, m)
+			}
+		}
+		if n := len(asStored(doc)); (n == 0) != (c.message == "") {
+			t.Errorf("%s: %d warnings", c.name, n)
+		}
+	}
+}
+
+// TestPictureAsShownElsewhere: a picture that a sheet turns is not turned
+// in the data, as the README says: no file tried has one.
 func TestPictureAsShownElsewhere(t *testing.T) {
 	pkg := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1, xlStr("A1", "cell")), Extra: `<drawing r:id="rId1"/>`})
 	pkg.Rel(firstSheet, relBase+"drawing", "../drawings/drawing1.xml")

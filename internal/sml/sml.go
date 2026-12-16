@@ -16,6 +16,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/numfmt"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
@@ -69,6 +70,7 @@ type workbook struct {
 
 	mu     sync.Mutex
 	images map[string]*media.Picture
+	marks  picture.Marks // the pictures that are cropped
 }
 
 // sheetRef is a sheet as the workbook lists it.
@@ -379,7 +381,7 @@ func (b *Book) Read(ctx context.Context, index int) *unit.Result {
 
 // result is what reading the sheet gave.
 func (sh *sheet) result() *unit.Result {
-	return &unit.Result{Part: sh.part, Tally: unit.Tally{
+	return &unit.Result{Part: sh.part, Marks: &sh.wb.marks, Tally: unit.Tally{
 		Unread: sh.unread, Damaged: sh.damaged, Macros: sh.macros, Rels: append(sh.list[:len(sh.list):len(sh.list)], sh.charts...),
 		// The places of the sheet's part (an object linked to a file),
 		// and each of its relationships that counts and that nothing
@@ -826,17 +828,17 @@ func (sh *sheet) load(name string, read func(*xmlscan.Scanner)) {
 	sh.noteErr(name, s.Err())
 }
 
-// image returns the block of a picture. Its bytes, if asked for, are
+// image returns the block of a picture, as it is stored, and what
+// image.DecodeConfig calls its format. Its bytes, if asked for, are
 // read once; which of the blocks that show it carries them is settled
 // when the sheets are put together.
 //
 // The error is opc.ErrBudget if the picture could not be read within the
 // decompression budget.
-func (wb *workbook) image(name, alt string) (gofastcore.Block, error) {
+func (wb *workbook) image(name, alt string) (b gofastcore.Block, format string, err error) {
 	wb.mu.Lock()
 	defer wb.mu.Unlock()
 	img, ok := wb.images[name]
-	var err error
 	if !ok {
 		img, err = media.Image(wb.pkg, name, wb.opts.Images)
 		if err == nil {
@@ -844,5 +846,5 @@ func (wb *workbook) image(name, alt string) (gofastcore.Block, error) {
 		}
 	}
 	copy := img.Image
-	return gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &copy}, err
+	return gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &copy}, img.Format, err
 }

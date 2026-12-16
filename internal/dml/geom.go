@@ -44,6 +44,18 @@ func (m Matrix) apply(x, y float64) (float64, float64) {
 // shown.
 func (m Matrix) Turn() picture.Turn { return picture.Of(m.A, m.B, m.C, m.D) }
 
+// ReadCut reads what the element whose Start token is current
+// (a:srcRect) cuts off the picture of a fill: parts of the width and the
+// height of the picture as it is stored, before the shape is mirrored and
+// turned (ECMA-376 20.1.8.55). A negative one adds a border.
+func ReadCut(s *xmlscan.Scanner) picture.Cut {
+	part := func(side string) float64 {
+		n, _ := percentAttr(s, side)
+		return float64(n) / 100000
+	}
+	return picture.Cut{Left: part("l"), Top: part("t"), Right: part("r"), Bottom: part("b")}
+}
+
 // Xfrm is where a shape or a group lies (a:xfrm), in points: its corner
 // and size in the space of what contains it, how far it is turned
 // clockwise about its centre, and whether it is mirrored. A group also

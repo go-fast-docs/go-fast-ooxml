@@ -716,13 +716,14 @@ func (r *reader) image(name string) *media.Picture {
 	return img
 }
 
-// imageBlock makes the block for one use of an image, shown in the
-// position t. Its bytes, if asked for, go with every use; which of the
-// blocks keeps them is settled when the document is put together.
-func (r *reader) imageBlock(name, alt string, t picture.Turn) gofastcore.Block {
+// imageBlock makes the block for one use of an image, shown without what
+// c cuts off and in the position t. Its bytes, if asked for, go with every
+// use; which of the blocks keeps them is settled when the document is put
+// together.
+func (r *reader) imageBlock(name, alt string, c picture.Cut, t picture.Turn) gofastcore.Block {
 	found := r.image(name)
 	img := found.Image
-	r.marks.Place(&img, found.Format, t)
+	r.marks.Place(&img, found.Format, c, t)
 	return gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &img}
 }
 

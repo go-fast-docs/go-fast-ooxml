@@ -333,6 +333,11 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 		var href string
 		var nameOver int64
 		var unseen bool // the current shape is marked hidden
+		// The picture given last, until what is cut off it is known
+		// (a:srcRect, which follows its blip), and the depth of both.
+		var shown *gofastcore.Image
+		var format string
+		var shownAt int
 		// What the current shape's actions that start a program, open a
 		// file or run a macro do (dml.ActionLines), given after its
 		// blocks, at its cell, when the next shape begins or the drawing
@@ -443,7 +448,13 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 				ink = dml.ReadColor(s)
 			case s.Is(ns.SheetDraw, "txBody"):
 				out = sh.textBody(s, out, &pal, row, col, ink, unseen, link)
+			case s.Is(ns.Draw, "srcRect"):
+				if shown != nil && s.Depth() == shownAt {
+					sh.wb.marks.Place(shown, format, dml.ReadCut(s), 0)
+					shown = nil
+				}
 			case s.Is(ns.Draw, "blip"):
+				shown = nil
 				embed, ok := s.Attr(ns.Rel, "embed")
 				link, linked := s.Attr(ns.Rel, "link")
 				places.Use(byID, embed, link)
@@ -499,8 +510,9 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 					b = gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &gofastcore.Image{}, Attrs: map[string]string{"href": rel.Target}}
 				} else {
 					var err error
-					b, err = sh.wb.image(rel.Target, alt)
+					b, format, err = sh.wb.image(rel.Target, alt)
 					sh.noteErr(rel.Target, err)
+					shown, shownAt = b.Image, s.Depth()
 				}
 				if b.Image != nil {
 					b.Image.Href = href

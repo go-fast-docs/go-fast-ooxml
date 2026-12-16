@@ -122,7 +122,7 @@ func flatSame(t *testing.T, name string, data []byte, opts *gofastcore.Options) 
 
 // position is what the ID of a picture shown turned or mirrored has after
 // the name of its part.
-var position = regexp.MustCompile(`-(r90|r180|r270|m|m90|m180|m270)$`)
+var position = regexp.MustCompile(`(-crop\d+-\d+-\d+-\d+)?(-(r90|r180|r270|m|m90|m180|m270))?$`)
 
 // TestFlatOPCReadsAsItsPackage: a Word, Excel or PowerPoint file written
 // as Flat OPC gives the document its package gives, for every file of the
