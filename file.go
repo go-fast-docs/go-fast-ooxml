@@ -681,9 +681,11 @@ func (f *File) kind() string {
 // what was found in them: where they are not all the file has, or a limit
 // is met, they are read on a reading no other pass has used.
 //
+// Each part is read on one of the workers that pictures makes pictures on.
+//
 // The caller releases the session returned, with an error too; cost is
 // what the parts took of the decompression budget.
-func (f *File) pass(ctx context.Context, selected []int, window int, document bool, yield func(index int, res *unit.Result) bool) (used *session, cost int64, err error) {
+func (f *File) pass(ctx context.Context, selected []int, window int, document bool, pictures *picture.Delivery, yield func(index int, res *unit.Result) bool) (used *session, cost int64, err error) {
 	how := shared
 	if document && len(selected) < f.parts {
 		how = unused
@@ -736,7 +738,7 @@ func (f *File) pass(ctx context.Context, selected []int, window int, document bo
 			outer.giveUp()
 			return nil, 0, errReadAgain
 		}
-		fresh, err := f.inOrder(whole, selected, handed, yield)
+		fresh, err := f.inOrder(whole, selected, handed, pictures, yield)
 		return fresh, 0, err
 	}
 	workers := f.opts.Workers
@@ -747,7 +749,9 @@ func (f *File) pass(ctx context.Context, selected []int, window int, document bo
 	if workers <= 1 || outer != nil && outer.inOrder {
 		limited := false
 		for _, index := range selected {
+			pictures.Enter()
 			res := sess.src.Read(ctx, index)
+			pictures.Leave()
 			if err := ctx.Err(); err != nil {
 				return sess, 0, err
 			}
@@ -807,7 +811,9 @@ func (f *File) pass(ctx context.Context, selected []int, window int, document bo
 				if k >= n || ctx.Err() != nil {
 					return
 				}
+				pictures.Enter()
 				res := sess.src.Read(ctx, selected[k])
+				pictures.Leave()
 				results[k] = res
 				if res.Limited {
 					limited.Store(true)
@@ -849,7 +855,7 @@ func (f *File) pass(ctx context.Context, selected []int, window int, document bo
 // inOrder reads the parts one after another on a reading of its own,
 // and hands on those after the first handed, which were handed on
 // before.
-func (f *File) inOrder(ctx context.Context, selected []int, handed int, yield func(index int, res *unit.Result) bool) (*session, error) {
+func (f *File) inOrder(ctx context.Context, selected []int, handed int, pictures *picture.Delivery, yield func(index int, res *unit.Result) bool) (*session, error) {
 	sess, err := f.open(false)
 	if err != nil {
 		return nil, f.r.explain(ctx, err)
@@ -865,7 +871,9 @@ func (f *File) inOrder(ctx context.Context, selected []int, handed int, yield fu
 	ctx, keep, _ := f.attempt(context.WithValue(ctx, readingKey{}, &reading{inOrder: true}))
 	defer keep()
 	for k, index := range selected {
+		pictures.Enter()
 		res := sess.src.Read(ctx, index)
+		pictures.Leave()
 		if err := ctx.Err(); err != nil {
 			return sess, err
 		}
@@ -875,6 +883,25 @@ func (f *File) inOrder(ctx context.Context, selected []int, handed int, yield fu
 		}
 	}
 	return sess, nil
+}
+
+// given is the parts that a picture.Delivery was given and has not yet
+// handed on, which it does in their order: one function hands them all on,
+// where one for each part would cost an allocation.
+type given []givenPart
+
+type givenPart struct {
+	index int
+	res   *unit.Result
+}
+
+func (g *given) add(index int, res *unit.Result) { *g = append(*g, givenPart{index, res}) }
+
+// next takes the part to be handed on.
+func (g *given) next() (int, *unit.Result) {
+	p := (*g)[0]
+	*g = slices.Delete(*g, 0, 1)
+	return p.index, p.res
 }
 
 // record keeps what reading a part found out about the document. Most
@@ -1007,18 +1034,27 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	if asked > len(selected) {
 		ws = append(ws, f.capped(asked, len(selected)))
 	}
-	var pictures picture.Delivery
+	pictures := picture.NewDelivery(ctx, f.opts.Workers)
+	defer pictures.Close()
 	var tallies []*unit.Tally
-	sess, cost, err := f.pass(ctx, selected, 0, true, func(index int, res *unit.Result) bool {
-		pictures.Part(ctx, &res.Part, res.Marks)
+	var parts given
+	hand := func() bool {
+		index, res := parts.next()
 		doc.Parts = append(doc.Parts, res.Part)
 		res.Tally.Part = int32(res.Part.Number)
 		tally, kept := res.Tally, res.Tally
 		tallies = append(tallies, &tally)
 		f.record(index, &kept)
 		return true
+	}
+	sess, cost, err := f.pass(ctx, selected, 0, true, pictures, func(index int, res *unit.Result) bool {
+		parts.add(index, res)
+		return pictures.Part(&res.Part, res.Marks, hand)
 	})
 	defer f.release(sess)
+	if err == nil && !pictures.End() {
+		err = ctx.Err()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1081,17 +1117,36 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 		if workers <= 0 {
 			workers = runtime.GOMAXPROCS(0)
 		}
-		var pictures picture.Delivery
-		stopped := false
-		sess, _, err := f.pass(ctx, selected, 4*workers, false, func(index int, res *unit.Result) bool {
-			pictures.Part(ctx, &res.Part, res.Marks)
+		pictures := picture.NewDelivery(ctx, workers)
+		defer pictures.Close()
+		stopped, handed := false, 0
+		var parts given
+		hand := func() bool {
+			index, res := parts.next()
 			res.Tally.Part = int32(res.Part.Number)
 			tally := res.Tally
 			f.record(index, &tally)
+			handed++
 			stopped = !yield(res.Part, nil)
 			return !stopped
+		}
+		sess, _, err := f.pass(ctx, selected, 4*workers, false, pictures, func(index int, res *unit.Result) bool {
+			parts.add(index, res)
+			return pictures.Part(&res.Part, res.Marks, hand)
 		})
+		// The parts read before an error are handed on before it.
+		whole := pictures.End()
+		if stopped && handed < len(selected) {
+			// Left early, though all the parts were read while a picture
+			// was made: nothing is counted (pass).
+			f.mu.Lock()
+			f.took, f.cost = 0, 0
+			f.mu.Unlock()
+		}
 		f.release(sess)
+		if err == nil && !whole {
+			err = ctx.Err()
+		}
 		if err != nil && !stopped {
 			yield(gofastcore.Part{}, err)
 		}
@@ -1110,15 +1165,21 @@ func (f *File) Part(ctx context.Context, number int) (gofastcore.Part, error) {
 		return gofastcore.Part{}, err
 	}
 	var part gofastcore.Part
-	sess, _, err := f.pass(ctx, []int{number - 1}, 1, false, func(index int, res *unit.Result) bool {
-		new(picture.Delivery).Part(ctx, &res.Part, res.Marks)
-		part = res.Part
-		res.Tally.Part = int32(res.Part.Number)
-		tally := res.Tally
-		f.record(index, &tally)
-		return true
+	pictures := picture.NewDelivery(ctx, f.opts.Workers)
+	defer pictures.Close()
+	sess, _, err := f.pass(ctx, []int{number - 1}, 1, false, pictures, func(index int, res *unit.Result) bool {
+		return pictures.Part(&res.Part, res.Marks, func() bool {
+			part = res.Part
+			res.Tally.Part = int32(res.Part.Number)
+			tally := res.Tally
+			f.record(index, &tally)
+			return true
+		})
 	})
 	f.release(sess)
+	if err == nil && !pictures.End() {
+		err = ctx.Err()
+	}
 	if err != nil {
 		return gofastcore.Part{}, err
 	}

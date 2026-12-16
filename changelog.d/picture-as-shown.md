@@ -15,3 +15,5 @@
   - `Image.ID` and the size are the same as before. The colours are made as go-fast-pdf makes them (`picture.Inks`), not by the profile in the file. One that cannot be decoded, or that a limit leaves no room for, is given as it is stored, with `image.as_stored`.
   - Of the development files, 1 of 185 presentations has one, and no document or workbook does.
   - New `TestPictureInks`; it failed before the change.
+- **Pictures that are cropped, turned or made RGB are made several at a time**, on the workers of `Options.Workers` (go-fast-core, `picture.NewDelivery`), with up to 256 MiB for all that are made at once. `File.Parts` and `File.Part` do so too. The document and its warnings are the same with any number of workers.
+  - New `TestPictureAnyWorkers`, `TestPictureInLastPart` and `TestPicturePartsLeft`.

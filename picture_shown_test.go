@@ -692,6 +692,146 @@ func TestPictureInks(t *testing.T) {
 	}
 }
 
+// TestPictureAnyWorkers: many pictures of one part are the same, each with
+// its data in the same block, and so are the warnings, for any number of
+// workers and under any limit.
+func TestPictureAnyWorkers(t *testing.T) {
+	stored := make([][]byte, 5)
+	for i := range stored {
+		g := make(grid, 30+10*i)
+		for y := range g {
+			row := make([]byte, 50)
+			for x := range row {
+				row[x] = 'a' + byte((x*x*7+y*13+x*y*i)%26)
+			}
+			g[y] = string(row)
+		}
+		stored[i] = g.png(t)
+	}
+	stored[4] = stored[4][:len(stored[4])-30]
+	var body strings.Builder
+	for i := range 20 {
+		turn := ""
+		if i%3 > 0 {
+			turn = fmt.Sprintf(` rot="%d"`, i%3*5400000)
+		}
+		body.WriteString(strings.Replace(wordPicture(fmt.Sprintf("rId%d", 1+i%5), turn), "</pic:blipFill>", fmt.Sprintf(`<a:srcRect l="%d"/></pic:blipFill>`, i%4*10000), 1))
+	}
+	pkg := ooxmltest.Docx(body.String())
+	for i, data := range stored {
+		name := fmt.Sprintf("media/%d.png", i)
+		pkg.AddBytes("word/"+name, "image/png", data)
+		pkg.Rel("word/document.xml", ooxmltest.RelImage, name)
+	}
+	data := pkg.Bytes()
+	for _, limit := range []int64{0, 60_000, 20_000, 12_000} {
+		var first []byte
+		for _, workers := range []int{1, 2, 7} {
+			doc := extractWith(t, data, gofastcore.Options{Images: gofastcore.ImagesData, Workers: workers, Limits: gofastcore.Limits{MaxDecodedBytes: limit}})
+			js, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first == nil {
+				first = js
+			} else if !bytes.Equal(first, js) {
+				t.Errorf("limit %d: %d workers give another document", limit, workers)
+			}
+			if limit == 0 && len(images(doc)) != 20 {
+				t.Errorf("%d images", len(images(doc)))
+			}
+		}
+	}
+}
+
+// TestPictureInLastPart: a picture of the last part, which is still
+// being made when all is read, is there, and so is its part.
+func TestPictureInLastPart(t *testing.T) {
+	pkg := ooxmltest.Pptx(ooxmltest.Slide{}, ooxmltest.Slide{}, ooxmltest.Slide{Shapes: slidePicture(2, "rId2", ` rot="5400000"`)}).
+		AddBytes("ppt/media/a.png", "image/png", pngBytes(t, 700, 500))
+	pkg.Rel("ppt/slides/slide3.xml", ooxmltest.RelImage, "../media/a.png")
+	data := pkg.Bytes()
+	for _, workers := range []int{1, 4} {
+		opts := gofastcore.Options{Images: gofastcore.ImagesData, Workers: workers}
+		check := func(how string, parts ...gofastcore.Part) {
+			t.Helper()
+			got := images(&gofastcore.Document{Parts: parts})
+			if len(got) != 1 || got[0].ID != "ppt/media/a.png-r90" || got[0].Data == nil || parts[len(parts)-1].Number != 3 {
+				t.Errorf("%s, %d workers: %d parts, images %+v", how, workers, len(parts), got)
+			}
+		}
+		check("Extract", extractWith(t, data, opts).Parts...)
+		f, err := gofastooxml.OpenBytes(data, &opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parts []gofastcore.Part
+		for part, err := range f.Parts(context.Background()) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			parts = append(parts, part)
+		}
+		check("Parts", parts...)
+		part, err := f.Part(context.Background(), 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check("Part", part)
+		f.Close()
+	}
+}
+
+// TestPicturePartsLeft: a loop over the parts that is left early, or whose
+// context ends in it, gets no part after that, with pictures being made.
+func TestPicturePartsLeft(t *testing.T) {
+	slides := make([]ooxmltest.Slide, 12)
+	for i := range slides {
+		slides[i].Shapes = slidePicture(2, "rId2", ` rot="5400000"`)
+	}
+	pkg := ooxmltest.Pptx(slides...)
+	for i := range slides {
+		name := fmt.Sprintf("media/%d.png", i)
+		pkg.AddBytes("ppt/"+name, "image/png", pngBytes(t, 100+i, 80))
+		pkg.Rel(fmt.Sprintf("ppt/slides/slide%d.xml", i+1), ooxmltest.RelImage, "../"+name)
+	}
+	data := pkg.Bytes()
+	for _, workers := range []int{1, 4} {
+		for _, c := range []struct {
+			at        int
+			cancelled bool
+		}{{3, false}, {3, true}, {len(slides), true}} {
+			f, err := gofastooxml.OpenBytes(data, &gofastcore.Options{Images: gofastcore.ImagesData, Workers: workers})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			n, failed := 0, error(nil)
+			for part, err := range f.Parts(ctx) {
+				if failed != nil {
+					t.Fatal("a part after the error")
+				}
+				if failed = err; err != nil {
+					continue
+				}
+				if n++; part.Number != n || len(part.Blocks) == 0 || part.Blocks[0].Image.Width != 80 || part.Blocks[0].Image.Data == nil {
+					t.Errorf("part %d is %d", n, part.Number)
+				}
+				if n == c.at && c.cancelled {
+					cancel()
+				} else if n == c.at {
+					break
+				}
+			}
+			// Ended in the last part, there is nothing left to give up.
+			if cancel(); n != c.at || (c.cancelled && c.at < len(slides)) != errors.Is(failed, context.Canceled) {
+				t.Errorf("%d workers, %+v: %d parts, %v", workers, c, n, failed)
+			}
+			f.Close()
+		}
+	}
+}
+
 // TestPictureAsShownCancelled: the end of the context while a picture is
 // turned ends the reading.
 func TestPictureAsShownCancelled(t *testing.T) {
