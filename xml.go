@@ -73,14 +73,14 @@ func (f *File) openSpreadsheetML(first bool, lim opc.Limits) (*session, error) {
 	layout := sml.SSIndex(x)
 	pkg := opc.NewSections(x.Src, lim, layout.Sections)
 	pkg.CountIndex(x, false)
-	pkg.CountReplaced(&f.replaced)
+	sess := &session{pkg: pkg}
+	pkg.CountReplaced(&sess.replaced)
 	meta, err := props.Read2003(pkg, sml.SSProps)
 	if first {
 		f.source = gofastcore.Source{Format: formatSpreadsheetML, MIME: mimeSpreadsheetML, Name: f.opts.Name, Size: f.size}
 		f.meta = meta.Metadata
 		f.note2003(x, meta, err)
 	}
-	sess := &session{pkg: pkg}
 	sess.src = sml.OpenSS(pkg, layout, &f.opts, sml.Config{
 		MaxCells: gofastcore.ResolveLimit(f.e.MaxCells, DefaultMaxCells),
 	})
@@ -136,9 +136,10 @@ func (f *File) openWordML(first bool, lim opc.Limits) (*session, error) {
 	}
 	pkg := opc.NewSections(x.Src, lim, tr.Sections)
 	pkg.CountIndex(x, false)
-	pkg.CountReplaced(&f.replaced)
+	sess := &session{pkg: pkg}
+	pkg.CountReplaced(&sess.replaced)
 	// What was translated counts as one section, in no part's name.
-	f.replaced.Add("", opc.Counts{CharRefs: tr.CharRefs, InvalidUTF8: tr.InvalidUTF8, Cuts: tr.Cuts, Malformed: tr.Malformed, Doctypes: tr.Doctypes})
+	sess.replaced.Add("", opc.Counts{CharRefs: tr.CharRefs, InvalidUTF8: tr.InvalidUTF8, Cuts: tr.Cuts, Malformed: tr.Malformed, Doctypes: tr.Doctypes})
 	meta, err := props.Read2003(pkg, wordml.Props)
 	if first {
 		f.source = gofastcore.Source{Format: formatWordML, MIME: mimeWordML, Name: f.opts.Name, Size: f.size}
@@ -149,7 +150,6 @@ func (f *File) openWordML(first bool, lim opc.Limits) (*session, error) {
 				Message: clean.Label(err.Error()) + "; what comes before it is read"})
 		}
 	}
-	sess := &session{pkg: pkg}
 	body := wml.Open(pkg, wordml.Main, &f.opts)
 	body.UnreadVBA = tr.UnreadVBA
 	sess.src = body

@@ -26,7 +26,7 @@ func sameAsUnwrap(t *testing.T, label string, data []byte, limit int64) (shortcu
 	if !ok {
 		return false
 	}
-	wn, wm, wdata, wequation := unwrap(name, mime, data, limit)
+	wn, wm, wdata, wequation, _ := unwrap(name, mime, data, limit)
 	if equation != wequation || !equation && (n != wn || m != wm || size != int64(len(wdata))) {
 		t.Errorf("%s: nameObject %q %q %d %v; unwrap %q %q %d %v", label, n, m, size, equation, wn, wm, len(wdata), wequation)
 	}

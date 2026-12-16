@@ -103,6 +103,30 @@ func (r *Replaced) Add(name string, c Counts) {
 		Lenient: max(was.Lenient, c.Lenient), Doctypes: max(was.Doctypes, c.Doctypes)}
 }
 
+// Take adds what from counted to r, and leaves from empty.
+func (r *Replaced) Take(from *Replaced) {
+	from.mu.Lock()
+	n := from.n
+	from.n = nil
+	from.mu.Unlock()
+	for name, c := range n {
+		r.Add(name, c)
+	}
+}
+
+// With returns what was counted in all parts, in r and in also together.
+func (r *Replaced) With(also *Replaced) Counts {
+	var all Replaced
+	for _, one := range []*Replaced{r, also} {
+		one.mu.Lock()
+		for name, c := range one.n {
+			all.Add(name, c)
+		}
+		one.mu.Unlock()
+	}
+	return all.Total()
+}
+
 // Total returns what was counted in all parts.
 func (r *Replaced) Total() Counts {
 	if r == nil {

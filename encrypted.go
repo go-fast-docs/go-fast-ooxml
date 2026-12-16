@@ -78,6 +78,28 @@ func (f *File) tree(ctx context.Context) (_ context.Context, done func()) {
 	}
 }
 
+// attempt returns the context for one reading of the parts of a pass,
+// which begins again on another if a limit is met (File.pass). The files
+// embedded in a Word document are read with its body, and what they take
+// of what tree hands out is the document's only if the reading is kept:
+// keep hands it on, and undo takes it back.
+func (f *File) attempt(ctx context.Context) (_ context.Context, keep, undo func()) {
+	text := gofastcore.TextBudgetFrom(ctx)
+	text.Reset()
+	spin, _ := ctx.Value(spinKey{}).(*atomic.Int64)
+	var rounds int64
+	if spin != nil {
+		rounds = spin.Load()
+	}
+	ctx, decoded := gofastcore.WithDecodeBudget(ctx, f.opts.Limits, DefaultMaxDecodedBytes)
+	return ctx, decoded.Close, func() {
+		text.Reset()
+		if spin != nil {
+			spin.Store(rounds)
+		}
+	}
+}
+
 // unlock looks at whether the file is a compound file and, if it is a
 // password-protected package, decrypts it: f.body becomes the package.
 // For a file that is not a compound file it does nothing.

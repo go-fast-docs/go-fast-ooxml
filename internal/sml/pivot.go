@@ -235,7 +235,7 @@ func (b *Book) connections(rels []opc.Rel, caches []cacheOutside) (out map[strin
 		var s xmlscan.Scanner
 		closer, err := b.wb.pkg.Scan(rel.Target, &s, scanOptions)
 		if err != nil {
-			b.damaged = append(b.damaged, rel.Target)
+			b.note(rel.Target, err)
 			continue
 		}
 		cur, in := "", false // the connection being read, and whether it is wanted
@@ -272,9 +272,7 @@ func (b *Book) connections(rels []opc.Rel, caches []cacheOutside) (out map[strin
 			}
 		}
 		closer.Close()
-		if err := s.Err(); err != nil {
-			b.damaged = append(b.damaged, rel.Target)
-		}
+		b.note(rel.Target, s.Err())
 		break
 	}
 	return out, listed
@@ -483,13 +481,10 @@ func (b *Book) anyCacheFields(target string, lost *warn.Lost, note func(string, 
 // field takes, a column each. cut reports that the budget ran out. note
 // notes what stopped the definition's relationships being read to their
 // end.
-func (b *Book) cacheTable(c pivotCache, room *gofastcore.TextBudget, lost *warn.Lost, note func(string, error)) (block gofastcore.Block, ok, cut, damaged bool) {
+func (b *Book) cacheTable(c pivotCache, room *gofastcore.TextBudget, lost *warn.Lost, note func(string, error)) (block gofastcore.Block, ok, cut bool, err error) {
 	fields, records, err := b.anyCacheFields(c.target, lost, note)
-	if err != nil {
-		damaged = true
-	}
 	if len(fields) == 0 {
-		return block, false, false, damaged
+		return block, false, false, err
 	}
 	cols := len(fields)
 	head := make([]string, cols)
@@ -499,7 +494,7 @@ func (b *Book) cacheTable(c pivotCache, room *gofastcore.TextBudget, lost *warn.
 		text += len(f.name)
 	}
 	if !room.Take(gofastcore.BlockCost + gofastcore.RowCost + gofastcore.CellCost*cols + text) {
-		return block, false, true, damaged
+		return block, false, true, err
 	}
 	for _, f := range fields {
 		lost.Cleaned(f.cleaned)
@@ -522,13 +517,14 @@ func (b *Book) cacheTable(c pivotCache, room *gofastcore.TextBudget, lost *warn.
 		return true
 	}
 	if records != "" && b.wb.pkg.Has(records) {
+		var bad error
 		if binary(b.wb.pkg, records) {
-			cut, err = b.binaryRecords(records, fields, add)
+			cut, bad = b.binaryRecords(records, fields, add)
 		} else {
-			cut, err = b.cacheRecords(records, fields, add, lost)
+			cut, bad = b.cacheRecords(records, fields, add, lost)
 		}
-		if err != nil {
-			damaged = true
+		if err == nil {
+			err = bad
 		}
 	} else {
 		// No records: the values each field takes.
@@ -552,7 +548,7 @@ func (b *Book) cacheTable(c pivotCache, room *gofastcore.TextBudget, lost *warn.
 	}
 	block = gofastcore.Block{Kind: gofastcore.KindTable, Table: &gofastcore.Table{Rows: rows, HeaderRows: 1},
 		Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredPivotCache}}
-	return block, true, cut, damaged
+	return block, true, cut, err
 }
 
 // cacheFields reads the fields of a cache's definition, and names its

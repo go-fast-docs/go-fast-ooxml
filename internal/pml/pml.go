@@ -611,7 +611,11 @@ func (d *Deck) Read(ctx context.Context, index int) *unit.Result {
 		// A presentation with no slides, which a template may be. A
 		// document has at least one part, and this one says it is empty.
 		res := &unit.Result{Part: gofastcore.Part{Kind: gofastcore.PartSlide, Number: 1, Width: d.p.width, Height: d.p.height}}
-		res.Part.Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "the presentation has no slides")
+		if d.p.exceeded.Load() {
+			res.Part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, "nothing was read before the limit")
+		} else {
+			res.Part.Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "the presentation has no slides")
+		}
 		res.Part.Finish()
 		return res
 	}
@@ -685,9 +689,6 @@ func (d *Deck) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	}
 	if msg := names.Message(warn.DamagedOne, warn.DamagedMany); msg != "" {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged, msg)
-	}
-	if d.p.exceeded.Load() && len(tallies) == 0 {
-		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("no slide was read"))
 	}
 	return out
 }

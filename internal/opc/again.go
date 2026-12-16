@@ -103,10 +103,17 @@ func (r *reading) open() error {
 		opts = r.p.Options(r.name, opts)
 	}
 	if err != nil {
-		return err
+		return r.p.note(err)
 	}
-	r.s.Reset(r.rc, opts)
+	r.s.Reset(r, opts)
 	return nil
+}
+
+// Read is the scanner's: it reads the part, noting the end of the budget
+// (Spent).
+func (r *reading) Read(b []byte) (int, error) {
+	n, err := r.rc.Read(b)
+	return n, r.p.note(err)
 }
 
 // withMarkup returns a copy of opts with Markup set.
@@ -257,6 +264,9 @@ func (p *Package) countMarks(name string, opts *xmlscan.Options) (m marks, first
 		default:
 			given = true
 		}
+	}
+	if !first {
+		p.note(s.Err()) // not read again for want of budget
 	}
 	p.Refund(opc.Charged(rc))
 	s.Release()

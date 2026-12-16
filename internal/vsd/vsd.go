@@ -616,7 +616,11 @@ func (dr *Drawing) Read(ctx context.Context, index int) *unit.Result {
 	}
 	if len(dr.parts) == 0 {
 		res := &unit.Result{Part: gofastcore.Part{Kind: gofastcore.PartPage, Number: 1}}
-		res.Part.Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "the drawing has no pages")
+		if d.exceeded.Load() {
+			res.Part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, "nothing was read before the limit")
+		} else {
+			res.Part.Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "the drawing has no pages")
+		}
 		res.Part.Finish()
 		return res
 	}
@@ -685,9 +689,6 @@ func (dr *Drawing) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	}
 	if d.stylesCut {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.TextLimitMessage("the style sheets past it are not read"))
-	}
-	if d.exceeded.Load() && len(tallies) == 0 {
-		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("no page was read"))
 	}
 	return out
 }

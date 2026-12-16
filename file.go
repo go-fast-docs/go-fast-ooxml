@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -45,7 +46,10 @@ import (
 //
 // A File is safe for concurrent use. A limit of Options.Limits counts
 // over one pass: one call of Document, Part or Children, or one run
-// through Parts or Rows. Passes that run at the same time share it.
+// through Parts or Rows. Passes that run at the same time share what is
+// read of the file, and one that meets a limit then reads its parts again
+// by itself: they are cut where they would have been alone. Only the files
+// embedded in them may be given more of Limits.MaxDecodedBytes than alone.
 type File struct {
 	e         Extractor
 	opts      gofastcore.Options
@@ -69,16 +73,52 @@ type File struct {
 	sess     *session            // the reading in use
 	clean    bool                // no limit has cut it short, so it can be used again
 	tallies  map[int]*unit.Tally // what the parts read so far found out, by index
-	replaced opc.Replaced        // what the scanners read as U+FFFD, in the parts read so far
-	took     int64               // the text the latest reading of parts took, which their embedded files cannot have
-	past     int                 // the embedded files the latest Children left out, past the most a document lists
+	replaced opc.Replaced        // what the scanners read as U+FFFD in the readings before sess
+	over     bool                // the decompression budget ran out when the file was opened
+	// What the latest pass over the parts took, which the files embedded
+	// in them cannot have (Children): of the text, and of the
+	// decompression budget.
+	took, cost int64
+	// What the latest Children left out: the embedded files past the most
+	// a document lists, and those the decompression budget ran out before.
+	past      int
+	childOver bool
 }
 
 // session is one opening of the package: its archive, with its
 // decompression budget, and the format's reader on it.
 type session struct {
-	pkg *opc.Package
-	src unit.Source
+	pkg      *opc.Package
+	src      unit.Source
+	replaced opc.Replaced // what its scanners read as U+FFFD, since the latest pass began
+
+	// Under File.mu: the passes that use it now; whether more than one
+	// has since it was last free; whether one has it to itself, to read
+	// embedded files; and whether what it counted is to be forgotten, as
+	// the one pass that used it begins again on another.
+	users                 int
+	shared, alone, forget bool
+}
+
+// mark notes in res, just read, whether the decompression budget has run
+// out, which the package knows whether or not a reader took notice, and
+// whether the part says so.
+func (s *session) mark(res *unit.Result) {
+	res.Over, res.Told = s.pkg.Spent(), saysDecode(res.Part.Warnings)
+}
+
+// saysDecode reports whether one of ws says that the limit on decoded
+// bytes was reached. It goes by the message, which is safe: the readers
+// and this function have it from the same function of go-fast-core, no
+// warning with this code holds text of the file before it, and the
+// warnings of the document that are asked too have no other mark.
+func saysDecode(ws []gofastcore.Warning) bool {
+	for i := range ws {
+		if ws[i].Code == gofastcore.WarnLimitExceeded && strings.HasPrefix(ws[i].Message, gofastcore.DecodeLimitMessage("")) {
+			return true
+		}
+	}
+	return false
 }
 
 // Sheet is a sheet of a workbook as the workbook lists it.
@@ -199,9 +239,14 @@ func (e *Extractor) openInput(ctx context.Context, r *input, size int64, opts *g
 	}
 	sess, err := f.open(true)
 	if err != nil {
+		if f.over {
+			// The document this one is embedded in, if it is, is told that
+			// all it had left was taken, and more.
+			gofastcore.DecodeBudgetFrom(ctx).Settle(-1)
+		}
 		return nil, err
 	}
-	f.sess, f.clean = sess, !sess.src.Limited()
+	f.sess, f.clean, f.over = sess, !sess.src.Limited(), sess.pkg.Spent()
 	f.parts, f.noun = sess.src.Len(), sess.src.Noun()
 	f.stored = sess.src.Stored()
 	if book, ok := sess.src.(*sml.Book); ok {
@@ -210,6 +255,15 @@ func (e *Extractor) openInput(ctx context.Context, r *input, size int64, opts *g
 		}
 	}
 	return f, nil
+}
+
+// refused is the error for a package that could not be opened; first is
+// open's.
+func (f *File) refused(first bool, err error) error {
+	if first {
+		f.over = errors.Is(err, opc.ErrBudget)
+	}
+	return wrap(err)
 }
 
 // open opens the package and the format's reader on it. first says this
@@ -238,9 +292,10 @@ func (f *File) open(first bool) (*session, error) {
 		pkg, err = opc.Open(f.body, f.bodySize, lim)
 	}
 	if err != nil {
-		return nil, wrap(err)
+		return nil, f.refused(first, err)
 	}
-	pkg.CountReplaced(&f.replaced)
+	sess := &session{pkg: pkg}
+	pkg.CountReplaced(&sess.replaced)
 	main, format, mime, err := pkg.Main()
 	if err != nil {
 		switch d := pkg.FlatDamage(); {
@@ -249,7 +304,7 @@ func (f *File) open(first bool) (*session, error) {
 		case d != nil:
 			err = fmt.Errorf("%w: %s", opc.ErrDamaged, d.Message())
 		}
-		return nil, wrap(err)
+		return nil, f.refused(first, err)
 	}
 	meta, err := props.Read(pkg)
 	if first {
@@ -298,7 +353,6 @@ func (f *File) open(first bool) (*session, error) {
 			warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("the document properties are cut off there"))
 		}
 	}
-	sess := &session{pkg: pkg}
 	switch format {
 	case opc.Docx:
 		body := wml.Open(pkg, main, opts)
@@ -349,7 +403,10 @@ func (f *File) Metadata() gofastcore.Metadata { return f.meta }
 // gofastcore.Document.Outline: a presentation's sections, each with the
 // number of its first slide. It is known once the file is open.
 func (f *File) Outline() []gofastcore.OutlineItem {
-	if o, ok := f.sess.src.(interface {
+	f.mu.Lock()
+	src := f.sess.src
+	f.mu.Unlock()
+	if o, ok := src.(interface {
 		Outline() []gofastcore.OutlineItem
 	}); ok {
 		return o.Outline()
@@ -373,20 +430,101 @@ func (f *File) NumParts() int { return f.parts }
 func (f *File) Sheets() []Sheet { return append([]Sheet(nil), f.sheets...) }
 
 // acquire returns a reading to make a pass with: the one in use if no
-// limit has cut it short, otherwise a new one, since what a reading
-// keeps after meeting a limit is what the limit left of it.
+// limit has cut it short and no pass has it to itself, otherwise a new
+// one, since what a reading keeps after meeting a limit is what the limit
+// left of it. The limits count from here, unless another pass is using
+// it. The caller releases it.
 func (f *File) acquire(ctx context.Context) (*session, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if !f.clean {
+	if !f.clean || f.sess.alone || f.spent(f.sess) {
 		sess, err := f.open(false)
 		if err != nil {
 			return nil, f.r.explain(ctx, err)
 		}
-		f.sess, f.clean = sess, true
+		f.use(sess, true)
 	}
+	if f.sess.users == 0 {
+		// What was counted until now stays counted if this pass gives
+		// the session up.
+		f.replaced.Take(&f.sess.replaced)
+		f.sess.src.Begin()
+	}
+	f.join(f.sess)
 	return f.sess, nil
 }
+
+// use puts sess in the place of the reading in use, whose counts are kept
+// unless they are to be forgotten. The caller holds f.mu.
+func (f *File) use(sess *session, clean bool) {
+	if !f.sess.forget {
+		f.replaced.Take(&f.sess.replaced)
+	}
+	f.sess, f.clean = sess, clean
+}
+
+// join counts one more pass that uses sess; the caller holds f.mu.
+func (f *File) join(sess *session) {
+	sess.users++
+	sess.shared = sess.shared || sess.users > 1
+}
+
+// release counts one less; sess may be nil.
+func (f *File) release(sess *session) {
+	if sess == nil {
+		return
+	}
+	f.mu.Lock()
+	if sess.users--; sess.users == 0 {
+		sess.shared = false
+	}
+	f.mu.Unlock()
+}
+
+// disturbed reports whether other passes used sess while one did, so that
+// a limit may have been met for what they read.
+func (f *File) disturbed(sess *session) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return sess.shared
+}
+
+// apart returns a reading that no pass uses while the files embedded in
+// the parts of tallies are read: sess, which the caller uses, if no other
+// pass does, else a new one. What the parts took of the decompression
+// budget, cost, is gone from it. done gives it back.
+func (f *File) apart(sess *session, tallies []*unit.Tally, cost int64) (_ *session, done func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	own := sess
+	if sess.users > 1 {
+		if !slices.ContainsFunc(tallies, func(t *unit.Tally) bool { return len(t.Rels) > 0 }) {
+			return sess, func() {} // nothing will be read
+		}
+		fresh, err := f.open(false)
+		if err != nil {
+			return sess, func() {} // the file can no longer be read, which reading them says
+		}
+		own = fresh
+	}
+	own.alone = true
+	own.src.Begin()
+	own.pkg.Restore(own.pkg.Budget() - cost)
+	return own, func() {
+		f.mu.Lock()
+		own.alone = false
+		if f.sess != own {
+			f.replaced.Take(&own.replaced)
+		}
+		f.mu.Unlock()
+	}
+}
+
+// spent reports whether the decompression budget ran out in sess after it
+// was opened. A file whose opening takes all of it, as one with a bomb in
+// its properties does, is the same in every reading: nothing is read again
+// for it.
+func (f *File) spent(sess *session) bool { return !f.over && sess.pkg.Spent() }
 
 // spoil records that a limit has cut a reading short.
 func (f *File) spoil(sess *session) {
@@ -441,24 +579,60 @@ func (f *File) kind() string {
 // reached depends on which worker gets there first. What a limit leaves
 // out must not, so when one is met the parts are read again in order on
 // a reading of their own, and those already handed on, which are the
-// same in both, are passed over.
-func (f *File) pass(ctx context.Context, selected []int, window int, yield func(index int, res *unit.Result) bool) (*session, error) {
+// same in both, are passed over. So it is with one worker when another
+// pass used the same reading meanwhile. The reading given up leaves
+// nothing behind: what it found is its own and goes with it, and what
+// was taken of the limits is given back (attempt).
+//
+// The caller releases the session returned, with an error too; cost is
+// what the parts took of the decompression budget.
+func (f *File) pass(ctx context.Context, selected []int, window int, yield func(index int, res *unit.Result) bool) (used *session, cost int64, err error) {
 	sess, err := f.acquire(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	sess.src.Begin()
-	text := gofastcore.TextBudgetFrom(ctx)
-	text.Reset()
-	// What the parts take of the text the document may hold is not there
-	// for the files they embed, which Children reads later on a budget of
-	// its own.
-	start := text.Left()
+	whole, text := ctx, gofastcore.TextBudgetFrom(ctx)
+	ctx, keep, undo := f.attempt(whole)
+	// What the parts take of the text the document may hold, and of the
+	// bytes it may decompress, is not there for the files they embed,
+	// which Children reads later on budgets of its own. Of a pass left
+	// early nothing is counted: how far the workers had read ahead by
+	// then depends on how many there are. Nor are the bytes of a pass
+	// that shared its reading: whose they were is not known.
+	start, budget := text.Left(), sess.pkg.Budget()
+	f.mu.Lock()
+	f.took, f.cost = 0, 0
+	f.mu.Unlock()
+	handed := 0
+	hand := yield
+	yield = func(index int, res *unit.Result) bool {
+		handed++
+		return hand(index, res)
+	}
 	defer func() {
-		f.mu.Lock()
-		f.took = start - text.Left()
-		f.mu.Unlock()
+		if handed == len(selected) && used != nil {
+			if !f.disturbed(used) {
+				cost = budget - used.pkg.Budget()
+			}
+			f.mu.Lock()
+			f.took, f.cost = start-text.Left(), cost
+			f.mu.Unlock()
+		}
+		if used != sess {
+			f.release(sess) // given up, or with an error
+		} else {
+			keep()
+		}
 	}()
+	// again reads the parts again in order, those handed on passed over.
+	again := func() (*session, int64, error) {
+		f.mu.Lock()
+		sess.forget = !sess.shared
+		f.mu.Unlock()
+		undo()
+		fresh, err := f.inOrder(whole, selected, handed, yield)
+		return fresh, 0, err
+	}
 	workers := f.opts.Workers
 	if workers <= 0 {
 		workers = runtime.GOMAXPROCS(0)
@@ -469,17 +643,21 @@ func (f *File) pass(ctx context.Context, selected []int, window int, yield func(
 		for _, index := range selected {
 			res := sess.src.Read(ctx, index)
 			if err := ctx.Err(); err != nil {
-				return sess, err
+				return sess, 0, err
 			}
-			limited = limited || res.Limited || sess.src.Limited()
+			limited = limited || res.Limited || sess.src.Limited() || f.spent(sess)
 			if limited {
 				f.spoil(sess)
+				if f.disturbed(sess) {
+					return again()
+				}
 			}
+			sess.mark(res)
 			if !yield(index, res) {
 				break
 			}
 		}
-		return sess, nil
+		return sess, 0, nil
 	}
 	if window <= 0 {
 		window = len(selected)
@@ -538,27 +716,27 @@ func (f *File) pass(ctx context.Context, selected []int, window int, yield func(
 		case <-ready[k]:
 		case <-ctx.Done():
 			finish()
-			return sess, ctx.Err()
+			return sess, 0, ctx.Err()
 		}
 		if err := ctx.Err(); err != nil {
 			finish()
-			return sess, err
+			return sess, 0, err
 		}
-		if limited.Load() || sess.src.Limited() {
+		if limited.Load() || sess.src.Limited() || f.spent(sess) {
 			finish()
 			f.spoil(sess)
-			return f.inOrder(ctx, selected, k, yield)
+			return again()
 		}
 		res := results[k]
 		results[k] = nil // handed on: not held here
 		<-slots
 		if !yield(selected[k], res) {
 			finish()
-			return sess, nil
+			return sess, 0, nil
 		}
 	}
 	finish()
-	return sess, nil
+	return sess, 0, nil
 }
 
 // inOrder reads the parts one after another on a reading of its own,
@@ -572,17 +750,18 @@ func (f *File) inOrder(ctx context.Context, selected []int, handed int, yield fu
 	// It has met the limit too by the end, so it is kept only for what
 	// it knows of the document, not to read with again.
 	f.mu.Lock()
-	f.sess, f.clean = sess, false
+	f.use(sess, false)
+	f.join(sess)
 	f.mu.Unlock()
-	// The reading starts over: what the first attempt took of the text
-	// the document may hold is given back.
 	sess.src.Begin()
-	gofastcore.TextBudgetFrom(ctx).Reset()
+	ctx, keep, _ := f.attempt(ctx)
+	defer keep()
 	for k, index := range selected {
 		res := sess.src.Read(ctx, index)
 		if err := ctx.Err(); err != nil {
 			return sess, err
 		}
+		sess.mark(res)
 		if k >= handed && !yield(index, res) {
 			break
 		}
@@ -621,7 +800,7 @@ func (f *File) record(index int, t *unit.Tally) {
 	}
 	t.Rels = embeds
 	empty := len(t.Unread) == 0 && len(t.Damaged) == 0 && t.External == 0 && t.Programs == 0 && t.Actions == 0 && t.FormMacros == 0 &&
-		t.MacroButtons == 0 && t.ScriptLinks == 0 && t.PrintFields == 0 && !t.Macros && !t.Limited &&
+		!t.Over && !t.Told && t.MacroButtons == 0 && t.ScriptLinks == 0 && t.PrintFields == 0 && !t.Macros && !t.Limited &&
 		len(t.Rels) == 0 && len(t.Warnings) == 0 && len(t.Children) == 0 && t.Unknown == nil && t.Sheet == nil
 	f.mu.Lock()
 	if empty {
@@ -654,8 +833,12 @@ func (f *File) known() (*session, []int, []*unit.Tally) {
 // given, through Options.Child, each file once. An embedded file that
 // could not be read is added to the damaged parts of the tally of the
 // part that embeds it. A document lists no more than warn.MaxObjects of
-// them, over all its parts: past counts those left out.
-func (f *File) embedded(ctx context.Context, sess *session, tallies []*unit.Tally) (out []*gofastcore.Document, past int) {
+// them, over all its parts: past counts those left out, and over says
+// that the decompression budget ran out while one was read. cost is what
+// the parts took of that budget.
+func (f *File) embedded(ctx context.Context, sess *session, tallies []*unit.Tally, cost int64) (out []*gofastcore.Document, past int, over bool) {
+	sess, done := f.apart(sess, tallies, cost)
+	defer done()
 	seen := map[string]bool{}
 	limited := false
 	for _, t := range tallies {
@@ -686,9 +869,29 @@ func (f *File) embedded(ctx context.Context, sess *session, tallies []*unit.Tall
 		if len(bad) > 0 {
 			t.Damaged = append(t.Damaged[:len(t.Damaged):len(t.Damaged)], bad...)
 		}
-		limited = limited || err != nil
+		over = over || err != nil
+		limited = limited || over
 	}
-	return out, past
+	return out, past, over
+}
+
+// decodeSaid adds to ws, the warnings of a document, that the limit on
+// decoded bytes was reached, if it was while the file was opened, the
+// parts of tallies or the embedded files (over) were read, and neither a
+// part nor one of ws says so.
+func (f *File) decodeSaid(ws []gofastcore.Warning, tallies []*unit.Tally, over bool) []gofastcore.Warning {
+	over = over || f.over
+	for _, t := range tallies {
+		if t.Told {
+			return ws
+		}
+		over = over || t.Over
+	}
+	if !over || saysDecode(ws) {
+		return ws
+	}
+	return append(ws, gofastcore.Warning{Code: gofastcore.WarnLimitExceeded, Severity: gofastcore.SeverityError,
+		Message: gofastcore.DecodeLimitMessage("what had not been read by then is left out")})
 }
 
 // objectsPast is the warning that past embedded files were not listed,
@@ -715,7 +918,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	}
 	pictures := once{}
 	var tallies []*unit.Tally
-	sess, err := f.pass(ctx, selected, 0, func(index int, res *unit.Result) bool {
+	sess, cost, err := f.pass(ctx, selected, 0, func(index int, res *unit.Result) bool {
 		pictures.keep(&res.Part)
 		doc.Parts = append(doc.Parts, res.Part)
 		res.Tally.Part = int32(res.Part.Number)
@@ -724,16 +927,18 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 		f.record(index, &kept)
 		return true
 	})
+	defer f.release(sess)
 	if err != nil {
 		return nil, err
 	}
 	var past int
-	doc.Children, past = f.embedded(ctx, sess, tallies)
+	var over bool
+	doc.Children, past, over = f.embedded(ctx, sess, tallies, cost)
 	ws = append(ws, sess.src.Summary(tallies)...)
 	if past > 0 {
 		ws = append(ws, objectsPast(past))
 	}
-	warnAll(doc, oneEach(append(ws, f.replacedWarnings()...)))
+	warnAll(doc, oneEach(append(f.decodeSaid(ws, tallies, over), f.replacedWarnings()...)))
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -787,7 +992,7 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 		}
 		pictures := once{}
 		stopped := false
-		_, err = f.pass(ctx, selected, 4*workers, func(index int, res *unit.Result) bool {
+		sess, _, err := f.pass(ctx, selected, 4*workers, func(index int, res *unit.Result) bool {
 			pictures.keep(&res.Part)
 			res.Tally.Part = int32(res.Part.Number)
 			tally := res.Tally
@@ -795,6 +1000,7 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 			stopped = !yield(res.Part, nil)
 			return !stopped
 		})
+		f.release(sess)
 		if err != nil && !stopped {
 			yield(gofastcore.Part{}, err)
 		}
@@ -813,13 +1019,14 @@ func (f *File) Part(ctx context.Context, number int) (gofastcore.Part, error) {
 		return gofastcore.Part{}, err
 	}
 	var part gofastcore.Part
-	_, err := f.pass(ctx, []int{number - 1}, 1, func(index int, res *unit.Result) bool {
+	sess, _, err := f.pass(ctx, []int{number - 1}, 1, func(index int, res *unit.Result) bool {
 		part = res.Part
 		res.Tally.Part = int32(res.Part.Number)
 		tally := res.Tally
 		f.record(index, &tally)
 		return true
 	})
+	f.release(sess)
 	if err != nil {
 		return gofastcore.Part{}, err
 	}
@@ -859,6 +1066,7 @@ func (f *File) Part(ctx context.Context, number int) (gofastcore.Part, error) {
 func (f *File) Rows(ctx context.Context, number, band int) iter.Seq2[gofastcore.Part, error] {
 	return func(yield func(gofastcore.Part, error) bool) {
 		sess, err := f.acquire(ctx)
+		defer f.release(sess)
 		var book *sml.Book
 		switch {
 		case err != nil:
@@ -874,7 +1082,7 @@ func (f *File) Rows(ctx context.Context, number, band int) iter.Seq2[gofastcore.
 			yield(gofastcore.Part{}, err)
 			return
 		}
-		book.Begin()
+		book.Begin() // it has no second reading, so it counts from here in any case
 		stopped := false
 		tally := book.Rows(ctx, number-1, band, func(part gofastcore.Part) bool {
 			if ctx.Err() != nil {
@@ -883,7 +1091,7 @@ func (f *File) Rows(ctx context.Context, number, band int) iter.Seq2[gofastcore.
 			stopped = !yield(part, nil)
 			return !stopped
 		})
-		if tally.Limited || book.Limited() {
+		if tally.Limited || book.Limited() || f.spent(sess) {
 			f.spoil(sess)
 		}
 		if err := ctx.Err(); err != nil && !stopped {
@@ -906,12 +1114,12 @@ func (f *File) Warnings() []gofastcore.Warning {
 	sess, _, tallies := f.known()
 	ws = append(ws, sess.src.Summary(tallies)...)
 	f.mu.Lock()
-	past := f.past
+	past, over := f.past, f.childOver
 	f.mu.Unlock()
 	if past > 0 {
 		ws = append(ws, objectsPast(past))
 	}
-	warnAll(&doc, oneEach(append(ws, f.replacedWarnings()...)))
+	warnAll(&doc, oneEach(append(f.decodeSaid(ws, tallies, over), f.replacedWarnings()...)))
 	return doc.Warnings
 }
 
@@ -923,7 +1131,9 @@ func (f *File) Warnings() []gofastcore.Warning {
 // with what go-fast-core's opc counted in the table of content types and
 // the relationships parts it read (CountReplaced).
 func (f *File) replacedWarnings() []gofastcore.Warning {
-	n := f.replaced.Total()
+	f.mu.Lock()
+	n := f.replaced.With(&f.sess.replaced)
+	f.mu.Unlock()
 	var w []gofastcore.Warning
 	if n.CharRefs > 0 {
 		w = append(w, gofastcore.Warning{Code: gofastcore.WarnTextUnmappedGlyphs, Severity: gofastcore.SeverityWarning, Message: warn.CharRefs(n.CharRefs)})
@@ -1016,24 +1226,29 @@ func warnAll(doc *gofastcore.Document, ws []gofastcore.Warning) {
 // workbook in a slide, a document in a document) through Options.Child,
 // and returns them as in gofastcore.Document.Children. With no
 // Options.Child each is listed, not extracted. They have what the parts
-// read last left of the text the document may hold (Limits.MaxTextBytes),
-// as in Document.
+// read last left of the text the document may hold (Limits.MaxTextBytes)
+// and of the bytes it may decompress (Limits.MaxDecodedBytes), as in
+// Document; within a loop over Parts, and after one that was left early,
+// they have all of both. What the File still holds of an earlier reading
+// (a slide layout, the size of a picture) was not decompressed again, and
+// is not counted again.
 func (f *File) Children(ctx context.Context) ([]*gofastcore.Document, error) {
 	ctx, done := f.tree(ctx)
 	defer done()
 	// The text the document may hold is the document's and its embedded
 	// files' together: what the parts took is gone, as when the document
 	// is read whole.
+	_, indexes, tallies := f.known()
 	f.mu.Lock()
-	took := f.took
+	sess, took, cost := f.sess, f.took, f.cost
+	f.join(sess)
 	f.mu.Unlock()
+	defer f.release(sess)
 	text := gofastcore.TextBudgetFrom(ctx)
 	for ; took > 0; took -= 1 << 30 {
 		text.Take(int(min(took, 1<<30)))
 	}
-	sess, indexes, tallies := f.known()
-	sess.src.Begin()
-	out, past := f.embedded(ctx, sess, tallies)
+	out, past, over := f.embedded(ctx, sess, tallies, cost)
 	// An embedded file that could not be read is a damaged part of the
 	// document, which Warnings reports; so is an equation object, as
 	// content that is not read.
@@ -1047,8 +1262,9 @@ func (f *File) Children(ctx context.Context) ([]*gofastcore.Document, error) {
 			t.Unread = tallies[i].Unread
 		}
 	}
-	// And the files past the most a document lists, which Warnings says.
-	f.past = past
+	// And the files past the most a document lists, and those the
+	// decompression budget ran out before, which Warnings says.
+	f.past, f.childOver = past, over
 	f.mu.Unlock()
 	return out, ctx.Err()
 }
