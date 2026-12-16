@@ -49,9 +49,10 @@ import (
 // through Parts or Rows. Passes that run at the same time share what is
 // read of the file, and one that meets a limit then reads its parts again
 // by itself: they are cut where they would have been alone. Rows, which
-// reads nothing twice, shares nothing: while another pass runs it opens
-// the file again for itself. Only the files embedded in the parts may be
-// given more of Limits.MaxDecodedBytes than alone.
+// reads nothing twice, shares nothing: while another pass runs it has an
+// opening of the file to itself, which the File keeps for later calls.
+// Only the files embedded in the parts may be given more of
+// Limits.MaxDecodedBytes than alone.
 type File struct {
 	e         Extractor
 	opts      gofastcore.Options
@@ -73,7 +74,9 @@ type File struct {
 
 	mu       sync.Mutex
 	sess     *session            // the reading in use
-	clean    bool                // no limit has cut it short, so it can be used again
+	spare    []*session          // readings Rows had beside others, free to be used again
+	running  int                 // the passes under way
+	most     int                 // the most there were at once since there was none
 	tallies  map[int]*unit.Tally // what the parts read so far found out, by index
 	replaced opc.Replaced        // what the scanners read as U+FFFD in the readings other than sess
 	over     bool                // the decompression budget ran out when the file was opened
@@ -98,10 +101,12 @@ type session struct {
 
 	// Under File.mu: the passes that use it now; whether a pass has used
 	// it; whether more than one has since it was last free; whether one
-	// has it to itself; and whether what it counted is to be forgotten,
+	// has it to itself; whether a limit has cut it short, so that it is
+	// not used again; whether Rows has had it, so that it is kept when
+	// another is in use; and whether what it counted is to be forgotten,
 	// as the one pass that used it begins again on another.
-	users                       int
-	used, shared, alone, forget bool
+	users                                  int
+	used, shared, alone, cut, rows, forget bool
 }
 
 // reading is what the context tells a file embedded in a document of the
@@ -279,7 +284,8 @@ func (e *Extractor) openInput(ctx context.Context, r *input, size int64, opts *g
 		}
 		return nil, err
 	}
-	f.sess, f.clean, f.over = sess, !sess.src.Limited(), sess.pkg.Spent()
+	f.sess, f.over = sess, sess.pkg.Spent()
+	sess.cut = sess.src.Limited()
 	f.parts, f.noun = sess.src.Len(), sess.src.Noun()
 	f.stored = sess.src.Stored()
 	if book, ok := sess.src.(*sml.Book); ok {
@@ -473,21 +479,23 @@ const (
 
 // acquire returns a reading to make a pass with: the one in use if no
 // limit has cut it short, no pass has it to itself and how allows it,
-// otherwise a new one, since what a reading keeps after meeting a limit
-// is what the limit left of it. The limits count from here, unless
-// another pass is using it. used says that one has. The caller releases
-// it.
+// otherwise one that Rows had and is free (free), or a new one, since what
+// a reading keeps after meeting a limit is what the limit left of it. The
+// limits count from here, unless another pass is using it. used says that
+// one has. The caller releases it.
 func (f *File) acquire(ctx context.Context, how sharing) (sess *session, used bool, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	sess = f.sess
-	usable := f.clean && !sess.alone && !f.spent(sess)
+	usable := !sess.cut && !sess.alone && !f.spent(sess)
 	if !usable || how != shared && sess.users > 0 || how == unused && sess.used {
-		if sess, err = f.open(false); err != nil {
+		if n := len(f.spare); n > 0 && how != unused {
+			sess, f.spare = f.spare[n-1], f.spare[:n-1]
+		} else if sess, err = f.open(false); err != nil {
 			return nil, false, f.r.explain(ctx, err)
 		}
 		if !usable {
-			f.use(sess, true)
+			f.use(sess)
 		} // else the one in use stays so, for other passes
 	}
 	if sess.users == 0 {
@@ -497,6 +505,7 @@ func (f *File) acquire(ctx context.Context, how sharing) (sess *session, used bo
 		sess.src.Begin()
 	}
 	sess.alone = how != shared
+	sess.rows = sess.rows || how == alone
 	used = sess.used
 	f.join(sess)
 	return sess, used, nil
@@ -504,9 +513,26 @@ func (f *File) acquire(ctx context.Context, how sharing) (sess *session, used bo
 
 // use puts sess in the place of the reading in use, whose counts are
 // kept. The caller holds f.mu.
-func (f *File) use(sess *session, clean bool) {
+func (f *File) use(sess *session) {
 	f.keep(f.sess)
-	f.sess, f.clean = sess, clean
+	f.sess = sess
+}
+
+// free keeps sess, which a pass has released, for later ones if it is one
+// Rows had and no limit has cut it short. It keeps no more than would have
+// served the passes that ran at once, and one at most when none runs. The
+// caller holds f.mu.
+func (f *File) free(sess *session) {
+	if sess != f.sess && sess.rows && sess.users == 0 && !sess.cut && !f.spent(sess) {
+		f.spare = append(f.spare, sess)
+	}
+	if f.running == 0 {
+		f.most = 0
+	}
+	if n := max(1, f.most-1); len(f.spare) > n {
+		clear(f.spare[n:])
+		f.spare = f.spare[:n]
+	}
 }
 
 // keep has the File count what sess did, unless that is to be forgotten.
@@ -519,6 +545,8 @@ func (f *File) keep(sess *session) {
 
 // join counts one more pass that uses sess; the caller holds f.mu.
 func (f *File) join(sess *session) {
+	f.running++
+	f.most = max(f.most, f.running)
 	sess.users++
 	sess.used = true
 	sess.shared = sess.shared || sess.users > 1
@@ -530,12 +558,14 @@ func (f *File) release(sess *session) {
 		return
 	}
 	f.mu.Lock()
+	f.running--
 	if sess.users--; sess.users == 0 {
 		sess.shared, sess.alone = false, false
 	}
 	if sess != f.sess {
 		f.keep(sess)
 	}
+	f.free(sess)
 	f.mu.Unlock()
 }
 
@@ -587,9 +617,7 @@ func (f *File) spent(sess *session) bool { return !f.over && sess.pkg.Spent() }
 // spoil records that a limit has cut a reading short.
 func (f *File) spoil(sess *session) {
 	f.mu.Lock()
-	if f.sess == sess {
-		f.clean = false
-	}
+	sess.cut = true
 	f.mu.Unlock()
 }
 
@@ -725,7 +753,7 @@ func (f *File) pass(ctx context.Context, selected []int, window int, document bo
 			limited = limited || res.Limited || sess.src.Limited() || f.spent(sess)
 			if limited {
 				f.spoil(sess)
-				if f.disturbed(sess) || document && before {
+				if f.disturbed(sess) || document && before || outer != nil && !outer.inOrder {
 					return again()
 				}
 			}
@@ -828,7 +856,8 @@ func (f *File) inOrder(ctx context.Context, selected []int, handed int, yield fu
 	// It has met the limit too by the end, so it is kept only for what
 	// it knows of the document, not to read with again.
 	f.mu.Lock()
-	f.use(sess, false)
+	sess.cut = true
+	f.use(sess)
 	f.join(sess)
 	f.mu.Unlock()
 	sess.src.Begin()
@@ -1142,7 +1171,11 @@ func (f *File) Part(ctx context.Context, number int) (gofastcore.Part, error) {
 // The limit on decompressed bytes is that of these rows alone. Where Rows
 // is called while another pass over the File runs, as within a loop over
 // Parts, it opens the file again for that, and reads again what the
-// sheets share.
+// sheets share (the shared strings). The File keeps what was opened for
+// the calls after it, so that a loop opens the file once more, and calls
+// that run at once one time fewer than there are of them; one in which a
+// limit was met is not kept. When no pass runs, the File holds one such
+// opening at most besides its own.
 //
 // The iterator yields an error and stops as Parts does; for a file that
 // is not a workbook the error wraps gofastcore.ErrUnsupported.

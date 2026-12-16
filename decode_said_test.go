@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -407,11 +408,33 @@ func TestLimitOfPassesAtOnce(t *testing.T) {
 				}
 				alone = append(alone, asJSON(t, p))
 			}
+			// The rows of sheet n, with what went wrong.
+			rows := func(n int) string {
+				var parts []gofastcore.Part
+				for p, err := range f.Rows(t.Context(), n, 10) {
+					if err != nil {
+						return err.Error()
+					}
+					parts = append(parts, p)
+				}
+				return asJSON(t, parts)
+			}
+			var bands []string
+			for n := range f.Sheets() {
+				bands = append(bands, rows(n+1))
+			}
 			var wg sync.WaitGroup
-			for g := range 8 {
+			for g := range 10 {
 				wg.Go(func() {
 					for range 5 {
-						switch g % 4 {
+						switch g % 5 {
+						case 3:
+							for n := range bands {
+								if rows(n+1) != bands[n] {
+									t.Errorf("%s, limit %d: Rows(%d) differs", name, limit, n+1)
+									return
+								}
+							}
 						case 0:
 							n := 0
 							for p, err := range f.Parts(t.Context()) {
@@ -464,20 +487,34 @@ func TestLimitOfPassesAtOnce(t *testing.T) {
 // chain is a file with another embedded in it, that with another, and so
 // on: kinds names them from the outermost. The innermost has long text. A
 // "box" is a file of another library, which knows nothing of this one's
-// readings.
+// readings; "one slide", "one sheet" and "one body" have a single part,
+// the others two.
 func chain(kinds ...string) []byte {
-	data := ooxmltest.Docx(strings.Repeat(ooxmltest.Para("Some words of the innermost document"), 3000)).Bytes()
+	return chainAround(ooxmltest.Docx(strings.Repeat(ooxmltest.Para("Some words of the innermost document"), 3000)).Bytes(), kinds...)
+}
+
+// chainAround is a chain around data.
+func chainAround(data []byte, kinds ...string) []byte {
 	for _, kind := range slices.Backward(kinds) {
 		if kind == "box" {
 			data = append([]byte("BOX "), data...)
 			continue
 		}
 		p, from, main := ooxmltest.Docx(ooxmltest.Para("outer")), "word/document.xml", "word/document.xml"
-		if kind == "pptx" {
+		switch kind {
+		case "one slide":
+			p = ooxmltest.Pptx(ooxmltest.Slide{Shapes: ooxmltest.TextShape(2, 10, 10, 300, 50, "one")})
+			from, main = "ppt/slides/slide1.xml", "ppt/presentation.xml"
+		case "one sheet":
+			p = ooxmltest.Xlsx(ooxmltest.Sheet{Name: "A"})
+			from, main = "xl/worksheets/sheet1.xml", "xl/workbook.xml"
+		case "pptx":
 			p = ooxmltest.Pptx(ooxmltest.Slide{Shapes: ooxmltest.TextShape(2, 10, 10, 300, 50, "one")}, ooxmltest.Slide{Shapes: ooxmltest.TextShape(2, 10, 10, 300, 50, "two")})
 			from, main = "ppt/slides/slide1.xml", "ppt/presentation.xml"
 		}
-		withStored(p, main)
+		if !strings.HasPrefix(kind, "one ") {
+			withStored(p, main)
+		}
 		member := path.Dir(main) + "/embeddings/e.bin"
 		p.Rel(from, ooxmltest.RelPackage, "/"+member)
 		p.AddBytes(member, "application/octet-stream", data)
@@ -542,6 +579,33 @@ func TestChainReadTwiceAtMost(t *testing.T) {
 				for depth, n := range calls {
 					if most := min(workers, 2); n > most {
 						t.Errorf("%v, %+v, %d workers: the file at depth %d was read %d times, want %d at most", kinds, limits, workers, depth, n, most)
+					}
+				}
+			}
+		}
+	}
+}
+
+// A file of one part, which one worker reads whatever Options.Workers
+// says, has the file it is embedded in read again too when a limit cuts
+// what it embeds: the same is cut for any number of workers.
+func TestChainCutAlike(t *testing.T) {
+	inner := ooxmltest.Docx(strings.Repeat(ooxmltest.Para("Some words of the innermost document"), 300)).Bytes()
+	for _, kind := range []string{"one slide", "one sheet", "one body"} {
+		for _, kinds := range [][]string{{"docx", kind}, {"docx", kind, kind}, {"pptx", "docx", kind}} {
+			data := chainAround(inner, kinds...)
+			for limit := int64(200); limit < 20_000; limit += 1 + limit/10 {
+				var want string
+				for _, workers := range []int{1, 8} {
+					doc, err := extractData(t.Context(), data, &gofastcore.Options{Workers: workers, Child: childExtractor,
+						Limits: gofastcore.Limits{MaxDepth: 5, MaxTextBytes: limit}})
+					if err != nil {
+						t.Fatal(kinds, err)
+					}
+					if got := jsonOf(t, doc); workers == 1 {
+						want = got
+					} else if got != want {
+						t.Errorf("%v, %d bytes of text: 8 workers give\n%.500s\none\n%.500s", kinds, limit, got, want)
 					}
 				}
 			}
@@ -638,5 +702,78 @@ func TestRowsWithinParts(t *testing.T) {
 				t.Errorf("%d workers, limit %d: Parts with Rows within the loop gives\n%.500s\nalone\n%.500s", workers, limit, got, wantParts)
 			}
 		}
+	}
+}
+
+// openings counts the reads of one byte of the file, of which every
+// opening of it makes the same number.
+type openings struct {
+	*bytes.Reader
+	at int64
+	n  atomic.Int64
+}
+
+func (r *openings) ReadAt(b []byte, off int64) (int, error) {
+	if off <= r.at && r.at < off+int64(len(b)) {
+		r.n.Add(1)
+	}
+	return r.Reader.ReadAt(b, off)
+}
+
+// What was opened for Rows while another pass ran is used again: as many
+// openings are made as there are passes at once, and when none runs the
+// File keeps one besides its own.
+func TestRowsOpenOnce(t *testing.T) {
+	row := func(s string) string { return `<row r="1">` + ooxmltest.InlineCell("A1", s) + `</row>` }
+	p := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "One", Data: row("a")}, ooxmltest.Sheet{Name: "Two", Data: row("b")}, ooxmltest.Sheet{Name: "Three", Data: row("c")})
+	p.Rel("xl/workbook.xml", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings", "/xl/sharedStrings.xml")
+	p.Add("xl/sharedStrings.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml",
+		`<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>shared</t></si></sst>`)
+	data := p.Bytes()
+	for _, workers := range []int{1, 4} {
+		r := &openings{Reader: bytes.NewReader(data), at: memberBytes(t, data, "xl/sharedStrings.xml")[0]}
+		f, err := gofastooxml.OpenReaderAt(r, int64(len(data)), &gofastcore.Options{Workers: workers})
+		if err != nil {
+			t.Fatal(err)
+		}
+		once := r.n.Load()
+		want := func(what string, n int64) {
+			t.Helper()
+			if got := r.n.Load(); once == 0 || got != n*once {
+				t.Errorf("%d workers, %s: %d reads, %d an opening, want %d openings", workers, what, got, once, n)
+			}
+		}
+		// nested runs deep calls of Rows, each within the one before.
+		var nested func(deep int)
+		nested = func(deep int) {
+			if deep == 0 {
+				return
+			}
+			for _, err := range f.Rows(t.Context(), deep, 10) {
+				if err != nil {
+					t.Fatal(err)
+				}
+				nested(deep - 1)
+			}
+		}
+		within := func(deep int) {
+			for _, err := range f.Parts(t.Context()) {
+				if err != nil {
+					t.Fatal(err)
+				}
+				nested(deep)
+			}
+		}
+		nested(1)
+		want("Rows alone", 1)
+		within(1)
+		within(1)
+		want("Rows within two loops over Parts", 2)
+		within(3)
+		want("three at once within a loop", 4)
+		nested(2)
+		want("two at once afterwards", 4)
+		nested(3)
+		want("three at once, of which two have an opening", 5)
 	}
 }
