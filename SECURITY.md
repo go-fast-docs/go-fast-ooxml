@@ -138,7 +138,11 @@ strangers they allow more than most services want to spend:
   "How much text a file may become"). One that expects documents of a few
   megabytes can set it far lower and lose nothing.
 - **Memory.** A document is held in memory whole by `Extract`. `File.Parts`
-  and `File.Rows` hold a part or a band of rows at a time.
+  and `File.Rows` hold a part or a band of rows at a time. With more than
+  one worker, `File.Parts` reads up to four parts a worker ahead of the
+  caller. With `ImagesData` as many again may wait behind a picture that is
+  being cropped, turned or made RGB, until their XML has more than 64 MiB;
+  the pictures made at one time take up to 256 MiB.
 - **Encrypted files.** Trying a password costs what the file says it
   costs, up to `MaxSpinCount`: about a hundredth of a second at what Office
   writes, about a tenth at the default limit. A private key is asked to

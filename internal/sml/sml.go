@@ -336,6 +336,15 @@ func (b *Book) Len() int {
 // Stored returns the index of the stored part, or -1 if there is none.
 func (b *Book) Stored() int { return b.storedIndex() }
 
+// Weight returns what the sheet with the given index weighs where parts
+// wait to be handed on: the bytes of its XML.
+func (b *Book) Weight(index int) int64 {
+	if index < 0 || index >= len(b.refs) {
+		return 0
+	}
+	return b.wb.pkg.Size(b.refs[index].target)
+}
+
 // Noun names the parts of a workbook.
 func (b *Book) Noun() string { return "sheets" }
 

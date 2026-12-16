@@ -110,6 +110,19 @@ type session struct {
 	used, shared, alone, cut, rows, forget bool
 }
 
+// weight returns what the part with the given index weighs where parts wait
+// behind a picture (File.Parts): the bytes of its XML as the package states
+// them, 0 where the reader of the format gives none. It is the same in
+// every reading of a file.
+func (s *session) weight(index int) int64 {
+	if w, ok := s.src.(interface{ Weight(index int) int64 }); ok {
+		// A hostile archive can state anything, and -1 is a part that is
+		// not there.
+		return min(max(w.Weight(index), 0), 1<<40)
+	}
+	return 0
+}
+
 // reading is what the context tells a file embedded in a document of the
 // reading of the parts it is read in (File.pass).
 type reading struct {
@@ -888,20 +901,40 @@ func (f *File) inOrder(ctx context.Context, selected []int, handed int, pictures
 // given is the parts that a picture.Delivery was given and has not yet
 // handed on, which it does in their order: one function hands them all on,
 // where one for each part would cost an allocation.
-type given []givenPart
-
-type givenPart struct {
-	index int
-	res   *unit.Result
+type given struct {
+	parts  []givenPart
+	weight int64 // of all of them
 }
 
-func (g *given) add(index int, res *unit.Result) { *g = append(*g, givenPart{index, res}) }
+type givenPart struct {
+	index  int
+	res    *unit.Result
+	weight int64
+}
+
+func (g *given) add(index int, res *unit.Result, weight int64) {
+	g.parts = append(g.parts, givenPart{index, res, weight})
+	g.weight += weight
+}
 
 // next takes the part to be handed on.
 func (g *given) next() (int, *unit.Result) {
-	p := (*g)[0]
-	*g = slices.Delete(*g, 0, 1)
+	p := g.parts[0]
+	g.parts = slices.Delete(g.parts, 0, 1)
+	g.weight -= p.weight
 	return p.index, p.res
+}
+
+// maxHeld is what the parts may weigh that are read and wait behind a
+// picture still being made (Parts), besides those read ahead.
+const maxHeld = 64 << 20
+
+// weight is that of session, of the reading in use.
+func (f *File) weight(index int) int64 {
+	f.mu.Lock()
+	sess := f.sess
+	f.mu.Unlock()
+	return sess.weight(index)
 }
 
 // record keeps what reading a part found out about the document. Most
@@ -1048,7 +1081,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 		return true
 	}
 	sess, cost, err := f.pass(ctx, selected, 0, true, pictures, func(index int, res *unit.Result) bool {
-		parts.add(index, res)
+		parts.add(index, res, 0)
 		return pictures.Part(&res.Part, res.Marks, hand)
 	})
 	defer f.release(sess)
@@ -1131,8 +1164,15 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 			return !stopped
 		}
 		sess, _, err := f.pass(ctx, selected, 4*workers, false, pictures, func(index int, res *unit.Result) bool {
-			parts.add(index, res)
-			return pictures.Part(&res.Part, res.Marks, hand)
+			parts.add(index, res, f.weight(index))
+			more := pictures.Part(&res.Part, res.Marks, hand)
+			// For pass these parts are handed on. Where pictures keeps them
+			// behind one still being made, they wait to no more than
+			// maxHeld, and the reading goes on when they are handed on.
+			if parts.weight > maxHeld {
+				more = pictures.End()
+			}
+			return more
 		})
 		// The parts read before an error are handed on before it.
 		whole := pictures.End()

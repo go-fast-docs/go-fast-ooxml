@@ -581,6 +581,15 @@ func (dr *Drawing) Stored() int {
 	return max(len(dr.parts), 1)
 }
 
+// Weight returns what the page with the given index weighs where parts
+// wait to be handed on: the bytes of its XML.
+func (dr *Drawing) Weight(index int) int64 {
+	if index < 0 || index >= len(dr.parts) || dr.parts[index] >= len(dr.d.pages) {
+		return 0
+	}
+	return dr.d.pkg.Size(dr.d.pages[dr.parts[index]].target)
+}
+
 // Noun names the parts of a drawing.
 func (dr *Drawing) Noun() string { return "pages" }
 
@@ -667,7 +676,7 @@ func (dr *Drawing) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		}
 		damaged = append(damaged, t.Damaged...)
 		external += t.External
-		scripts += t.ScriptLinks
+		scripts += int(t.ScriptLinks)
 	}
 	out = append(out, d.lost.Warnings()...)
 	out = append(out, warn.Package(d.pkg)...)

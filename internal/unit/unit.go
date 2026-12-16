@@ -17,8 +17,8 @@ import (
 // found out about the document as a whole.
 type Result struct {
 	Part gofastcore.Part
-	// Marks says which of the part's pictures are shown in another
-	// position than they are stored in; nil where none can be.
+	// Marks says which of the part's pictures are cropped, turned or
+	// mirrored, or are JPEGs of printing inks; nil where none can be.
 	Marks *picture.Marks
 	Tally
 }
@@ -42,8 +42,12 @@ type Tally struct {
 	// clicked; ScriptLinks, its HYPERLINK fields whose address runs a
 	// script (javascript:, vbscript:); PrintFields, its PRINT fields,
 	// which send code to the printer.
-	External, Programs, Actions, FormMacros, ScriptLinks int
-	MacroButtons, PrintFields                            int32 // a Tally is no larger for having Sheet
+	//
+	// Four are kept in 32 bits, so that a Tally is no larger for having
+	// Sheet, nor a Result, which every part read allocates, for having
+	// Marks.
+	External, Programs, Actions                        int
+	FormMacros, ScriptLinks, MacroButtons, PrintFields int32
 	// Rels is the part's relationships, which name the files embedded
 	// in it.
 	Rels []opc.Rel

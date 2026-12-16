@@ -705,7 +705,9 @@ f.Warnings(); f.Children(ctx)
 The parts are the ones `Extract` returns, each complete, with its warnings
 and what the file declares about the display of its text. With more than one worker, up to four parts a
 worker are read ahead, and each is handed on as soon as it and those
-before it are read; what is held does not grow with the number of parts. A `File`
+before it are read; with `ImagesData` as many again may wait behind a picture
+that is being cropped, turned or made RGB, until their XML has more than
+64 MiB. What is held does not grow with the number of parts. A `File`
 is safe for concurrent use, and each pass over it counts the limits afresh.
 
 **A sheet too long to hold** is read a band of rows at a time:
@@ -775,8 +777,10 @@ read, and the peaks above are then the whole of it.
 | `-format json\|markdown\|text` | What to print. JSON is the shared document; with several inputs, or with `-children=separate`, each document is one line |
 | `-o file` | Write there instead of standard output |
 | `-parts 3`, `-parts 2-5` | Only those parts: sheets, slides or pages by number |
-| `-images meta\|data\|none` | Pictures: a block for each, with its place, size and alternative text (the default); their bytes too; or no block for a picture, its alternative text kept as a note |
-| `-spans` | Bold, italic and the like, and links, as spans |
+| `-images meta\|data\|files\|none` | Pictures: a block for each, with its place, size and alternative text (the default); their bytes too, in JSON; saved to files, which Markdown and JSON (`src`) link to; or no block for a picture, its alternative text kept as a note. A picture with no file and no address of the web is the comment `<!-- image -->` in Markdown, with its alternative text on the next line. In a link it is the link with that text |
+| `-images-dir DIR` | The folder pictures are saved to, which stands for `-images files`; without it, one beside the output: `report.images` for `-o report.md`. A picture has one file, named after its bytes, and nothing in the folder is ever replaced (go-fast-core's README, Images) |
+| `-spans` | Bold, italic and the like, and links, as spans; on for Markdown, which writes them, unless `-spans=false` is given |
+| `-emphasis` | In Markdown, write bold, italic, struck out, code, superscript and subscript text as such and escape the characters of the text that would be read as markup within a line; on by default, `-emphasis=false` leaves both out and keeps the links |
 | `-cells` | What the cells of a workbook hold besides what they show: formulas, types and stored values, in the JSON's `Table.Cells` (see [Excel workbooks](#excel-workbooks), "What a cell holds besides its text"); `Options.Cells`. Off by default |
 | `-unused-masters` | In a presentation, also read the layouts and masters no slide uses, into the stored part as `master` (see [PowerPoint](#powerpoint-presentations)); `Options.UnusedMasters`. Off by default |
 | `-exclude-display`, `-exclude-display=hidden` | In Markdown and text, leave out text the file declares not shown or drawn with no ink: all of it (also `=true`, `=all`), or what has the reasons named (`hidden`, `no_ink`, joined by `,` or `+`); `=false` or `=` leaves nothing out. JSON always has everything |

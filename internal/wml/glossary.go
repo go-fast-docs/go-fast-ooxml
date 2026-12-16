@@ -124,9 +124,9 @@ func (b *Body) buildingBlocks(ctx context.Context, p *stored.Part, res *unit.Res
 	res.External += r.external
 	res.Programs += r.active
 	res.Actions += r.actions
-	res.FormMacros += r.formMacros
+	res.FormMacros += int32(r.formMacros)
 	res.MacroButtons += int32(r.buttons)
-	res.ScriptLinks += r.scripts
+	res.ScriptLinks += int32(r.scripts)
 	res.PrintFields += int32(r.prints)
 	for kind, n := range r.unread {
 		if res.Unread == nil {

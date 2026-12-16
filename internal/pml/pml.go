@@ -568,6 +568,15 @@ func (d *Deck) Stored() int {
 	return max(len(d.refs), 1)
 }
 
+// Weight returns what the slide with the given index weighs where parts
+// wait to be handed on: the bytes of its XML.
+func (d *Deck) Weight(index int) int64 {
+	if index < 0 || index >= len(d.refs) {
+		return 0
+	}
+	return d.p.pkg.Size(d.refs[index].target)
+}
+
 // Noun names the parts of a presentation.
 func (d *Deck) Noun() string { return "slides" }
 

@@ -901,8 +901,8 @@ func (b *Body) Read(ctx context.Context, index int) *unit.Result {
 	doc := &gofastcore.Document{}
 	unread, active, damaged := extract(ctx, b.pkg, b.main, b.opts, doc, b.Pages, &b.marks)
 	res := &unit.Result{Part: doc.Parts[0], Marks: &b.marks}
-	res.Unread, res.Programs, res.Actions, res.FormMacros, res.Damaged = unread, active.DDE, active.Actions, active.FormMacros, damaged
-	res.MacroButtons, res.ScriptLinks, res.PrintFields = int32(active.MacroButtons), active.ScriptLinks, int32(active.PrintFields)
+	res.Unread, res.Programs, res.Actions, res.FormMacros, res.Damaged = unread, active.DDE, active.Actions, int32(active.FormMacros), damaged
+	res.MacroButtons, res.ScriptLinks, res.PrintFields = int32(active.MacroButtons), int32(active.ScriptLinks), int32(active.PrintFields)
 	res.Warnings, res.Children = doc.Warnings, doc.Children
 	// What the stored part took meanwhile may have cut an embedded file
 	// only, or nothing, though together they went over the limit on text.
@@ -922,7 +922,7 @@ func (b *Body) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	}
 	for _, t := range tallies {
 		actions += t.Actions
-		formMacros += t.FormMacros
+		formMacros += int(t.FormMacros)
 		out = append(out, t.Warnings...)
 		for _, name := range t.Damaged {
 			damaged.AddOnce(clean.Label(name))
@@ -932,7 +932,7 @@ func (b *Body) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		}
 		active += t.Programs
 		buttons += int(t.MacroButtons)
-		scripts += t.ScriptLinks
+		scripts += int(t.ScriptLinks)
 		prints += int(t.PrintFields)
 	}
 	// A form field that runs a macro and a MACROBUTTON field are each a
