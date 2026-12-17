@@ -248,6 +248,12 @@ func TestCheckDocument(t *testing.T) {
 	empty.Parts[0].Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "")
 	CheckDocument(t, empty)
 
+	// The text drawn in a picture is the picture's, not the part's.
+	drawn := goodDocument()
+	drawn.Parts[0].Blocks = []gofastcore.Block{{Kind: gofastcore.KindNote, Text: "label", Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NotePictureText}}}
+	drawn.Parts[0].Warn(gofastcore.SeverityWarning, gofastcore.WarnPartImageOnly, "")
+	CheckDocument(t, drawn)
+
 	bad := map[string]func(*gofastcore.Document){
 		"invalid document":           func(d *gofastcore.Document) { d.Parts[0].Blocks[0].Level = 0 },
 		"wrong format":               func(d *gofastcore.Document) { d.Source.Format = "pdf" },

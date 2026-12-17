@@ -2466,13 +2466,13 @@ func (p *parser) drawing(deleted bool) {
 // Windows that draws any, at the place of b: b goes before it. b has no
 // image with ImagesNone. object is the member of the embedded file whose
 // look the picture is, if it is one: where that file is read, the text is in
-// it and is not given here.
+// it and is not given here, but for the label of an icon.
 func (p *parser) drawnText(at int, b *gofastcore.Block, target, object string, c picture.Cut, t picture.Turn) {
 	r := p.r
 	found := r.image(target)
 	text, drawn := found.Place(r.marks, b, c, t)
 	r.drawings.Add(found.ID, found.Info)
-	if drawn && (object == "" || !p.inBody() || !r.objects.Reads(r.pkg, r.opts, object)) {
+	if drawn && (object == "" || found.Info.Icon || !p.inBody() || !r.objects.Reads(r.pkg, r.opts, object)) {
 		p.picture(at, text)
 	}
 }

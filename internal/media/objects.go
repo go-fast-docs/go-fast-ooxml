@@ -31,7 +31,8 @@ type Objects struct {
 // Reads reports whether the file embedded as the member target, of which a
 // picture says what it looks like, is one that Options.Child can be expected
 // to read (Options.ReadsChild). The text drawn in the picture is then in
-// the child, and is not given twice. The file is decompressed for it, once
+// the child, and is not given twice; the label of an icon is not in it, and
+// is given without asking (metafile.Info.Icon). The file is decompressed for it, once
 // more than for the child, but only where a picture with text asks.
 func (o *Objects) Reads(pkg *opc.Package, opts *gofastcore.Options, target string) bool {
 	if opts.Child == nil || opts.ChildReads == nil || !pkg.Has(target) {
@@ -51,7 +52,10 @@ func (o *Objects) Reads(pkg *opc.Package, opts *gofastcore.Options, target strin
 	if err != nil {
 		return false // damaged, or the limit was reached: the text is given
 	}
-	name, mime, data, equation, over := unwrap(pkg.Label(path.Base(pkg.Written(target))), pkg.Label(pkg.ContentType(target)), data, pkg.Remaining())
+	// What data holds is no larger than it, and is not held against what is
+	// left of the budget: how much that is depends on what the other workers
+	// have read, and the answer must not.
+	name, mime, data, equation, over := unwrap(pkg.Label(path.Base(pkg.Written(target))), pkg.Label(pkg.ContentType(target)), data, int64(len(data)))
 	reads := !equation && !over && opts.ReadsChild(name, mime, bytes.NewReader(data), int64(len(data)))
 	if o.of == nil {
 		o.of = map[string]bool{}
@@ -137,14 +141,15 @@ func isChild(pkg *opc.Package, rel opc.Rel) bool {
 	if !ns.IsRel(rel.Type, ns.RelOLEObject, ns.RelActiveXBinary) {
 		return true
 	}
-	l := &lazyAt{r: rc}
-	if _, _, _, equation, ok := nameObject(l, "", "", pkg.Size(rel.Target), func(int64) int64 { return pkg.Remaining() }); ok {
+	// As in Reads, nothing is held against what is left of the budget.
+	l, size := &lazyAt{r: rc}, pkg.Size(rel.Target)
+	if _, _, _, equation, ok := nameObject(l, "", "", size, func(int64) int64 { return size }); ok {
 		return !equation
 	}
 	data, err := l.all()
 	if err != nil && errors.Is(err, opc.ErrBudget) {
 		return true
 	}
-	_, _, _, equation, _ := unwrap("", "", data, pkg.Remaining())
+	_, _, _, equation, _ := unwrap("", "", data, int64(len(data)))
 	return !equation
 }

@@ -15,6 +15,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/cfb/cfbtest"
 	gofastooxml "github.com/go-fast-docs/go-fast-ooxml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ooxmltest"
 )
@@ -63,6 +64,18 @@ func emf(m image.Image, cut bool, lines ...string) []byte {
 	}
 	b := long(nil, 1, 100, 0, 0, 99, 79, 0, 0, 2540, 2032, 0x464D4520, 0x10000, 100+len(recs), n, 16, 0, 0, 0, 1000, 1000, 254, 254, 0, 0, 0)
 	return append(b, recs...)
+}
+
+// emfIcon is the EMF file of an icon with a label, as OLE makes it.
+func emfIcon(label string) []byte {
+	b := append(emf(image.NewGray(image.Rect(0, 0, 4, 2)), true), emf(nil, true, label)[100:]...)
+	for range 2 {
+		b = append(b, 70, 0, 0, 0, 32, 0, 0, 0, 18, 0, 0, 0) // EMR_COMMENT
+		for _, c := range "IconOnly\x00\x00" {
+			b = append(b, byte(c), 0)
+		}
+	}
+	return append(b, 14, 0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0) // EMR_EOF
 }
 
 // greys is the picture of a grid (storedGrid) for emf.
@@ -256,93 +269,162 @@ func TestDrawingHiddenFirst(t *testing.T) {
 
 // TestObjectPictures: the picture of an embedded file names it, and the
 // text drawn in it is given only where the file is not read.
+// The label of an icon is given always.
 func TestObjectPictures(t *testing.T) {
 	inner := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "Inner", Data: xlRow(1, xlStr("A1", "label"))}).Bytes()
-	look := emf(nil, false, "label")
-	const uri = "http://schemas.openxmlformats.org/presentationml/2006/ole"
-	object := func(rel string) string {
-		return `<p:oleObj name="Sheet" r:id="` + rel + `" progId="Excel.Sheet.12"><p:embed/>` + slidePicture(9, "rId2", "") + `</p:oleObj>`
-	}
-	deck := ooxmltest.Pptx(ooxmltest.Slide{Shapes: frame(2, 10, 10, 100, 50, uri, object("rId3"))},
-		ooxmltest.Slide{Shapes: frame(2, 10, 10, 100, 50, uri, object("rId3")) + frame(3, 10, 200, 100, 50, uri, object("rId4")) + frame(4, 10, 300, 100, 50, uri, object("rId5"))})
-	for i, s := range []string{"ppt/slides/slide1.xml", "ppt/slides/slide2.xml"} {
-		deck.Rel(s, ooxmltest.RelImage, "../media/image1.emf")
-		// The second slide embeds the workbook of the first, one of its
-		// own, and a file that is none of this library's.
-		for _, n := range [][]string{{"sheet1.xlsx"}, {"sheet2.xlsx", "sheet1.xlsx", "other.xlsx"}}[i] {
-			deck.Rel(s, ooxmltest.RelPackage, "../embeddings/"+n)
+	for _, look := range [][]byte{emf(nil, false, "label"), emfIcon("label")} {
+		icon := len(look) != len(emf(nil, false, "label"))
+		const uri = "http://schemas.openxmlformats.org/presentationml/2006/ole"
+		object := func(rel string) string {
+			return `<p:oleObj name="Sheet" r:id="` + rel + `" progId="Excel.Sheet.12"><p:embed/>` + slidePicture(9, "rId2", "") + `</p:oleObj>`
 		}
-	}
-	const sheetType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-	deck.AddBytes("ppt/media/image1.emf", "image/x-emf", look).AddBytes("ppt/embeddings/sheet1.xlsx", sheetType, inner).
-		AddBytes("ppt/embeddings/sheet2.xlsx", sheetType, inner).AddBytes("ppt/embeddings/other.xlsx", sheetType, []byte("other"))
+		deck := ooxmltest.Pptx(ooxmltest.Slide{Shapes: frame(2, 10, 10, 100, 50, uri, object("rId3"))},
+			ooxmltest.Slide{Shapes: frame(2, 10, 10, 100, 50, uri, object("rId3")) + frame(3, 10, 200, 100, 50, uri, object("rId4")) + frame(4, 10, 300, 100, 50, uri, object("rId5"))})
+		for i, s := range []string{"ppt/slides/slide1.xml", "ppt/slides/slide2.xml"} {
+			deck.Rel(s, ooxmltest.RelImage, "../media/image1.emf")
+			// The second slide embeds the workbook of the first, one of its
+			// own, and a file that is none of this library's.
+			for _, n := range [][]string{{"sheet1.xlsx"}, {"sheet2.xlsx", "sheet1.xlsx", "other.xlsx"}}[i] {
+				deck.Rel(s, ooxmltest.RelPackage, "../embeddings/"+n)
+			}
+		}
+		const sheetType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+		deck.AddBytes("ppt/media/image1.emf", "image/x-emf", look).AddBytes("ppt/embeddings/sheet1.xlsx", sheetType, inner).
+			AddBytes("ppt/embeddings/sheet2.xlsx", sheetType, inner).AddBytes("ppt/embeddings/other.xlsx", sheetType, []byte("other"))
 
-	book := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1, xlStr("A1", "Paris")), Extra: `<legacyDrawing r:id="rId1"/><oleObjects><oleObject progId="Excel.Sheet.12" shapeId="1025" r:id="rId2"/></oleObjects>`})
-	vmlDrawing(t, book, "xl", firstSheet, `<v:shape id="_x0000_s1025" type="#_x0000_t75"><v:imagedata o:relid="rId3"/><x:ClientData ObjectType="Pict"><x:Anchor>1, 0, 1, 0, 2, 0, 2, 0</x:Anchor></x:ClientData></v:shape>`)
-	book.Rel("xl/drawings/vmlDrawing1.vml", ooxmltest.RelImage, "../media/image3.emf")
-	book.AddBytes("xl/media/image3.emf", "image/x-emf", look).AddBytes("xl/embeddings/sheet1.xlsx", sheetType, inner)
-	book.Rel(firstSheet, ooxmltest.RelPackage, "../embeddings/sheet1.xlsx")
+		book := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1, xlStr("A1", "Paris")), Extra: `<legacyDrawing r:id="rId1"/><oleObjects><oleObject progId="Excel.Sheet.12" shapeId="1025" r:id="rId2"/></oleObjects>`})
+		vmlDrawing(t, book, "xl", firstSheet, `<v:shape id="_x0000_s1025" type="#_x0000_t75"><v:imagedata o:relid="rId3"/><x:ClientData ObjectType="Pict"><x:Anchor>1, 0, 1, 0, 2, 0, 2, 0</x:Anchor></x:ClientData></v:shape>`)
+		book.Rel("xl/drawings/vmlDrawing1.vml", ooxmltest.RelImage, "../media/image3.emf")
+		book.AddBytes("xl/media/image3.emf", "image/x-emf", look).AddBytes("xl/embeddings/sheet1.xlsx", sheetType, inner)
+		book.Rel(firstSheet, ooxmltest.RelPackage, "../embeddings/sheet1.xlsx")
 
-	word := ooxmltest.Docx(`<w:p><w:r><w:object><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="_x0000_i1025"><v:imagedata r:id="rId1"/></v:shape>` +
-		`<o:OLEObject xmlns:o="urn:schemas-microsoft-com:office:office" Type="Embed" ProgID="Excel.Sheet.12" ShapeID="_x0000_i1025" r:id="rId2"/></w:object></w:r></w:p>`)
-	word.Rel("word/document.xml", ooxmltest.RelImage, "media/image1.emf")
-	word.Rel("word/document.xml", ooxmltest.RelPackage, "embeddings/sheet1.xlsx")
-	word.AddBytes("word/media/image1.emf", "image/x-emf", look).AddBytes("word/embeddings/sheet1.xlsx", sheetType, inner)
+		word := ooxmltest.Docx(`<w:p><w:r><w:object><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="_x0000_i1025"><v:imagedata r:id="rId1"/></v:shape>` +
+			`<o:OLEObject xmlns:o="urn:schemas-microsoft-com:office:office" Type="Embed" ProgID="Excel.Sheet.12" ShapeID="_x0000_i1025" r:id="rId2"/></w:object></w:r></w:p>`)
+		word.Rel("word/document.xml", ooxmltest.RelImage, "media/image1.emf")
+		word.Rel("word/document.xml", ooxmltest.RelPackage, "embeddings/sheet1.xlsx")
+		word.AddBytes("word/media/image1.emf", "image/x-emf", look).AddBytes("word/embeddings/sheet1.xlsx", sheetType, inner)
 
-	child, reads := reader(t)
-	const slides = `1 ppt/media/image1.emf image/emf child 1
+		child, reads := reader(t)
+		const slides = `1 ppt/media/image1.emf image/emf child 1
 %s2 ppt/media/image1.emf image/emf child 2
 2 ppt/media/image1.emf image/emf child 1
 2 ppt/media/image1.emf image/emf child 3%s`
-	for _, c := range []struct {
-		name        string
-		data        []byte
-		read, given string // with ChildReads, and without
-	}{
-		{"slides", deck.Bytes(), fmt.Sprintf(slides, "", "\n2 \"label\" of ppt/media/image1.emf"), fmt.Sprintf(slides, "1 \"label\" of ppt/media/image1.emf\n", "")},
-		{"sheet", book.Bytes(), "1 xl/media/image3.emf image/emf child 1", "1 xl/media/image3.emf image/emf child 1\n1 \"label\" of xl/media/image3.emf"},
-		{"word", word.Bytes(), "1 word/media/image1.emf image/emf child 1", "1 word/media/image1.emf image/emf child 1\n1 \"label\" of word/media/image1.emf"},
-	} {
-		for _, o := range []struct {
-			opts gofastcore.Options
-			want string
+		for _, c := range []struct {
+			name        string
+			data        []byte
+			read, given string // with ChildReads, and without
 		}{
-			{gofastcore.Options{Child: child, ChildReads: reads}, c.read},
-			{gofastcore.Options{Child: child}, c.given},
-			{gofastcore.Options{ChildReads: reads}, c.given},
+			{"slides", deck.Bytes(), fmt.Sprintf(slides, "", "\n2 \"label\" of ppt/media/image1.emf"), fmt.Sprintf(slides, "1 \"label\" of ppt/media/image1.emf\n", "")},
+			{"sheet", book.Bytes(), "1 xl/media/image3.emf image/emf child 1", "1 xl/media/image3.emf image/emf child 1\n1 \"label\" of xl/media/image3.emf"},
+			{"word", word.Bytes(), "1 word/media/image1.emf image/emf child 1", "1 word/media/image1.emf image/emf child 1\n1 \"label\" of word/media/image1.emf"},
 		} {
-			opts := o.opts
-			doc := extractWith(t, c.data, opts)
-			if got := drawnLines(doc); got != o.want {
-				t.Errorf("%s:\n%s\nwant:\n%s", c.name, got, o.want)
+			if icon {
+				c.read = c.given
 			}
-			for _, p := range doc.Parts {
-				for _, b := range p.Blocks {
-					var n int
-					if fmt.Sscan(b.Attrs[gofastcore.AttrChild], &n); n == 0 {
-						continue
-					}
-					if n > len(doc.Children) || doc.Children[n-1].Source.Origin == nil {
-						t.Errorf("%s: no child %d", c.name, n)
+			for _, o := range []struct {
+				opts gofastcore.Options
+				want string
+			}{
+				{gofastcore.Options{Child: child, ChildReads: reads}, c.read},
+				{gofastcore.Options{Child: child}, c.given},
+				{gofastcore.Options{ChildReads: reads}, c.given},
+			} {
+				opts := o.opts
+				doc := extractWith(t, c.data, opts)
+				if got := drawnLines(doc); got != o.want {
+					t.Errorf("%s:\n%s\nwant:\n%s", c.name, got, o.want)
+				}
+				for _, p := range doc.Parts {
+					for _, b := range p.Blocks {
+						var n int
+						if fmt.Sscan(b.Attrs[gofastcore.AttrChild], &n); n == 0 {
+							continue
+						}
+						if n > len(doc.Children) || doc.Children[n-1].Source.Origin == nil {
+							t.Errorf("%s: no child %d", c.name, n)
+						}
 					}
 				}
-			}
-			// In parts they are the same.
-			f, err := gofastooxml.OpenBytes(c.data, &opts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var parts gofastcore.Document
-			for part, err := range f.Parts(context.Background()) {
+				// In parts they are the same.
+				f, err := gofastooxml.OpenBytes(c.data, &opts)
 				if err != nil {
 					t.Fatal(err)
 				}
-				parts.Parts = append(parts.Parts, part)
-			}
-			if got := drawnLines(&parts); got != o.want {
-				t.Errorf("%s, in parts:\n%s\nwant:\n%s", c.name, got, o.want)
+				var parts gofastcore.Document
+				for part, err := range f.Parts(context.Background()) {
+					if err != nil {
+						t.Fatal(err)
+					}
+					parts.Parts = append(parts.Parts, part)
+				}
+				if got := drawnLines(&parts); got != o.want {
+					t.Errorf("%s, in parts:\n%s\nwant:\n%s", c.name, got, o.want)
+				}
 			}
 		}
+	}
+}
+
+// TestObjectPictureLimits: whether the file that a picture stands for is read
+// is told from what the document holds and not from how much the other workers
+// have left of the limit: the document is the same with any number of them,
+// wherever the limit ends.
+func TestObjectPictureLimits(t *testing.T) {
+	const uri = "http://schemas.openxmlformats.org/presentationml/2006/ole"
+	const n = 12
+	var slides []ooxmltest.Slide
+	for range n {
+		slides = append(slides, ooxmltest.Slide{Shapes: frame(2, 10, 10, 100, 50, uri, `<p:oleObj name="Sheet" r:id="rId3" progId="Excel.Sheet.12"><p:embed/>`+slidePicture(9, "rId2", "")+`</p:oleObj>`)})
+	}
+	deck := ooxmltest.Pptx(slides...)
+	for i := range n {
+		// One of the files is much larger than the others, and the slides
+		// before it take longer to read than it does.
+		pad, lines := 2000*(1+i%5), 50+20*(i%7)
+		if i < 4 {
+			lines = 3000
+		}
+		if i == 4 {
+			pad = 600_000
+		}
+		image, object := fmt.Sprintf("media/image%d.emf", i+1), fmt.Sprintf("embeddings/oleObject%d.bin", i+1)
+		deck.AddBytes("ppt/"+image, "image/x-emf", emf(nil, false, fmt.Sprintf("drawing %d %s", i, strings.Repeat("label ", lines))))
+		deck.AddBytes("ppt/"+object, "application/vnd.openxmlformats-officedocument.oleObject", cfbtest.Compound(map[string][]byte{"Package": bytes.Repeat([]byte("PK\x03\x04"), pad/4)}))
+		s := fmt.Sprintf("ppt/slides/slide%d.xml", i+1)
+		deck.Rel(s, ooxmltest.RelImage, "../"+image)
+		deck.Rel(s, ooxmltest.RelOLEObject, "../"+object)
+	}
+	data := deck.Bytes()
+	child, _ := reader(t)
+	reads := func(name, mime string, r io.ReaderAt, size int64) bool { return true }
+	given, left := 0, 0
+	for limit := 64 << 10; limit <= 4<<20; limit += limit / 8 {
+		var first []byte
+		for _, workers := range []int{1, 2, 4, 8, 8, 8} {
+			opts := gofastcore.Options{Images: gofastcore.ImagesNone, Workers: workers, Child: child, ChildReads: reads, Limits: gofastcore.Limits{MaxDecodedBytes: int64(limit)}}
+			doc, err := gofastooxml.Extract(context.Background(), bytes.NewReader(data), int64(len(data)), &opts)
+			if err != nil {
+				t.Fatalf("a limit of %d bytes: %v", limit, err)
+			}
+			js, err := json.Marshal(doc.Parts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first == nil {
+				first = js
+				if strings.Contains(drawnLines(doc), "drawing") {
+					given++
+				} else {
+					left++
+				}
+			}
+			if !bytes.Equal(js, first) {
+				t.Errorf("a limit of %d bytes: %d workers give another document", limit, workers)
+			}
+		}
+	}
+	if given == 0 || left == 0 {
+		t.Errorf("the text is given under %d limits and left out under %d", given, left)
 	}
 }
 

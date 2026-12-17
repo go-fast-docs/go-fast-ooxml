@@ -606,7 +606,7 @@ func (sh *sheet) place(out []placed, l look, c picture.Cut) []placed {
 	}
 	text, drawn := l.found.Place(&sh.wb.marks, b, c, 0)
 	sh.drawn.Add(l.found.ID, l.found.Info)
-	if drawn && (l.object == "" || !sh.wb.objects.Reads(sh.wb.pkg, sh.wb.opts, l.object)) {
+	if drawn && (l.object == "" || l.found.Info.Icon || !sh.wb.objects.Reads(sh.wb.pkg, sh.wb.opts, l.object)) {
 		out = slices.Insert(out, l.at, placed{row: l.row, col: l.col, block: text})
 	}
 	return out

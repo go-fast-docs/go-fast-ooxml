@@ -344,7 +344,7 @@ func (pg *page) picture(sh *props, g *group, rel opc.Rel, attribute, object stri
 			}
 			b.Attrs[media.ObjectAttr], pg.linked = object, true
 		}
-		drawn = drawn && !pg.p.objects.Reads(pg.p.pkg, pg.p.opts, object)
+		drawn = drawn && (found.Info.Icon || !pg.p.objects.Reads(pg.p.pkg, pg.p.opts, object))
 	}
 	if b.Image != nil || b.Attrs != nil {
 		pg.blocks = append(pg.blocks, b)

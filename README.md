@@ -191,7 +191,8 @@ with warnings that say what could not.
   `Attrs["child"]` is the number of the file in `Document.Children`, in
   Word, PowerPoint and Excel. Where `Options.Child` can be expected to read the file
   (`Options.ReadsChild`), the text drawn in its picture is left out, as the
-  file itself has it: the command says so (`Options.ChildReads`) of every
+  file itself has it, but for the label of an icon, which the file does
+  not have. The command says so (`Options.ChildReads`) of every
   Office file that opens, an encrypted one with its password or key, but not
   where `-children=false` leaves the embedded files out of Markdown and
   text. From `File.Part`, which reads one part alone, the child's number is
