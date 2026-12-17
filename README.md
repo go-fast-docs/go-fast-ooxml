@@ -191,7 +191,10 @@ with warnings that say what could not.
   `Attrs["child"]` is the number of the file in `Document.Children`, in
   Word, PowerPoint and Excel. Where `Options.Child` can be expected to read the file
   (`Options.ReadsChild`), the text drawn in its picture is left out, as the
-  file itself has it. From `File.Part`, which reads one part alone, it is
+  file itself has it: the command says so (`Options.ChildReads`) of every
+  Office file that opens, an encrypted one with its password or key, but not
+  where `-children=false` leaves the embedded files out of Markdown and
+  text. From `File.Part`, which reads one part alone, the child's number is
   the number among the files of that part.
 - **With `ImagesNone` a picture's alternative text is kept**, as
   go-fast-core's README has it for every library: there is no image

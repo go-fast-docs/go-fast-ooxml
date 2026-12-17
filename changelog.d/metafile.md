@@ -4,4 +4,6 @@
 - **A WMF or EMF file that paints one bitmap and nothing else is given as that bitmap**, a PNG cropped and turned as the document shows it, with `-bitmap` in its `Image.ID`. It was given as the WMF or EMF file.
 - **The `MIME` of these pictures is `image/wmf` or `image/emf`**, the registered names. It was whatever the file states, mostly `image/x-wmf` and `image/x-emf`.
 - **In PowerPoint and Excel, the picture of an embedded file names the file it stands for** in `Attrs["child"]`, its number in `Document.Children`, as in Word. Where `Options.ReadsChild` says that the file is read, the text drawn in its picture is left out.
+  - The command sets `Options.ChildReads`, asking whether the file opens. With `-children=false` in Markdown and text, which leaves the embedded files out, the text is given. With it, 22 of the 82 notes that the command gives of the development files (those of the embedded files among them) are left out, each of a file that is read, and none is given beside a file that is read.
+  - New `TestPreviewText` and `TestReads` of the command.
   - New `TestDrawings`, `TestDrawingNotRead`, `TestDrawingHiddenFirst`, `TestObjectPictures`, `TestDrawingTextLimit`, `TestUnreadDrawings`.
