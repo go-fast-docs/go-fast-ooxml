@@ -66,7 +66,7 @@ func streamed(e *gofastooxml.Extractor, path string, o *gofastcore.Options, inde
 		}
 		return gofastcore.NewJSONWriter(w, head, nil)
 	}
-	_, _, err := streamFile(context.Background(), e, path, o, w, open, func() {})
+	_, _, err := streamFile(context.Background(), e, path, o, w, open, func() {}, nil)
 	w.Flush()
 	return buf.Bytes(), err
 }

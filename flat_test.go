@@ -67,13 +67,15 @@ func flatSame(t *testing.T, name string, data []byte, opts *gofastcore.Options) 
 	} else {
 		// A picture whose part is missing has the type an archive's table
 		// gives its extension; Flat OPC states types for the parts it has.
+		// The ID of a picture shown turned is the part's name and the
+		// position.
 		have := map[string]bool{}
 		for _, f := range zr.File {
 			have[strings.ToLower(strings.TrimLeft(f.Name, "/"))] = true
 		}
 		for i := range zipped.Parts {
 			for j := range zipped.Parts[i].Blocks {
-				if img := zipped.Parts[i].Blocks[j].Image; img != nil && !have[strings.ToLower(img.ID)] {
+				if img := zipped.Parts[i].Blocks[j].Image; img != nil && !have[strings.ToLower(img.ID)] && !have[strings.ToLower(position.ReplaceAllString(img.ID, ""))] {
 					img.MIME = ""
 				}
 			}
@@ -117,6 +119,10 @@ func flatSame(t *testing.T, name string, data []byte, opts *gofastcore.Options) 
 	// in Flat OPC has no declaration.
 	return sayNoByte(want), sayNoByte(got), ""
 }
+
+// position is what the ID of a picture shown turned or mirrored has after
+// the name of its part.
+var position = regexp.MustCompile(`(-crop\d+-\d+-\d+-\d+)?(-(r90|r180|r270|m|m90|m180|m270))?$`)
 
 // TestFlatOPCReadsAsItsPackage: a Word, Excel or PowerPoint file written
 // as Flat OPC gives the document its package gives, for every file of the

@@ -8,6 +8,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/numbering"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
@@ -289,7 +290,8 @@ type props struct {
 	clipOut  bool // its clip is outside the file, and counted
 	xfrm     dml.Xfrm
 	font     dml.Color
-	blip     string // a picture: the relationship of its image
+	blip     string      // a picture: the relationship of its image
+	cut      picture.Cut // what is cut off it (a:srcRect)
 	hasBlip  bool
 	// href is where the shape links to when clicked (media.Links): a
 	// picture's is its Image.Href. Not an action that starts a

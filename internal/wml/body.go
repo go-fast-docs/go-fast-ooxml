@@ -14,6 +14,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/fieldcode"
 	"github.com/go-fast-docs/go-fast-core/numbering"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/symbol"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
@@ -2121,6 +2122,12 @@ func (p *parser) drawing(deleted bool) {
 		}
 	}()
 	boxes := len(p.after)
+	// The depth of the pic:pic that is open, that of the one that holds
+	// the blip that is shown, and how that one is turned; the depth of
+	// the blip, until another that is not shown, and what is cut off it.
+	inPic, blipIn, blipAt := 0, 0, 0
+	var turn picture.Turn
+	var cut picture.Cut
 	// The drawing is declared hidden whole by wp:docPr hidden. A part of
 	// it is by the element that holds it: a VML shape or group whose
 	// style says visibility:hidden, or a shape, group or picture of a
@@ -2164,6 +2171,9 @@ func (p *parser) drawing(deleted bool) {
 			break
 		}
 		if k == xmlscan.End {
+			if s.Depth() < inPic {
+				inPic = 0
+			}
 			for n := len(hid); n > 0 && s.Depth() < hid[n-1]; n-- {
 				hid = hid[:n-1]
 			}
@@ -2185,6 +2195,15 @@ func (p *parser) drawing(deleted bool) {
 			shapes = append(shapes, open{depth: s.Depth(), at: len(p.after)})
 		}
 		switch {
+		case s.Is(ns.Picture, "pic"):
+			inPic = s.Depth()
+		case s.Is(ns.Draw, "xfrm") && inPic > 0 && s.Depth() == inPic+2:
+			// How the picture of the pic:pic is turned (its pic:spPr,
+			// which follows the blip). That of a group around it is not
+			// looked at.
+			if x := dml.ReadXfrm(s); blipIn == inPic {
+				turn = x.Local().Turn()
+			}
 		case s.Is(ns.WordDraw, "docPr"):
 			if v, ok := s.Attr(xmlscan.NoSpace, "hidden"); ok && isOn(v) {
 				unseen = true
@@ -2225,7 +2244,12 @@ func (p *parser) drawing(deleted bool) {
 					hide(s.Depth() - 1)
 				}
 			}
+		case s.Is(ns.Draw, "srcRect"):
+			if s.Depth() == blipAt {
+				cut = dml.ReadCut(s)
+			}
 		case s.Is(ns.Draw, "blip"):
+			blipAt = 0
 			embed, ok := s.Attr(ns.Rel, "embed")
 			link, linked := s.Attr(ns.Rel, "link")
 			p.place(false, embed, link)
@@ -2235,6 +2259,8 @@ func (p *parser) drawing(deleted bool) {
 			}
 			if rel, found := p.rels[string(id)]; ok && found {
 				target, external, picUnseen = rel.Target, rel.External, len(hid) > 0
+				blipIn, turn = inPic, 0
+				blipAt, cut = s.Depth(), picture.Cut{}
 				picAt = boxes
 				if n := len(shapes); n > 0 {
 					picAt = shapes[n-1].at
@@ -2249,6 +2275,8 @@ func (p *parser) drawing(deleted bool) {
 			if id, ok := s.Attr(ns.Rel, "id"); ok {
 				if rel, found := p.rels[string(id)]; found {
 					target, external, picUnseen = rel.Target, rel.External, len(hid) > 0
+					blipIn, turn = 0, 0
+					blipAt, cut = 0, vmlCut(s)
 					picAt = boxes
 					if n := len(shapes); n > 0 {
 						picAt = shapes[n-1].at
@@ -2406,7 +2434,7 @@ func (p *parser) drawing(deleted bool) {
 		p.picture(picAt, b)
 		return
 	}
-	b := p.r.imageBlock(target, alt)
+	b := p.r.imageBlock(target, alt, cut, turn)
 	b.Image.Href = href
 	if picUnseen {
 		b.SetDisplayWhole(gofastcore.DisplayHidden)
@@ -2559,6 +2587,30 @@ func vmlHidden(style []byte) bool {
 		}
 	}
 	return false
+}
+
+// vmlCut reads what the v:imagedata whose Start token is current cuts off
+// its picture: at each side a part of its width or height, as a fraction
+// ("0.25"), in 65536ths ("16384f") or as a percentage.
+func vmlCut(s *xmlscan.Scanner) picture.Cut {
+	part := func(side string) float64 {
+		v, ok := s.Attr(xmlscan.NoSpace, side)
+		if !ok {
+			return 0
+		}
+		v, of := clean.TrimSpaceBytes(v), 1.0
+		if n := len(v); n > 0 && v[n-1] == 'f' {
+			v, of = v[:n-1], 65536
+		} else if n > 0 && v[n-1] == '%' {
+			v, of = v[:n-1], 100
+		}
+		f, err := strconv.ParseFloat(string(v), 64)
+		if err != nil {
+			return 0
+		}
+		return f / of
+	}
+	return picture.Cut{Left: part("cropleft"), Top: part("croptop"), Right: part("cropright"), Bottom: part("cropbottom")}
 }
 
 // cellProps reads w:tcPr.

@@ -6,6 +6,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/numbering"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
@@ -333,6 +334,17 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 		var href string
 		var nameOver int64
 		var unseen bool // the current shape is marked hidden
+		// The picture given last, until what is cut off it is known
+		// (a:srcRect, which follows its blip), and the depth of both.
+		var shown *gofastcore.Image
+		var format string
+		var shownAt int
+		place := func(c picture.Cut) {
+			if shown != nil {
+				sh.wb.marks.Place(shown, format, c, 0)
+				shown = nil
+			}
+		}
 		// What the current shape's actions that start a program, open a
 		// file or run a macro do (dml.ActionLines), given after its
 		// blocks, at its cell, when the next shape begins or the drawing
@@ -443,7 +455,12 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 				ink = dml.ReadColor(s)
 			case s.Is(ns.SheetDraw, "txBody"):
 				out = sh.textBody(s, out, &pal, row, col, ink, unseen, link)
+			case s.Is(ns.Draw, "srcRect"):
+				if shown != nil && s.Depth() == shownAt {
+					place(dml.ReadCut(s))
+				}
 			case s.Is(ns.Draw, "blip"):
+				place(picture.Cut{}) // the one before it is not cropped
 				embed, ok := s.Attr(ns.Rel, "embed")
 				link, linked := s.Attr(ns.Rel, "link")
 				places.Use(byID, embed, link)
@@ -499,8 +516,9 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 					b = gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &gofastcore.Image{}, Attrs: map[string]string{"href": rel.Target}}
 				} else {
 					var err error
-					b, err = sh.wb.image(rel.Target, alt)
+					b, format, err = sh.wb.image(rel.Target, alt)
 					sh.noteErr(rel.Target, err)
+					shown, shownAt = b.Image, s.Depth()
 				}
 				if b.Image != nil {
 					b.Image.Href = href
@@ -540,6 +558,7 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 				}
 			}
 		}
+		place(picture.Cut{})
 	})
 	return out, sawImage
 }

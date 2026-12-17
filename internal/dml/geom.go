@@ -3,6 +3,7 @@ package dml
 import (
 	"math"
 
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 )
@@ -37,6 +38,22 @@ func (m Matrix) Apply(x, y float64) (float64, float64) { return m.apply(x, y) }
 
 func (m Matrix) apply(x, y float64) (float64, float64) {
 	return m.A*x + m.C*y + m.E, m.B*x + m.D*y + m.F
+}
+
+// Turn returns the position nearest to how a picture that m places is
+// shown.
+func (m Matrix) Turn() picture.Turn { return picture.Of(m.A, m.B, m.C, m.D) }
+
+// ReadCut reads what the element whose Start token is current
+// (a:srcRect) cuts off the picture of a fill: parts of the width and the
+// height of the picture as it is stored, before the shape is mirrored and
+// turned (ECMA-376 20.1.8.55). A negative one adds a border.
+func ReadCut(s *xmlscan.Scanner) picture.Cut {
+	part := func(side string) float64 {
+		n, _ := percentAttr(s, side)
+		return float64(n) / 100000
+	}
+	return picture.Cut{Left: part("l"), Top: part("t"), Right: part("r"), Bottom: part("b")}
 }
 
 // Xfrm is where a shape or a group lies (a:xfrm), in points: its corner

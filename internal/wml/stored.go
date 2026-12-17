@@ -126,7 +126,7 @@ func (b *Body) readStored(ctx context.Context) *unit.Result {
 			p.Note(b.settings, s.Err())
 		}
 	}
-	res := &unit.Result{}
+	res := &unit.Result{Marks: &b.marks}
 	if b.glossary != "" && !p.Full() {
 		b.buildingBlocks(ctx, p, res)
 	}

@@ -80,7 +80,7 @@ func TestWordImageHref(t *testing.T) {
 		t.Errorf("a linked picture in a hyperlink: %+v", linked)
 	}
 	// Markdown writes the link around the picture.
-	if md := doc.Markdown(); !strings.Contains(md, "[![](word/media/image1.png)](<https://example.org/own>)") {
+	if md := doc.Markdown(); !strings.Contains(md, "<!-- image -->\n[image](<https://example.org/own>)") {
 		t.Errorf("markdown has no link around the picture:\n%s", md)
 	}
 	// Image.Href is a field of the image, not a span: it is given

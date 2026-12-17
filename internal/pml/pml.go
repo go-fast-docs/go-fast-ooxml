@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
@@ -78,7 +79,8 @@ type shared struct {
 	mu     sync.Mutex
 	sheets map[string]*layout
 	themes map[string]*themeEntry
-	images map[string]*gofastcore.Image
+	images map[string]*media.Picture
+	marks  picture.Marks // the pictures shown turned or mirrored
 
 	// What the notes master [0] and the handout master [1] put on every
 	// page they make, read once, and the bytes of its text.
@@ -117,7 +119,7 @@ type shared struct {
 func newShared(cells int64) *shared {
 	sh := &shared{
 		sheets: map[string]*layout{}, themes: map[string]*themeEntry{},
-		images: map[string]*gofastcore.Image{},
+		images: map[string]*media.Picture{},
 	}
 	sh.cells.Store(cells)
 	sh.repeated.Store(maxRepeated)
@@ -185,7 +187,7 @@ func (p *presentation) theme(name string) *theme.Scheme {
 //
 // The error is opc.ErrBudget if the picture could not be read within the
 // decompression budget.
-func (p *presentation) image(name string) (*gofastcore.Image, error) {
+func (p *presentation) image(name string) (*media.Picture, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	img, ok := p.images[name]
@@ -566,6 +568,15 @@ func (d *Deck) Stored() int {
 	return max(len(d.refs), 1)
 }
 
+// Weight returns what the slide with the given index weighs where parts
+// wait to be handed on: the bytes of its XML.
+func (d *Deck) Weight(index int) int64 {
+	if index < 0 || index >= len(d.refs) {
+		return 0
+	}
+	return d.p.pkg.Size(d.refs[index].target)
+}
+
 // Noun names the parts of a presentation.
 func (d *Deck) Noun() string { return "slides" }
 
@@ -601,7 +612,7 @@ func (d *Deck) Read(ctx context.Context, index int) *unit.Result {
 		d.extra.Macros(ctx, d.p.pkg, p)
 		d.extra.XML(ctx, d.p.pkg, p)
 		d.extra.AfterEnd(d.p.pkg, p)
-		res := &unit.Result{}
+		res := &unit.Result{Marks: &d.p.marks}
 		res.Limited = p.Finish()
 		res.Part, res.Damaged = p.Part, p.Damaged
 		res.Unread = p.AddUnread(res.Unread)

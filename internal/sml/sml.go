@@ -16,6 +16,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/numfmt"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
@@ -68,7 +69,8 @@ type workbook struct {
 	cells atomic.Int64 // cells that may still be kept
 
 	mu     sync.Mutex
-	images map[string]*gofastcore.Image
+	images map[string]*media.Picture
+	marks  picture.Marks // the pictures that are cropped
 }
 
 // sheetRef is a sheet as the workbook lists it.
@@ -160,7 +162,7 @@ type SheetInfo struct {
 // fail: what could not be read is reported by Summary, and a workbook
 // that lists no sheets has one part that says so.
 func Open(pkg *opc.Package, main string, opts *gofastcore.Options, cfg Config) *Book {
-	wb := &workbook{pkg: pkg, opts: opts, images: map[string]*gofastcore.Image{}}
+	wb := &workbook{pkg: pkg, opts: opts, images: map[string]*media.Picture{}}
 	b := &Book{wb: wb, cfg: cfg}
 	note := b.note
 	load := func(name string, read func(*xmlscan.Scanner)) {
@@ -334,6 +336,15 @@ func (b *Book) Len() int {
 // Stored returns the index of the stored part, or -1 if there is none.
 func (b *Book) Stored() int { return b.storedIndex() }
 
+// Weight returns what the sheet with the given index weighs where parts
+// wait to be handed on: the bytes of its XML.
+func (b *Book) Weight(index int) int64 {
+	if index < 0 || index >= len(b.refs) {
+		return 0
+	}
+	return b.wb.pkg.Size(b.refs[index].target)
+}
+
 // Noun names the parts of a workbook.
 func (b *Book) Noun() string { return "sheets" }
 
@@ -379,7 +390,7 @@ func (b *Book) Read(ctx context.Context, index int) *unit.Result {
 
 // result is what reading the sheet gave.
 func (sh *sheet) result() *unit.Result {
-	return &unit.Result{Part: sh.part, Tally: unit.Tally{
+	return &unit.Result{Part: sh.part, Marks: &sh.wb.marks, Tally: unit.Tally{
 		Unread: sh.unread, Damaged: sh.damaged, Macros: sh.macros, Rels: append(sh.list[:len(sh.list):len(sh.list)], sh.charts...),
 		// The places of the sheet's part (an object linked to a file),
 		// and each of its relationships that counts and that nothing
@@ -826,23 +837,23 @@ func (sh *sheet) load(name string, read func(*xmlscan.Scanner)) {
 	sh.noteErr(name, s.Err())
 }
 
-// image returns the block of a picture. Its bytes, if asked for, are
+// image returns the block of a picture, as it is stored, and its format
+// (media.Picture). Its bytes, if asked for, are
 // read once; which of the blocks that show it carries them is settled
 // when the sheets are put together.
 //
 // The error is opc.ErrBudget if the picture could not be read within the
 // decompression budget.
-func (wb *workbook) image(name, alt string) (gofastcore.Block, error) {
+func (wb *workbook) image(name, alt string) (b gofastcore.Block, format string, err error) {
 	wb.mu.Lock()
 	defer wb.mu.Unlock()
 	img, ok := wb.images[name]
-	var err error
 	if !ok {
 		img, err = media.Image(wb.pkg, name, wb.opts.Images)
 		if err == nil {
 			wb.images[name] = img // one that was cut short is read again
 		}
 	}
-	copy := *img
-	return gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &copy}, err
+	copy := img.Image
+	return gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &copy}, img.Format, err
 }

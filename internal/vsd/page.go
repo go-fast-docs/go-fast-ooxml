@@ -12,6 +12,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/order"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
@@ -101,7 +102,7 @@ func (pg *page) reset(ref *pageRef, room *gofastcore.TextBudget) {
 // read reads a page into a part.
 func (pg *page) read(ctx context.Context, index int, ref *pageRef) *unit.Result {
 	d := pg.d
-	res := &unit.Result{}
+	res := &unit.Result{Marks: &d.marks}
 	part := &res.Part
 	part.Kind, part.Number = gofastcore.PartPage, index+1
 	room := gofastcore.TextBudgetFrom(ctx)
@@ -128,7 +129,7 @@ func (pg *page) read(ctx context.Context, index int, ref *pageRef) *unit.Result 
 		// Cancelled: the caller gets the context's error, not this part.
 	default:
 		res.Rels = pg.content(ref)
-		res.External, res.ScriptLinks = pg.external, pg.scripts
+		res.External, res.ScriptLinks = pg.external, int32(pg.scripts)
 		blocks := pg.arrange()
 		if ref.master {
 			blocks = pg.prompt(blocks, ref)
@@ -707,7 +708,8 @@ func (pg *page) picture(v view, box dml.Rect, boxed bool) {
 		return
 	}
 	pg.sawImage = true
-	cp := *img
+	cp := img.Image
+	pg.d.marks.Place(&cp, img.Format, picture.Cut{}, 0)
 	if media.Links(pg.d.opts) {
 		// The shape's link is the picture's: where it links to, which
 		// counts as a link's address does.
@@ -727,7 +729,7 @@ func (pg *page) picture(v view, box dml.Rect, boxed bool) {
 }
 
 // image describes the picture in the named part, read once.
-func (d *drawing) image(name string) (*gofastcore.Image, error) {
+func (d *drawing) image(name string) (*media.Picture, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	img, ok := d.images[name]

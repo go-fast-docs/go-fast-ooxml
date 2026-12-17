@@ -120,8 +120,7 @@ func (pg *page) background(blocks []gofastcore.Block, ref *pageRef, part *gofast
 		default:
 			for _, blk := range e.blocks {
 				if blk.Image != nil {
-					img := *blk.Image
-					blk.Image = &img
+					blk.Image = d.marks.Copy(blk.Image)
 				}
 				if blk.Table != nil {
 					t := *blk.Table

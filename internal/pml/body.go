@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
@@ -237,6 +238,8 @@ func (pg *page) pic(g *group) {
 			if ok && !sh.hasBlip {
 				sh.blip, sh.hasBlip = string(id), true
 			}
+		case s.Is(ns.Draw, "srcRect"):
+			sh.cut = dml.ReadCut(s)
 		default:
 			s.Skip()
 		}
@@ -291,8 +294,13 @@ func (pg *page) pic(g *group) {
 		default:
 			found, err := pg.p.image(rel.Target)
 			pg.fail(rel.Target, err, false)
-			img := *found
+			img := found.Image
 			img.Href = sh.href
+			var turn picture.Turn
+			if sh.xfrm.Set {
+				turn = sh.xfrm.Local().Then(g.m).Turn()
+			}
+			pg.p.marks.Place(&img, found.Format, sh.cut, turn)
 			pg.blocks = append(pg.blocks, gofastcore.Block{Kind: gofastcore.KindImage, Text: sh.alt, Image: &img})
 		}
 		if len(pg.blocks) > first {
