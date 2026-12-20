@@ -1,5 +1,5 @@
 - **The picture of an embedded object, an ActiveX control or a signature line is given where only the VML drawing of a sheet or a slide has it.** Nothing was given for it, with no warning.
-  - In Excel every such picture is of this kind. It is an `image` at the cell its shape begins at, cropped as the drawing says, `hidden` where the shape is. Notes on cells, which are shapes of the same drawing, are read from their own part, as before.
+  - In Excel every such picture is of this kind. It is an `image` at the cell its shape begins at, `hidden` where the shape is. Notes on cells, which are shapes of the same drawing, are read from their own part, as before.
   - In PowerPoint it is of this kind where the object (`p:oleObj`) has no `p:pic` and names its shape (`spid`), as PowerPoint wrote until 2010. The image is at the object's place on the slide.
   - With `ImagesNone`, the alternative text of such a picture is the note that other pictures give.
   - Of the development files, 13 of 970 workbooks and 7 of 185 presentations have such pictures. A sheet with nothing but notes in its VML drawing does not have that drawing read.

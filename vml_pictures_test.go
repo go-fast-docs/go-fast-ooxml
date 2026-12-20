@@ -61,10 +61,10 @@ func TestExcelVMLPictures(t *testing.T) {
 		t.Fatal(id)
 	}
 	for mode, want := range map[gofastcore.ImageMode]string{
-		gofastcore.ImagesData: `1D2 xl/media/image1.png-crop1-0-2-2 ""  data true
+		gofastcore.ImagesData: `1D2 xl/media/image1.png ""  data true
 1B5 xl/media/image2.png "Agree"  data true
 1A10 xl/media/image2.png "a title" hidden data false
-1A11 xl/media/image1.png "" hidden data true`,
+1A11 xl/media/image1.png "" hidden data false`,
 		gofastcore.ImagesNone: `1B5 alt "Agree" 
 1A10 o:title "a title" hidden`,
 	} {

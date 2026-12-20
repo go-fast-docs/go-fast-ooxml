@@ -151,23 +151,20 @@ with warnings that say what could not.
   looks of ActiveX controls and signature lines, each given at the cell
   it begins at. The pictures of a sheet's header and footer
   (`legacyDrawingHF`) are not read.
-- **A picture that is cropped is given cropped**, in Word, PowerPoint and
-  Excel: what its `a:srcRect`, or for a legacy (VML) picture its
-  `v:imagedata`, cuts off is not in the data. `Image.Crop` says what is cut
-  off and how large the picture is whole, `Image.ID` has the pixels that
-  are left after the part's name
-  (`ppt/media/image1.jpeg-crop1240-1160-624-1238`), and the size is that
-  of the part that is shown, with `ImagesMeta` too. A cropped picture that
-  is not a PNG or JPEG, cannot be decoded, or is cropped to nothing is
-  given as it is stored, with `Image.Crop` and the warning
-  `image.as_stored`. The crop is to a rectangle: the shape a picture is cut
+- **A picture that is cropped is given whole, as the file holds it**, in
+  Word, PowerPoint and Excel: the data is what is stored, also the part
+  that the document does not show, so that a program sees all that is in
+  its documents. `Image.Crop` says what is cut off at each side and the
+  size of the whole picture, so that a program can cut the part shown
+  itself, and `Image.ID` and the size are those of the whole picture, with
+  `ImagesMeta` too. The crop is to a rectangle: the shape a picture is cut
   to (`a:prstGeom`, `a:custGeom`) is not applied.
 - **A JPEG of four inks (CMYK) is given as an RGB JPEG**, also where the
   document neither crops nor turns it, as go-fast-core's README has it
   (Images): few programs show the colours of inks, and some show them
   inverted. Its `Image.ID` does not say so. One that cannot be decoded is
   given as it is stored, with the warning `image.as_stored`.
-- **Pictures that are cropped, turned or made RGB are made several at a
+- **Pictures that are turned or made RGB are made several at a
   time**, on the workers that read the parts (`Options.Workers`, all the
   CPUs by default), with up to 256 MiB for all that are made at once. A
   photograph of 12 megapixels takes about a quarter of a second of one
@@ -739,7 +736,7 @@ The parts are the ones `Extract` returns, each complete, with its warnings
 and what the file declares about the display of its text. With more than one worker, up to four parts a
 worker are read ahead, and each is handed on as soon as it and those
 before it are read; with `ImagesData` as many again may wait behind a picture
-that is being cropped, turned or made RGB, until their XML has more than
+that is being turned or made RGB, until their XML has more than
 64 MiB. What is held does not grow with the number of parts. A `File`
 is safe for concurrent use, and each pass over it counts the limits afresh.
 

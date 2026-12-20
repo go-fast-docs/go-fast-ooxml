@@ -161,7 +161,7 @@ func TestDrawings(t *testing.T) {
 	}{
 		{word, "word", "word/document.xml", "-r90", 1},
 		{deck, "ppt", "ppt/slides/slide1.xml", "-r90", 2},
-		{book, "xl", "xl/drawings/drawing1.xml", "-crop1-0-2-2", 1},
+		{book, "xl", "xl/drawings/drawing1.xml", "", 1},
 		{drawing, "visio", "", "", 1},
 	} {
 		// The name and the type that Office writes, and the type alone.
