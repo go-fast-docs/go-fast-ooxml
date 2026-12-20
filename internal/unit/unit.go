@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
@@ -20,7 +21,21 @@ type Result struct {
 	// Marks says which of the part's pictures are cropped, turned or
 	// mirrored, or are JPEGs of printing inks; nil where none can be.
 	Marks *picture.Marks
+	// Drawings is what there is to say of the drawings of Windows (WMF,
+	// EMF) that the part shows; nil where that is nothing.
+	Drawings *metafile.Remarks
+	// Linked says that some of the part's blocks have media.ObjectAttr.
+	Linked bool
 	Tally
+}
+
+// Drawn returns what there is to say of the drawings in r, for Drawings.
+func Drawn(r *metafile.Remarks) *metafile.Remarks {
+	if r.Empty() {
+		return nil // and nothing is allocated, as for nearly every part
+	}
+	drawn := *r
+	return &drawn
 }
 
 // Tally is what reading one part found out about the document as a

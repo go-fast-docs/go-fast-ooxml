@@ -68,9 +68,10 @@ type workbook struct {
 
 	cells atomic.Int64 // cells that may still be kept
 
-	mu     sync.Mutex
-	images map[string]*media.Picture
-	marks  picture.Marks // the pictures that are cropped
+	mu      sync.Mutex
+	images  map[string]*media.Picture
+	objects media.Objects
+	marks   picture.Marks // the pictures that are cropped
 }
 
 // sheetRef is a sheet as the workbook lists it.
@@ -390,7 +391,7 @@ func (b *Book) Read(ctx context.Context, index int) *unit.Result {
 
 // result is what reading the sheet gave.
 func (sh *sheet) result() *unit.Result {
-	return &unit.Result{Part: sh.part, Marks: &sh.wb.marks, Tally: unit.Tally{
+	return &unit.Result{Part: sh.part, Marks: &sh.wb.marks, Drawings: unit.Drawn(&sh.drawn), Linked: sh.linked, Tally: unit.Tally{
 		Unread: sh.unread, Damaged: sh.damaged, Macros: sh.macros, Rels: append(sh.list[:len(sh.list):len(sh.list)], sh.charts...),
 		// The places of the sheet's part (an object linked to a file),
 		// and each of its relationships that counts and that nothing
@@ -575,7 +576,7 @@ func (sh *sheet) hasText(blocks []gofastcore.Block) (text, image bool) {
 		// the picture, which was seen: it is not text of the part.
 		if b := &blocks[i]; b.Kind == gofastcore.KindImage {
 			image = true
-		} else if !media.IsAltNote(b) {
+		} else if !media.OfPicture(b) {
 			n++
 		}
 	}
@@ -630,6 +631,11 @@ func (sh *sheet) content() (sawImage bool) {
 	for _, target := range sh.drawings {
 		var saw bool
 		blocks, saw = sh.drawing(target, blocks)
+		sawImage = sawImage || saw
+	}
+	if sh.legacy != "" {
+		var saw bool
+		blocks, saw = sh.vmlDrawing(sh.legacy, blocks)
 		sawImage = sawImage || saw
 	}
 	blocks = append(blocks, sh.controlBlocks()...)
@@ -808,6 +814,7 @@ func (sh *sheet) noteErr(name string, err error) {
 	case err == nil:
 	case errors.Is(err, opc.ErrBudget):
 		sh.budget = true
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 	case errors.Is(err, warn.ErrText):
 		// The text of a shape went over what the document may hold.
 		if sh.cut == "" {
@@ -837,23 +844,22 @@ func (sh *sheet) load(name string, read func(*xmlscan.Scanner)) {
 	sh.noteErr(name, s.Err())
 }
 
-// image returns the block of a picture, as it is stored, and its format
-// (media.Picture). Its bytes, if asked for, are
-// read once; which of the blocks that show it carries them is settled
-// when the sheets are put together.
+// image describes the picture in the named part (media.Picture). Its bytes,
+// if asked for, are read once; which of the blocks that show it carries
+// them is settled when the sheets are put together.
 //
 // The error is opc.ErrBudget if the picture could not be read within the
 // decompression budget.
-func (wb *workbook) image(name, alt string) (b gofastcore.Block, format string, err error) {
+func (wb *workbook) image(ctx context.Context, name string) (*media.Picture, error) {
 	wb.mu.Lock()
 	defer wb.mu.Unlock()
 	img, ok := wb.images[name]
+	var err error
 	if !ok {
-		img, err = media.Image(wb.pkg, name, wb.opts.Images)
+		img, err = media.Image(ctx, wb.pkg, name, wb.opts.Images)
 		if err == nil {
 			wb.images[name] = img // one that was cut short is read again
 		}
 	}
-	copy := img.Image
-	return gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &copy}, img.Format, err
+	return img, err
 }

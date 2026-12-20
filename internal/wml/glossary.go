@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
@@ -70,6 +71,7 @@ func (b *Body) buildingBlocks(ctx context.Context, p *stored.Part, res *unit.Res
 		usedNotes:     map[string]bool{},
 		images:        map[string]*media.Picture{},
 		marks:         &b.marks,
+		drawings:      new(metafile.Remarks),
 		children:      map[string]bool{},
 	}
 	r.num.Unknown = &r.unknown
@@ -121,6 +123,7 @@ func (b *Body) buildingBlocks(ctx context.Context, p *stored.Part, res *unit.Res
 	if msg := r.unknown.Message(); msg != "" {
 		p.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextNumberingFormatUnknown, msg)
 	}
+	res.Drawings = unit.Drawn(r.drawings)
 	res.External += r.external
 	res.Programs += r.active
 	res.Actions += r.actions

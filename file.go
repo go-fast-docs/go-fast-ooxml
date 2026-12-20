@@ -19,6 +19,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
@@ -79,6 +80,7 @@ type File struct {
 	running  int                 // the passes under way
 	most     int                 // the most there were at once since there was none
 	tallies  map[int]*unit.Tally // what the parts read so far found out, by index
+	drawings metafile.Remarks    // what there is to say of the drawings of Windows they show
 	replaced opc.Replaced        // what the scanners read as U+FFFD in the readings other than sess
 	over     bool                // the decompression budget ran out when the file was opened
 	// What the latest pass over the parts took, which the files embedded
@@ -289,7 +291,7 @@ func (e *Extractor) openInput(ctx context.Context, r *input, size int64, opts *g
 			return nil, err
 		}
 	}
-	sess, err := f.open(true)
+	sess, err := f.open(ctx, true)
 	if err != nil {
 		if f.over {
 			// The document this one is embedded in, if it is, is told that
@@ -323,7 +325,7 @@ func (f *File) refused(first bool, err error) error {
 // is the opening of the File, which keeps what is found out about the
 // document; a later opening goes through the same steps, so that it
 // meets every limit where the first did.
-func (f *File) open(first bool) (*session, error) {
+func (f *File) open(ctx context.Context, first bool) (*session, error) {
 	opts := &f.opts
 	members := int(gofastcore.ResolveLimit(int64(f.e.MaxArchiveMembers), DefaultMaxArchiveMembers))
 	decoded := gofastcore.ResolveLimit(opts.Limits.MaxDecodedBytes, DefaultMaxDecodedBytes)
@@ -422,9 +424,13 @@ func (f *File) open(first bool) (*session, error) {
 			Stencil:  strings.HasPrefix(mime, "application/vnd.ms-visio.stencil"),
 		})
 	default:
-		sess.src = pml.Open(pkg, main, opts, pml.Config{
+		sess.src = pml.Open(ctx, pkg, main, opts, pml.Config{
 			MaxCells: gofastcore.ResolveLimit(f.e.MaxCells, DefaultMaxCells),
+			Size:     f.size,
 		})
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err // what was read then is not all there is
 	}
 	return sess, nil
 }
@@ -505,7 +511,7 @@ func (f *File) acquire(ctx context.Context, how sharing) (sess *session, used bo
 	if !usable || how != shared && sess.users > 0 || how == unused && sess.used {
 		if n := len(f.spare); n > 0 && how != unused {
 			sess, f.spare = f.spare[n-1], f.spare[:n-1]
-		} else if sess, err = f.open(false); err != nil {
+		} else if sess, err = f.open(ctx, false); err != nil {
 			return nil, false, f.r.explain(ctx, err)
 		}
 		if !usable {
@@ -595,7 +601,7 @@ func (f *File) disturbed(sess *session) bool {
 // the parts of tallies are read: sess, which the caller uses, if no other
 // pass does, else a new one. What the parts took of the decompression
 // budget, cost, is gone from it. done gives it back.
-func (f *File) apart(sess *session, tallies []*unit.Tally, cost int64) (_ *session, done func()) {
+func (f *File) apart(ctx context.Context, sess *session, tallies []*unit.Tally, cost int64) (_ *session, done func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	own, was := sess, sess.alone
@@ -603,7 +609,7 @@ func (f *File) apart(sess *session, tallies []*unit.Tally, cost int64) (_ *sessi
 		if !slices.ContainsFunc(tallies, func(t *unit.Tally) bool { return len(t.Rels) > 0 }) {
 			return sess, func() {} // nothing will be read
 		}
-		fresh, err := f.open(false)
+		fresh, err := f.open(ctx, false)
 		if err != nil {
 			return sess, func() {} // the file can no longer be read, which reading them says
 		}
@@ -721,6 +727,7 @@ func (f *File) pass(ctx context.Context, selected []int, window int, document bo
 	f.took, f.cost = 0, 0
 	f.mu.Unlock()
 	handed := 0
+	var order ordered
 	hand := yield
 	yield = func(index int, res *unit.Result) bool {
 		handed++
@@ -768,7 +775,8 @@ func (f *File) pass(ctx context.Context, selected []int, window int, document bo
 			if err := ctx.Err(); err != nil {
 				return sess, 0, err
 			}
-			limited = limited || res.Limited || sess.src.Limited() || f.spent(sess)
+			order.part(ctx, sess.pkg, res)
+			limited = limited || res.Limited || sess.src.Limited() || f.spent(sess) || text.HeldOver()
 			if limited {
 				f.spoil(sess)
 				if f.disturbed(sess) || document && before || outer != nil && !outer.inOrder {
@@ -848,13 +856,18 @@ func (f *File) pass(ctx context.Context, selected []int, window int, document bo
 			finish()
 			return sess, 0, err
 		}
-		if limited.Load() || first.givenUp.Load() || sess.src.Limited() || f.spent(sess) {
+		if limited.Load() || first.givenUp.Load() || sess.src.Limited() || f.spent(sess) || text.HeldOver() {
 			finish()
 			f.spoil(sess)
 			return again()
 		}
 		res := results[k]
 		results[k] = nil // handed on: not held here
+		if order.part(ctx, sess.pkg, res); res.Limited || f.spent(sess) || text.HeldOver() {
+			finish()
+			f.spoil(sess)
+			return again()
+		}
 		<-slots
 		if !yield(selected[k], res) {
 			finish()
@@ -865,11 +878,29 @@ func (f *File) pass(ctx context.Context, selected []int, window int, document bo
 	return sess, 0, nil
 }
 
+// ordered is what is settled for the parts in their order, before each is
+// handed on: at which of the pictures that show a drawing of Windows the
+// text in it is given, which takes it from the text the document may hold,
+// and the numbers of the files whose looks pictures are.
+type ordered struct {
+	texts metafile.Texts
+	links media.Numbers
+}
+
+func (o *ordered) part(ctx context.Context, pkg *opc.Package, res *unit.Result) {
+	if !o.texts.Part(ctx, &res.Part) {
+		res.Limited = true
+	}
+	if res.Children == nil { // a Word document's reader has numbered its own
+		o.links.Part(pkg, &res.Part, res.Rels, res.Linked)
+	}
+}
+
 // inOrder reads the parts one after another on a reading of its own,
 // and hands on those after the first handed, which were handed on
 // before.
 func (f *File) inOrder(ctx context.Context, selected []int, handed int, pictures *picture.Delivery, yield func(index int, res *unit.Result) bool) (*session, error) {
-	sess, err := f.open(false)
+	sess, err := f.open(ctx, false)
 	if err != nil {
 		return nil, f.r.explain(ctx, err)
 	}
@@ -883,6 +914,7 @@ func (f *File) inOrder(ctx context.Context, selected []int, handed int, pictures
 	sess.src.Begin()
 	ctx, keep, _ := f.attempt(context.WithValue(ctx, readingKey{}, &reading{inOrder: true}))
 	defer keep()
+	var order ordered
 	for k, index := range selected {
 		pictures.Enter()
 		res := sess.src.Read(ctx, index)
@@ -890,6 +922,7 @@ func (f *File) inOrder(ctx context.Context, selected []int, handed int, pictures
 		if err := ctx.Err(); err != nil {
 			return sess, err
 		}
+		order.part(ctx, sess.pkg, res) // of those handed on before too: where the text ends depends on them
 		sess.mark(res)
 		if k >= handed && !yield(index, res) {
 			break
@@ -937,10 +970,30 @@ func (f *File) weight(index int) int64 {
 	return sess.weight(index)
 }
 
+// summary is the source's Summary of the parts of tallies, with what there
+// is to say of the drawings of Windows they show: each is counted once,
+// however many parts show it.
+func summary(sess *session, tallies []*unit.Tally, drawings *metafile.Remarks) []gofastcore.Warning {
+	if drawings.Empty() {
+		return sess.src.Summary(tallies)
+	}
+	unread := map[string]int{}
+	for _, u := range drawings.Unread() {
+		if u.N > 0 {
+			unread[u.One] = u.N
+		}
+	}
+	out := sess.src.Summary(append(slices.Clone(tallies), &unit.Tally{Unread: unread}))
+	if w, ok := drawings.Limited(); ok {
+		out = append(out, w)
+	}
+	return out
+}
+
 // record keeps what reading a part found out about the document. Most
 // parts find out nothing, and of those nothing is kept: what a File holds
 // on to does not grow with the parts read.
-func (f *File) record(index int, t *unit.Tally) {
+func (f *File) record(index int, t *unit.Tally, drawings *metafile.Remarks) {
 	// Of its relationships only those that embed a file are needed, an
 	// ActiveX control's among them (media.Embedded hands on its state).
 	var embeds []opc.Rel
@@ -954,6 +1007,7 @@ func (f *File) record(index int, t *unit.Tally) {
 		!t.Over && !t.Told && t.MacroButtons == 0 && t.ScriptLinks == 0 && t.PrintFields == 0 && !t.Macros && !t.Limited &&
 		len(t.Rels) == 0 && len(t.Warnings) == 0 && len(t.Children) == 0 && t.Unknown == nil && t.Sheet == nil
 	f.mu.Lock()
+	f.drawings.Join(drawings)
 	if empty {
 		delete(f.tallies, index)
 	} else {
@@ -988,7 +1042,7 @@ func (f *File) known() (*session, []int, []*unit.Tally) {
 // that the decompression budget ran out while one was read. cost is what
 // the parts took of that budget.
 func (f *File) embedded(ctx context.Context, sess *session, tallies []*unit.Tally, cost int64) (out []*gofastcore.Document, past int, over bool) {
-	sess, done := f.apart(sess, tallies, cost)
+	sess, done := f.apart(ctx, sess, tallies, cost)
 	defer done()
 	seen := map[string]bool{}
 	limited := false
@@ -1071,13 +1125,15 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	defer pictures.Close()
 	var tallies []*unit.Tally
 	var parts given
+	var drawings metafile.Remarks
 	hand := func() bool {
 		index, res := parts.next()
+		drawings.Join(res.Drawings)
 		doc.Parts = append(doc.Parts, res.Part)
 		res.Tally.Part = int32(res.Part.Number)
 		tally, kept := res.Tally, res.Tally
 		tallies = append(tallies, &tally)
-		f.record(index, &kept)
+		f.record(index, &kept, res.Drawings)
 		return true
 	}
 	sess, cost, err := f.pass(ctx, selected, 0, true, pictures, func(index int, res *unit.Result) bool {
@@ -1094,7 +1150,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	var past int
 	var over bool
 	doc.Children, past, over = f.embedded(ctx, sess, tallies, cost)
-	ws = append(ws, sess.src.Summary(tallies)...)
+	ws = append(ws, summary(sess, tallies, &drawings)...)
 	if past > 0 {
 		ws = append(ws, objectsPast(past))
 	}
@@ -1158,7 +1214,7 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 			index, res := parts.next()
 			res.Tally.Part = int32(res.Part.Number)
 			tally := res.Tally
-			f.record(index, &tally)
+			f.record(index, &tally, res.Drawings)
 			handed++
 			stopped = !yield(res.Part, nil)
 			return !stopped
@@ -1212,7 +1268,7 @@ func (f *File) Part(ctx context.Context, number int) (gofastcore.Part, error) {
 			part = res.Part
 			res.Tally.Part = int32(res.Part.Number)
 			tally := res.Tally
-			f.record(index, &tally)
+			f.record(index, &tally, res.Drawings)
 			return true
 		})
 	})
@@ -1314,7 +1370,11 @@ func (f *File) Warnings() []gofastcore.Warning {
 		ws = append(ws, f.capped(asked, len(selected)))
 	}
 	sess, _, tallies := f.known()
-	ws = append(ws, sess.src.Summary(tallies)...)
+	f.mu.Lock()
+	var drawings metafile.Remarks
+	drawings.Join(&f.drawings)
+	f.mu.Unlock()
+	ws = append(ws, summary(sess, tallies, &drawings)...)
 	f.mu.Lock()
 	past, over := f.past, f.childOver
 	replaced := opc.TotalOf(&f.replaced, &f.sess.before, &f.sess.replaced)

@@ -400,7 +400,7 @@ func (p *Part) Finish() (limited bool) {
 	for i := range p.Blocks {
 		// A picture's alternative text kept with ImagesNone stands for
 		// the picture: it is not text of the part.
-		if b := &p.Blocks[i]; b.Kind == gofastcore.KindImage || media.IsAltNote(b) {
+		if b := &p.Blocks[i]; b.Kind == gofastcore.KindImage || media.OfPicture(b) {
 			image = true
 		} else {
 			text = true

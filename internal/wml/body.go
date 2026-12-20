@@ -2097,6 +2097,7 @@ func (p *parser) drawing(deleted bool) {
 	altName := ""
 	var altCleaned clean.Counts // what cleaning counted in alt
 	oleTarget := ""             // the member an embedded object is (o:OLEObject)
+	icon := false               // it is shown as an icon
 	var nameOver int64
 	var external, line bool
 	object := false // an object linked outside has been counted
@@ -2276,7 +2277,7 @@ func (p *parser) drawing(deleted bool) {
 				if rel, found := p.rels[string(id)]; found {
 					target, external, picUnseen = rel.Target, rel.External, len(hid) > 0
 					blipIn, turn = 0, 0
-					blipAt, cut = 0, vmlCut(s)
+					blipAt, cut = 0, media.VMLCut(s)
 					picAt = boxes
 					if n := len(shapes); n > 0 {
 						picAt = shapes[n-1].at
@@ -2287,13 +2288,18 @@ func (p *parser) drawing(deleted bool) {
 				alt, altCleaned = p.clean(v, clean.Prose)
 				altName = media.AltVMLTitle
 			}
-		case s.Is(ns.Office, "OLEObject"), s.Is(ns.Word, "objectLink"):
+		case s.Is(ns.Office, "OLEObject"), s.Is(ns.Word, "objectEmbed"), s.Is(ns.Word, "objectLink"):
 			// An embedded object, which a LINK field's result may be.
 			// It is one place, however many elements name its link.
 			id, _ := s.Attr(ns.Rel, "id")
 			if rel, ok := p.rels[string(id)]; ok && !rel.External {
 				oleTarget = rel.Target
 			}
+			v, ok := s.Attr(xmlscan.NoSpace, "DrawAspect")
+			if !ok {
+				v, _ = s.Attr(ns.Word, "drawAspect") // of w:objectEmbed
+			}
+			icon = bytes.EqualFold(v, []byte("Icon"))
 			if object {
 				p.places.Named(p.rels, id)
 			} else {
@@ -2320,7 +2326,7 @@ func (p *parser) drawing(deleted bool) {
 				mark(from)
 			}
 		case s.Is(ns.VML, "group"):
-			if v, ok := s.Attr(xmlscan.NoSpace, "style"); ok && vmlHidden(v) {
+			if v, ok := s.Attr(xmlscan.NoSpace, "style"); ok && media.VMLHidden(v) {
 				hide(s.Depth())
 			}
 		case s.Is(ns.VML, "shape"), s.Is(ns.VML, "rect"), s.Is(ns.VML, "roundrect"), s.Is(ns.VML, "oval"):
@@ -2328,7 +2334,7 @@ func (p *parser) drawing(deleted bool) {
 				alt, altCleaned = p.clean(v, clean.Prose)
 				altName = media.AltVML
 			}
-			if v, ok := s.Attr(xmlscan.NoSpace, "style"); ok && vmlHidden(v) {
+			if v, ok := s.Attr(xmlscan.NoSpace, "style"); ok && media.VMLHidden(v) {
 				hide(s.Depth())
 			}
 			if v, ok := s.Attr(ns.Office, "hr"); ok && vmlOn(v) {
@@ -2386,6 +2392,15 @@ func (p *parser) drawing(deleted bool) {
 		// stand, with the name of the attribute that holds it
 		// (media.AltNote). A picture with none gives nothing.
 		p.r.sawImage = true
+		if !external && media.IsDrawing(p.r.pkg, target) {
+			// The text a drawing of Windows draws follows it, as it would
+			// the image block.
+			var b gofastcore.Block
+			if picUnseen {
+				b.Display = gofastcore.DisplayHidden
+			}
+			p.drawnText(picAt, &b, target, oleTarget, icon, cut, turn)
+		}
 		if !media.HasAlt(alt) {
 			return
 		}
@@ -2434,25 +2449,40 @@ func (p *parser) drawing(deleted bool) {
 		p.picture(picAt, b)
 		return
 	}
-	b := p.r.imageBlock(target, alt, cut, turn)
-	b.Image.Href = href
+	img := p.r.image(target).Image
+	img.Href = href
+	b := gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &img}
 	if picUnseen {
 		b.SetDisplayWhole(gofastcore.DisplayHidden)
 	}
+	p.drawnText(picAt, &b, target, oleTarget, icon, cut, turn)
 	if oleTarget != "" && p.inBody() {
 		// The picture of an embedded object: it names the object's
 		// document once the objects are handed on (reader.embedded).
 		if b.Attrs == nil {
 			b.Attrs = map[string]string{}
 		}
-		b.Attrs[objectAttr] = oleTarget
+		b.Attrs[media.ObjectAttr] = oleTarget
 	}
 	p.picture(picAt, b)
 }
 
-// objectAttr holds, until the embedded files are handed on, the member an
-// object's picture shows; it never reaches the output.
-const objectAttr = "\x00object"
+// drawnText makes b, the block of the picture target, describe it as the
+// document shows it, and puts the text it draws, if it is a drawing of
+// Windows that draws any, at the place of b: b goes before it. b has no
+// image with ImagesNone. object is the member of the embedded file whose
+// look the picture is, if it is one, and icon says that the document shows it
+// as an icon: where that file is read, the text is in it and is not given
+// here, but for the label of an icon.
+func (p *parser) drawnText(at int, b *gofastcore.Block, target, object string, icon bool, c picture.Cut, t picture.Turn) {
+	r := p.r
+	found := r.image(target)
+	text, drawn := found.Place(r.marks, b, c, t)
+	r.drawings.Add(found.ID, found.Info)
+	if drawn && (object == "" || icon || found.Info.Icon || !p.inBody() || !r.objects.Reads(r.pkg, r.opts, object)) {
+		p.picture(at, text)
+	}
+}
 
 // picture puts the picture of a drawing where the blocks of the shape
 // that shows it begin (at), before the text the shape holds: a shape
@@ -2515,9 +2545,11 @@ const attrAttribute = "attribute"
 
 // isAttrNote reports whether b is a note of type attribute: text of an
 // attribute of an element, which carries the display reasons the file
-// declares for that element (go-fast-core's README, note types).
+// declares for that element (go-fast-core's README, note types), or the
+// text drawn in a picture, which carries those of the picture.
 func isAttrNote(b *gofastcore.Block) bool {
-	return b.Kind == gofastcore.KindNote && b.Attrs[gofastcore.AttrNoteType] == gofastcore.NoteAttribute
+	typ := b.Attrs[gofastcore.AttrNoteType]
+	return b.Kind == gofastcore.KindNote && (typ == gofastcore.NoteAttribute || typ == gofastcore.NotePictureText)
 }
 
 // isShape reports whether the current element is a shape of a drawing,
@@ -2569,48 +2601,6 @@ func vmlOn(v []byte) bool {
 		return true
 	}
 	return false
-}
-
-// vmlHidden reports whether the style attribute of a legacy drawing shape
-// says it is not shown (visibility:hidden).
-func vmlHidden(style []byte) bool {
-	for len(style) > 0 {
-		decl := style
-		if i := bytes.IndexByte(style, ';'); i >= 0 {
-			decl, style = style[:i], style[i+1:]
-		} else {
-			style = nil
-		}
-		name, value, ok := bytes.Cut(decl, []byte(":"))
-		if ok && bytes.EqualFold(clean.TrimSpaceBytes(name), []byte("visibility")) && bytes.EqualFold(clean.TrimSpaceBytes(value), []byte("hidden")) {
-			return true
-		}
-	}
-	return false
-}
-
-// vmlCut reads what the v:imagedata whose Start token is current cuts off
-// its picture: at each side a part of its width or height, as a fraction
-// ("0.25"), in 65536ths ("16384f") or as a percentage.
-func vmlCut(s *xmlscan.Scanner) picture.Cut {
-	part := func(side string) float64 {
-		v, ok := s.Attr(xmlscan.NoSpace, side)
-		if !ok {
-			return 0
-		}
-		v, of := clean.TrimSpaceBytes(v), 1.0
-		if n := len(v); n > 0 && v[n-1] == 'f' {
-			v, of = v[:n-1], 65536
-		} else if n > 0 && v[n-1] == '%' {
-			v, of = v[:n-1], 100
-		}
-		f, err := strconv.ParseFloat(string(v), 64)
-		if err != nil {
-			return 0
-		}
-		return f / of
-	}
-	return picture.Cut{Left: part("cropleft"), Top: part("croptop"), Right: part("cropright"), Bottom: part("cropbottom")}
 }
 
 // cellProps reads w:tcPr.

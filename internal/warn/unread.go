@@ -34,6 +34,11 @@ const (
 	// A module of a VBA project whose source text is empty: removed, so
 	// that only its compiled code runs, or none at all.
 	UnreadVBAModule = "VBA module with no source text (its compiled code not read)"
+	// What is not read of the drawings of Windows, in the words of
+	// go-fast-core's metafile.Remarks, which counts them.
+	UnreadDrawingPlus    = "drawing of EMF+ records"
+	UnreadDrawingDamaged = "damaged drawing (WMF or EMF)"
+	UnreadDrawingText    = "drawing (WMF or EMF) with text that cannot be read"
 )
 
 // unreadMany names each kind for any number but one.
@@ -52,6 +57,10 @@ var unreadMany = map[string]string{
 	UnreadActions:      "actions whose targets are not text",
 	UnreadVBA:          "VBA projects (macros) not read",
 	UnreadVBAModule:    "VBA modules with no source text (their compiled code not read)",
+
+	UnreadDrawingPlus:    "drawings of EMF+ records",
+	UnreadDrawingDamaged: "damaged drawings (WMF or EMF)",
+	UnreadDrawingText:    "drawings (WMF or EMF) with text that cannot be read",
 }
 
 // Unread returns the message of input.unread_content for the counts of

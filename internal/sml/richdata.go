@@ -223,29 +223,17 @@ type cellPicture struct {
 func (sh *sheet) cellPictureBlocks() (out []placed, saw bool) {
 	none := sh.wb.opts.Images == gofastcore.ImagesNone
 	for _, p := range sh.cellPictures {
-		if none && !media.HasAlt(p.img.alt) {
-			continue // no image block, and no alternative text to keep
-		}
-		if !sh.room.Take(gofastcore.BlockCost + len(p.img.alt)) {
+		// With ImagesNone its alternative text, the rich value's Text, is
+		// kept as a note at the cell.
+		var l look
+		var room bool
+		if out, l, room = sh.picture(out, opc.Rel{Target: p.img.target}, p.img.alt, media.AltRichValue, clean.Counts{}, "", false, p.row, p.col); !room {
 			if sh.cut == "" {
 				sh.cut = gofastcore.TextLimitMessage("")
 			}
 			break
 		}
-		var b gofastcore.Block
-		if none {
-			// The picture's alternative text, the rich value's Text, is
-			// kept as a note at the cell (media.AltNote).
-			b = media.AltNote(p.img.alt, media.AltRichValue)
-		} else {
-			var format string
-			var err error
-			b, format, err = sh.wb.image(p.img.target, p.img.alt)
-			sh.wb.marks.Place(b.Image, format, picture.Cut{}, 0)
-			sh.noteErr(p.img.target, err)
-		}
-		b.Loc.Range = cellName(p.row, p.col)
-		out = append(out, placed{row: p.row, col: p.col, block: b})
+		out = sh.place(out, l, picture.Cut{})
 	}
 	return out, none && len(sh.cellPictures) > 0
 }

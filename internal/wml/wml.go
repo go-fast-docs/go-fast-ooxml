@@ -12,6 +12,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -128,7 +129,9 @@ type reader struct {
 	seenFurniture  map[string]bool
 	images         map[string]*media.Picture // by part name, to share one read
 	marks          *picture.Marks            // the pictures shown turned or mirrored
-	children       map[string]bool           // embedded parts already handed on
+	drawings       *metafile.Remarks         // what there is to say of the drawings of Windows shown
+	objects        media.Objects
+	children       map[string]bool // embedded parts already handed on
 
 	inserted, deleted int          // tracked changes seen
 	cleaned           clean.Counts // control characters removed, U+0080 to U+009F read as windows-1252
@@ -162,13 +165,13 @@ type reader struct {
 // It does not return an error for a damaged or over-budget document: what
 // could be read is in the part, and warnings say what could not.
 func Extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcore.Options, doc *gofastcore.Document) (unread map[string]int, active Active, damaged []string) {
-	return extract(ctx, pkg, main, opts, doc, 0, nil)
+	return extract(ctx, pkg, main, opts, doc, 0, nil, nil)
 }
 
 // extract is Extract, with the page count the document's extended
 // properties give (0 for none), which the pages of Word's last layout must
 // agree with to be given (Location.Page).
-func extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcore.Options, doc *gofastcore.Document, pages int, marks *picture.Marks) (unread map[string]int, active Active, damaged []string) {
+func extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcore.Options, doc *gofastcore.Document, pages int, marks *picture.Marks, drawings *metafile.Remarks) (unread map[string]int, active Active, damaged []string) {
 	r := &reader{drawn: dml.Palette{Map: dml.DefaultMap},
 		ctx: ctx, pkg: pkg, main: main, opts: opts, doc: doc, text: gofastcore.TextBudgetFrom(ctx),
 		part:          &gofastcore.Part{Kind: gofastcore.PartBody, Number: 1, Path: partPath(pkg, main)},
@@ -177,6 +180,7 @@ func extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcor
 		page:          1,
 		images:        map[string]*media.Picture{},
 		marks:         marks,
+		drawings:      drawings,
 		children:      map[string]bool{},
 	}
 	r.num.Unknown = &r.unknown
@@ -405,6 +409,7 @@ func (r *reader) noteErr(name string, err error) {
 	case err == nil:
 	case errors.Is(err, opc.ErrBudget):
 		r.budget = true
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 	case errors.Is(err, warn.ErrText):
 		r.textCut = true
 	default:
@@ -709,22 +714,11 @@ func (r *reader) image(name string) *media.Picture {
 		img = &media.Picture{Image: gofastcore.Image{ID: r.pkg.Label(r.pkg.Written(name)), MIME: r.pkg.Label(r.pkg.ContentType(name))}}
 	} else {
 		var err error
-		img, err = media.Image(r.pkg, name, r.opts.Images)
+		img, err = media.Image(r.ctx, r.pkg, name, r.opts.Images)
 		r.noteErr(name, err)
 	}
 	r.images[name] = img
 	return img
-}
-
-// imageBlock makes the block for one use of an image, shown without what
-// c cuts off and in the position t. Its bytes, if asked for, go with every
-// use; which of the blocks keeps them is settled when the document is put
-// together.
-func (r *reader) imageBlock(name, alt string, c picture.Cut, t picture.Turn) gofastcore.Block {
-	found := r.image(name)
-	img := found.Image
-	r.marks.Place(&img, found.Format, c, t)
-	return gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: &img}
 }
 
 // embedded hands the files embedded in the document to the caller's child
@@ -749,11 +743,11 @@ func (r *reader) embedded(rels []opc.Rel) {
 	// An object's picture names its document; the mark it held goes.
 	for i := range r.part.Blocks {
 		b := &r.part.Blocks[i]
-		target, ok := b.Attrs[objectAttr]
+		target, ok := b.Attrs[media.ObjectAttr]
 		if !ok {
 			continue
 		}
-		delete(b.Attrs, objectAttr)
+		delete(b.Attrs, media.ObjectAttr)
 		if n := number[r.pkg.Written(target)]; n > 0 {
 			b.Attrs[gofastcore.AttrChild] = strconv.Itoa(n)
 		}
@@ -777,7 +771,7 @@ func (r *reader) finish() {
 		switch b := &part.Blocks[i]; {
 		case b.Kind == gofastcore.KindImage:
 			hasImage = true
-		case media.IsAltNote(b):
+		case media.OfPicture(b):
 			// A picture's alternative text with ImagesNone: it stands for
 			// the picture (r.sawImage), not for text of the document.
 		case b.Text != "" || b.Table != nil:
@@ -899,8 +893,9 @@ func (b *Body) Read(ctx context.Context, index int) *unit.Result {
 		return b.readStored(ctx)
 	}
 	doc := &gofastcore.Document{}
-	unread, active, damaged := extract(ctx, b.pkg, b.main, b.opts, doc, b.Pages, &b.marks)
-	res := &unit.Result{Part: doc.Parts[0], Marks: &b.marks}
+	var drawings metafile.Remarks
+	unread, active, damaged := extract(ctx, b.pkg, b.main, b.opts, doc, b.Pages, &b.marks, &drawings)
+	res := &unit.Result{Part: doc.Parts[0], Marks: &b.marks, Drawings: unit.Drawn(&drawings)}
 	res.Unread, res.Programs, res.Actions, res.FormMacros, res.Damaged = unread, active.DDE, active.Actions, int32(active.FormMacros), damaged
 	res.MacroButtons, res.ScriptLinks, res.PrintFields = int32(active.MacroButtons), int32(active.ScriptLinks), int32(active.PrintFields)
 	res.Warnings, res.Children = doc.Warnings, doc.Children

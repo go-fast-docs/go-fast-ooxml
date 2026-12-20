@@ -15,10 +15,12 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/cfb"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/oleobject"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
@@ -28,18 +30,49 @@ import (
 
 // Picture is a picture as a package stores it. Format is the format its
 // header is in, as go-fast-core's picture.Format has it ("png", "jpeg"),
-// "" where the standard library can read none.
+// "" where the standard library can read none. Info is what a drawing of
+// Windows (WMF, EMF) holds, nil for any other file.
 type Picture struct {
 	gofastcore.Image
 	Format string
+	Info   *metafile.Info
+}
+
+// IsDrawing reports whether a part is a drawing of Windows (WMF or EMF)
+// by its name or its content type, which do not differ from what it is in
+// any of the files looked at. A compressed one (WMZ, EMZ) is none.
+func IsDrawing(pkg *opc.Package, name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".wmf", ".emf":
+		return true
+	}
+	mime := strings.ToLower(pkg.ContentType(name))
+	return strings.HasPrefix(mime, "image/") && (strings.HasSuffix(mime, "wmf") || strings.HasSuffix(mime, "emf"))
+}
+
+// Place makes b, a block that shows the picture, describe it as the
+// document shows it, and returns the note with the text it draws, which
+// follows b, and whether there is one: go-fast-core's metafile.Info.Place.
+// b has no image with ImagesNone.
+func (p *Picture) Place(marks *picture.Marks, b *gofastcore.Block, c picture.Cut, t picture.Turn) (note gofastcore.Block, ok bool) {
+	if p.Info != nil {
+		return p.Info.Place(marks, b, p.ID, c, t)
+	}
+	if b.Image != nil {
+		marks.Place(b.Image, p.Format, c, t)
+	}
+	return note, false
 }
 
 // Image describes the picture in the named part: its name in the archive,
 // its type, its size in pixels where the format is one the standard
 // library can read a header of, and with ImagesData its bytes as stored.
-// The error is opc.ErrBudget if the decompression budget ran out, and nil
-// otherwise: a picture that cannot be read is still named.
-func Image(pkg *opc.Package, name string, mode gofastcore.ImageMode) (*Picture, error) {
+// A drawing of Windows is read whole whatever mode is, for the text in it,
+// which is held against the text budget that ctx carries (metafile.Read).
+// The error is opc.ErrBudget if the decompression budget ran out, that of ctx
+// if it is done, and nil otherwise: a picture that cannot be read is still
+// named. What comes with an error is not all there is, and is not kept.
+func Image(ctx context.Context, pkg *opc.Package, name string, mode gofastcore.ImageMode) (*Picture, error) {
 	img := &Picture{Image: gofastcore.Image{ID: pkg.Label(pkg.Written(name)), MIME: pkg.Label(pkg.ContentType(name))}}
 	if !pkg.Has(name) {
 		return img, nil
@@ -49,12 +82,31 @@ func Image(pkg *opc.Package, name string, mode gofastcore.ImageMode) (*Picture, 
 		return img, nil
 	}
 	defer rc.Close()
-	if mode == gofastcore.ImagesData {
-		data, err := io.ReadAll(rc)
+	if drawing := IsDrawing(pkg, name); drawing || mode == gofastcore.ImagesData {
+		buf := memory.Get().(*bytes.Buffer)
+		defer func() {
+			if buf.Cap() <= maxKept {
+				buf.Reset()
+				memory.Put(buf)
+			}
+		}()
+		buf.Grow(int(min(max(pkg.Size(name), 0), maxKept/2)) + bytes.MinRead)
+		_, err := buf.ReadFrom(&stopping{ctx, rc})
+		if ended := ctx.Err(); ended != nil {
+			return img, ended
+		}
 		if err != nil {
 			return img, budget(err)
 		}
-		img.Data = data
+		data := buf.Bytes()
+		if drawing {
+			if img.Info, err = metafile.Read(ctx, data); err != nil && ctx.Err() != nil {
+				return img, ctx.Err()
+			}
+		}
+		if mode == gofastcore.ImagesData {
+			img.Data = bytes.Clone(data)
+		}
 		if cfg, format, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
 			img.Width, img.Height, img.Format = cfg.Width, cfg.Height, picture.Format(format, cfg)
 		}
@@ -71,6 +123,25 @@ func Image(pkg *opc.Package, name string, mode gofastcore.ImageMode) (*Picture, 
 		return img, opc.ErrBudget
 	}
 	return img, nil
+}
+
+// memory is what pictures are decompressed into, used again by the next.
+// No more than maxKept bytes of one are kept for it.
+var memory = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+const maxKept = 4 << 20
+
+// stopping is r until ctx is done.
+type stopping struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (s *stopping) Read(b []byte) (int, error) {
+	if err := s.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return s.r.Read(b)
 }
 
 func budget(err error) error {
@@ -363,14 +434,22 @@ func AltNote(alt, attribute string) gofastcore.Block {
 // note.
 func HasAlt(alt string) bool { return clean.TrimSpace(alt) != "" }
 
-// IsAltNote reports whether b is an AltNote. It stands for a picture: a
-// part that holds pictures and nothing else is part.image_only whatever
+// OfPicture reports whether b is a note of what a picture says: its
+// alternative text (AltNote), or the text that a drawing of Windows draws.
+// A part that holds pictures and nothing else is part.image_only whatever
 // Options.Images is, so the readers do not count it as the part's text.
 // No other attribute note of the library has one of these names (a
 // signature line's are o:suggestedsigner and its like, a validation's
 // prompt, error and their titles).
-func IsAltNote(b *gofastcore.Block) bool {
-	if b.Kind != gofastcore.KindNote || b.Attrs[gofastcore.AttrNoteType] != gofastcore.NoteAttribute {
+func OfPicture(b *gofastcore.Block) bool {
+	if b.Kind != gofastcore.KindNote {
+		return false
+	}
+	switch b.Attrs[gofastcore.AttrNoteType] {
+	case gofastcore.NotePictureText:
+		return true
+	case gofastcore.NoteAttribute:
+	default:
 		return false
 	}
 	switch b.Attrs["attribute"] {

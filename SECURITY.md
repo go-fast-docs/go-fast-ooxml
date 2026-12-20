@@ -43,7 +43,7 @@ document there with a `limit.exceeded` warning; which, is in the table.
 |---|---|---|---|
 | Size of the file | 1 GiB | `Options.Limits.MaxInputBytes` | Refused before anything is read |
 | Bytes decompressed, by the document and the files embedded in it together | 2 GiB | `Options.Limits.MaxDecodedBytes` | The part being read is cut off; a file whose own structure needs more is refused; embedded files after that are listed, not read |
-| Pictures decoded to be given as the document shows them (`ImagesData`, a PNG or JPEG that it crops, turns or mirrors, and a JPEG of four inks; no other picture is decoded), by Go's `image/png` and `image/jpeg`: pixels, scans of a JPEG and memory for one, reckoned from its header and its length before it is decoded; and what reading their headers and making them counts for (go-fast-core, `picture.Floor`), of all of them with those of the embedded files | 268,435,456, 100 and 1 GiB; 8 times the limit on bytes decompressed, counted apart from it | fixed; `Options.Limits.MaxDecodedBytes` | The picture is given as it is stored, with `image.as_stored` and `limit.exceeded` |
+| Pictures decoded to be given as the document shows them (`ImagesData`, a PNG or JPEG that it turns or mirrors, and a JPEG of four inks; no other picture is decoded), by Go's `image/png` and `image/jpeg`: pixels, scans of a JPEG and memory for one, reckoned from its header and its length before it is decoded; and what reading their headers and making them counts for (go-fast-core, `picture.Floor`), of all of them with those of the embedded files | 268,435,456, 100 and 1 GiB; 8 times the limit on bytes decompressed, counted apart from it | fixed; `Options.Limits.MaxDecodedBytes` | The picture is given as it is stored, with `image.as_stored` and `limit.exceeded` |
 | Pictures made at the same time (`Options.Workers`): the memory for them together, reckoned from their headers; one that takes more is made alone | 256 MiB | fixed | The next waits; nothing is lost |
 | Data of pictures handed on besides each picture as it is stored, of the document and the embedded files | the limit on bytes decompressed, counted apart from it | `Options.Limits.MaxDecodedBytes` | The picture is given as it is stored, with `image.as_stored` and `limit.exceeded`; each stored picture is given once |
 | Text the document holds, with the files embedded in it | 256 MiB and 8 times the size of the file | `Options.Limits.MaxTextBytes` | The part being read is cut off; embedded files after that are listed, not read |
@@ -141,7 +141,7 @@ strangers they allow more than most services want to spend:
   and `File.Rows` hold a part or a band of rows at a time. With more than
   one worker, `File.Parts` reads up to four parts a worker ahead of the
   caller. With `ImagesData` as many again may wait behind a picture that is
-  being cropped, turned or made RGB, until their XML has more than 64 MiB;
+  being turned or made RGB, until their XML has more than 64 MiB;
   the pictures made at one time take up to 256 MiB.
 - **Encrypted files.** Trying a password costs what the file says it
   costs, up to `MaxSpinCount`: about a hundredth of a second at what Office

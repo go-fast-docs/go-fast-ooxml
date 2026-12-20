@@ -11,6 +11,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/order"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -64,6 +65,7 @@ type page struct {
 	repeat   bool         // the bound on text taken from masters left some out
 	cellsOut bool         // the limit on table cells left shape data out
 	sawImage bool
+	drawn    metafile.Remarks // what there is to say of the drawings of Windows it shows
 	failure  error
 	damaged  []string
 	lost     warn.Lost
@@ -88,7 +90,7 @@ func (pg *page) reset(ref *pageRef, room *gofastcore.TextBudget) {
 	pg.held = false
 	pg.hold.limit = pg.d.textLimit
 	pg.hold.held.Store(0)
-	pg.damaged, pg.unread, pg.external, pg.scripts = nil, nil, 0, 0
+	pg.damaged, pg.unread, pg.external, pg.scripts, pg.drawn = nil, nil, 0, 0, metafile.Remarks{}
 	pg.lost.Reset()
 	pg.width, pg.height = round(ref.width*points), round(ref.height*points)
 	pg.toPage = dml.Matrix{A: points, D: -points, F: ref.height * points}
@@ -180,7 +182,7 @@ func (pg *page) read(ctx context.Context, index int, ref *pageRef) *unit.Result 
 	for i := range part.Blocks {
 		if part.Blocks[i].Kind == gofastcore.KindImage {
 			hasImage = true
-		} else {
+		} else if !media.OfPicture(&part.Blocks[i]) {
 			hasText = true
 		}
 	}
@@ -193,6 +195,7 @@ func (pg *page) read(ctx context.Context, index int, ref *pageRef) *unit.Result 
 	}
 	warn.Cleaned(part.Warn, pg.cleaned, "")
 	part.Finish()
+	res.Drawings = unit.Drawn(&pg.drawn)
 	return res
 }
 
@@ -314,6 +317,7 @@ func (pg *page) fail(name string, err error) {
 	case err == nil:
 	case errors.Is(err, opc.ErrBudget):
 		pg.d.exceeded.Store(true)
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 	default:
 		pg.damaged = append(pg.damaged, name)
 	}
@@ -692,14 +696,15 @@ func (pg *page) picture(v view, box dml.Rect, boxed bool) {
 	if !ns.IsRel(rel.Type, ns.RelImage) && !strings.HasPrefix(pg.d.pkg.ContentType(rel.Target), "image/") {
 		return // an embedded object, which is handed on as a child
 	}
-	if pg.d.opts.Images == gofastcore.ImagesNone {
+	none := pg.d.opts.Images == gofastcore.ImagesNone
+	if none && !media.IsDrawing(pg.d.pkg, rel.Target) {
 		// No image block. The reader reads no alternative text of a
 		// shape, so there is no note to keep of the picture; the page
 		// still knows it holds one (part.image_only).
 		pg.sawImage = true
 		return
 	}
-	img, err := pg.d.image(rel.Target)
+	img, err := pg.d.image(pg.ctx, rel.Target)
 	if err != nil {
 		pg.fail(rel.Target, err)
 		return
@@ -708,9 +713,17 @@ func (pg *page) picture(v view, box dml.Rect, boxed bool) {
 		return
 	}
 	pg.sawImage = true
+	b := gofastcore.Block{Kind: gofastcore.KindImage}
+	if boxed {
+		b.Loc.BBox = gofastcore.Rect(box)
+	}
 	cp := img.Image
-	pg.d.marks.Place(&cp, img.Format, picture.Cut{}, 0)
-	if media.Links(pg.d.opts) {
+	if !none {
+		b.Image = &cp
+	}
+	text, drawn := img.Place(&pg.d.marks, &b, picture.Cut{}, 0)
+	pg.drawn.Add(img.ID, img.Info)
+	if !none && media.Links(pg.d.opts) {
 		// The shape's link is the picture's: where it links to, which
 		// counts as a link's address does.
 		if a := v.link(); a != "" {
@@ -721,21 +734,22 @@ func (pg *page) picture(v view, box dml.Rect, boxed bool) {
 			}
 		}
 	}
-	b := gofastcore.Block{Kind: gofastcore.KindImage, Image: &cp}
-	if boxed {
-		b.Loc.BBox = gofastcore.Rect(box)
+	if !none {
+		pg.blocks = append(pg.blocks, b)
 	}
-	pg.blocks = append(pg.blocks, b)
+	if drawn {
+		pg.blocks = append(pg.blocks, text)
+	}
 }
 
 // image describes the picture in the named part, read once.
-func (d *drawing) image(name string) (*media.Picture, error) {
+func (d *drawing) image(ctx context.Context, name string) (*media.Picture, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	img, ok := d.images[name]
 	var err error
 	if !ok {
-		img, err = media.Image(d.pkg, name, d.opts.Images)
+		img, err = media.Image(ctx, d.pkg, name, d.opts.Images)
 		if err == nil {
 			d.images[name] = img
 		}

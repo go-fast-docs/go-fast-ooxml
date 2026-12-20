@@ -623,6 +623,22 @@ func (sh *sheet) readBin(r *xlsb.Reader) {
 		case xlsb.Drawing:
 			buf = f.String(buf[:0])
 			sh.addDrawing(sh.relTarget(buf, ns.RelDrawing))
+		case xlsb.OleObject:
+			// How it is shown and when it is brought up to date, its
+			// shape, whether it is linked, the program, and the
+			// relationship of one that is not ([MS-XLSB] 2.4.720).
+			aspect := f.I32()
+			f.I32()
+			shape := f.I32()
+			if linked := f.U16()&1 != 0; !linked {
+				f.String(nil)
+				if id := f.String(nil); !f.Short {
+					sh.look(strconv.Itoa(int(shape)), id, aspect == 4) // DVASPECT_ICON
+				}
+			}
+		case xlsb.LegacyDrawing:
+			buf = f.String(buf[:0])
+			sh.legacy, _ = sh.relTarget(buf, ns.RelVMLDrawing)
 		}
 	}
 	// A part that ends inside its data: the row read so far is kept, as
