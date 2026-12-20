@@ -1,7 +1,10 @@
 - **The picture of an embedded object, an ActiveX control or a signature line is given where only the VML drawing of a sheet or a slide has it.** Nothing was given for it, with no warning.
   - In Excel every such picture is of this kind. It is an `image` at the cell its shape begins at, `hidden` where the shape is. Notes on cells, which are shapes of the same drawing, are read from their own part, as before.
+  - A picture in a group (`v:group`) is at the cell the group states, wherever in the group that stands, or at its own; where neither states a cell it has no place, and follows all that has one.
   - In PowerPoint it is of this kind where the object (`p:oleObj`) has no `p:pic` and names its shape (`spid`), as PowerPoint wrote until 2010. The image is at the object's place on the slide.
+  - In PowerPoint the picture of an ActiveX control (`p:control`) is given too: the picture in it, else that of its shape in the drawing, found by the control's `spid`, at the place the drawing states.
   - With `ImagesNone`, the alternative text of such a picture is the note that other pictures give.
   - Of the development files, 13 of 970 workbooks and 7 of 185 presentations have such pictures. A sheet with nothing but notes in its VML drawing does not have that drawing read.
+  - A VML drawing that many slides name is read once.
   - The pictures of a sheet's header and footer (`legacyDrawingHF`) are still not read.
-  - New `TestExcelVMLPictures`, `TestPowerPointVMLPictures`; they failed before the change.
+  - New `TestExcelVMLPictures`, `TestPowerPointVMLPictures`; they failed before the change. New `TestExcelVMLGroups`, `TestPowerPointControls`, `TestSharedVMLDrawing`.

@@ -149,8 +149,13 @@ with warnings that say what could not.
   (`vmlDrawing`), which alone has it in a presentation written before
   2010 and in every workbook. In a workbook that drawing also has the
   looks of ActiveX controls and signature lines, each given at the cell
-  it begins at. The pictures of a sheet's header and footer
-  (`legacyDrawingHF`) are not read.
+  it begins at; a picture in a group (`v:group`) is at the cell the group
+  states, wherever in the group that stands, or at its own, and where
+  neither states a cell it has no place, and follows all that has one.
+  In PowerPoint the picture of an ActiveX control (`p:control`) is given
+  too: the picture in it, else that of its shape in the drawing, found by
+  the control's `spid`, at the place the drawing states. The pictures of a
+  sheet's header and footer (`legacyDrawingHF`) are not read.
 - **A picture that is cropped is given whole, as the file holds it**, in
   Word, PowerPoint and Excel: the data is what is stored, also the part
   that the document does not show, so that a program sees all that is in
@@ -179,7 +184,11 @@ with warnings that say what could not.
   `picture_text` after it, with the same place, and with `ImagesNone` too:
   the labels of a diagram, or the cells of a worksheet that a slide shows.
   A drawing shown many times, such as a logo of a layout, has its text
-  once. With `ImagesNone` these drawings alone are read of the pictures.
+  once. The text of a drawing is held until it is known where it goes, and
+  what is held counts against the text the document may hold
+  (`Limits.MaxTextBytes`); a drawing whose text is past that bound is left
+  out, and a `limit.exceeded` warning says "the text of 1 drawing (WMF or
+  EMF) is left out". With `ImagesNone` these drawings alone are read of the pictures.
   What cannot be read of them (records of EMF+, damage, text whose
   characters the file does not give) is counted in `input.unread_content`;
   a compressed drawing (`.emz`, `.wmz`) is given as it is stored, and its
@@ -831,6 +840,10 @@ reported on standard error and makes the exit status 1; the other inputs
 are still read. Unless `-quiet` is given, a line on standard error names
 the files that have a warning of severity error. Office
 files embedded in a document are extracted too, into its `children`.
+To say whether each embedded Office file opens, the command decompresses
+its directory and what its parts share — not its parts — and bounds that
+at 256 KiB; a file whose main part is longer is not read, and the text
+drawn in its picture is then given twice and not lost.
 Embedded files of other formats are listed only, with `child.unsupported`, whose message says so: the umbrella command `gofast` of [go-fast](https://github.com/go-fast-docs/go-fast) reads documents with files of other formats in them.
 
 ## Office files saved as XML
