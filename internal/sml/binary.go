@@ -627,13 +627,13 @@ func (sh *sheet) readBin(r *xlsb.Reader) {
 			// How it is shown and when it is brought up to date, its
 			// shape, whether it is linked, the program, and the
 			// relationship of one that is not ([MS-XLSB] 2.4.720).
-			f.I32()
+			aspect := f.I32()
 			f.I32()
 			shape := f.I32()
 			if linked := f.U16()&1 != 0; !linked {
 				f.String(nil)
 				if id := f.String(nil); !f.Short {
-					sh.look(strconv.Itoa(int(shape)), id)
+					sh.look(strconv.Itoa(int(shape)), id, aspect == 4) // DVASPECT_ICON
 				}
 			}
 		case xlsb.LegacyDrawing:

@@ -1,6 +1,7 @@
 package opc
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"io"
@@ -105,6 +106,9 @@ func (r *reading) open() error {
 	if err != nil {
 		return r.p.note(err)
 	}
+	if r.p.isVML(r.name) {
+		r.rc = &unconditional{ReadCloser: r.rc, r: bufio.NewReader(r.rc)}
+	}
 	r.s.Reset(r, opts)
 	return nil
 }
@@ -161,7 +165,11 @@ func (p *Package) Again(c io.Closer) bool {
 	if !first {
 		return false
 	}
-	p.Refund(opc.Charged(r.rc))
+	rc := r.rc
+	if u, ok := rc.(*unconditional); ok {
+		rc = u.ReadCloser
+	}
+	p.Refund(opc.Charged(rc))
 	r.s.Release()
 	r.rc.Close()
 	r.markup, r.marks = true, m

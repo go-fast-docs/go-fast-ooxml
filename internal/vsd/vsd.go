@@ -659,8 +659,10 @@ func (dr *Drawing) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	d.mu.Lock()
 	scripts := 0
 	for _, e := range d.backs {
-		external += e.external
-		scripts += e.scripts
+		if e.page != nil {
+			external += e.page.external
+			scripts += e.page.scripts
+		}
 	}
 	d.mu.Unlock()
 	if !d.stencil {

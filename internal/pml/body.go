@@ -208,8 +208,8 @@ func (pg *page) said(n int) bool {
 }
 
 // pic reads a picture (p:pic), the look of the embedded file that is the
-// member object unless that is "".
-func (pg *page) pic(g *group, object string) {
+// member object unless that is "", shown as an icon if icon says so.
+func (pg *page) pic(g *group, object string, icon bool) {
 	s := &pg.s
 	var sh props
 	defer pg.giveActions(&sh)
@@ -269,7 +269,7 @@ func (pg *page) pic(g *group, object string) {
 	// A picture on a slide, or one a layout or master puts on every slide
 	// that shows it; not the empty frame of a placeholder there.
 	shown := pg.role == roleSlide || !sh.ph.has
-	if rel, found := pg.rels[sh.blip]; sh.hasBlip && found && shown && !pg.picture(&sh, g, rel, media.AltDescr, object) {
+	if rel, found := pg.rels[sh.blip]; sh.hasBlip && found && shown && !pg.picture(&sh, g, rel, media.AltDescr, object, icon) {
 		return
 	}
 	if pg.role == roleSlide {
@@ -280,17 +280,18 @@ func (pg *page) pic(g *group, object string) {
 // picture gives the block of the picture that a shape shows, whose
 // alternative text is from the attribute of the name attribute, and the
 // note with the text it draws. object is the member of the embedded file
-// whose look it is, "" for any other picture. It reports whether the text
+// whose look it is, "" for any other picture, and icon says that the page
+// shows it as an icon, whose label no file has. It reports whether the text
 // the document may hold has room for it; if not, the reading of the page
 // ends.
-func (pg *page) picture(sh *props, g *group, rel opc.Rel, attribute, object string) bool {
+func (pg *page) picture(sh *props, g *group, rel opc.Rel, attribute, object string, icon bool) bool {
 	first := len(pg.blocks)
 	none := pg.p.opts.Images == gofastcore.ImagesNone
 	var b gofastcore.Block // what stands for the picture; with ImagesNone there can be nothing
 	var found *media.Picture
 	if !rel.External && (!none || media.IsDrawing(pg.p.pkg, rel.Target)) {
 		var err error
-		found, err = pg.p.image(rel.Target)
+		found, err = pg.p.image(pg.ctx, rel.Target)
 		pg.fail(rel.Target, err, false)
 	}
 	switch {
@@ -344,7 +345,7 @@ func (pg *page) picture(sh *props, g *group, rel opc.Rel, attribute, object stri
 			}
 			b.Attrs[media.ObjectAttr], pg.linked = object, true
 		}
-		drawn = drawn && (found.Info.Icon || !pg.p.objects.Reads(pg.p.pkg, pg.p.opts, object))
+		drawn = drawn && (icon || found.Info.Icon || !pg.p.objects.Reads(pg.p.pkg, pg.p.opts, object))
 	}
 	if b.Image != nil || b.Attrs != nil {
 		pg.blocks = append(pg.blocks, b)
@@ -360,11 +361,15 @@ func (pg *page) picture(sh *props, g *group, rel opc.Rel, attribute, object stri
 
 // vmlPicture returns the picture that the shape of a name shows in the
 // VML drawing of the page, nil where there is none. PowerPoint wrote what
-// an embedded object looks like there alone until 2010, and the object
-// names its shape (p:oleObj spid).
+// an embedded object looks like there alone until 2010, and what a control
+// does still; each names its shape (spid), by the name or by the number at
+// the end of it.
 func (pg *page) vmlPicture(shape string) *media.VMLPicture {
+	if shape[0] >= '0' && shape[0] <= '9' {
+		shape = "_x0000_s" + shape
+	}
 	if pg.vml == nil {
-		pg.vml = map[string]*media.VMLPicture{}
+		pg.vml = []vmlShapes{}
 		var drawings []string
 		for _, rel := range pg.rels {
 			if !rel.External && ns.IsRel(rel.Type, ns.RelVMLDrawing) {
@@ -373,24 +378,103 @@ func (pg *page) vmlPicture(shape string) *media.VMLPicture {
 		}
 		slices.Sort(drawings)
 		for _, name := range slices.Compact(drawings) {
-			rels, err := media.VMLRels(pg.p.pkg, name)
+			v, err := pg.p.vmlShapes(name)
 			pg.fail(opc.RelsName(name), err, false)
-			if rels == nil {
-				continue
-			}
-			pg.p.load(name, func(s *xmlscan.Scanner) {
-				media.VMLPictures(s, rels, func(p *media.VMLPicture) {
-					for _, id := range [2]string{p.Shape, p.ID} {
-						if id != "" && pg.vml[id] == nil {
-							c := *p
-							pg.vml[id] = &c
-						}
-					}
-				})
-			})
+			pg.vml = append(pg.vml, v)
 		}
 	}
-	return pg.vml[shape]
+	for _, v := range pg.vml {
+		if p := v[shape]; p != nil {
+			return p
+		}
+	}
+	return nil
+}
+
+// look gives the picture that the shape of a name in the VML drawing of the
+// page shows: what the object or the control sh looks like. member is the
+// embedded file it is, if it is one, shown as an icon if icon says so.
+func (pg *page) look(sh *props, g *group, shape, member string, icon bool) {
+	p := pg.vmlPicture(shape)
+	if p == nil {
+		return
+	}
+	if outside.Counts(p.Rel) {
+		pg.external++
+	}
+	sh.alt, sh.cleaned, sh.cut = p.Alt, p.Cleaned, p.Cut
+	if p.Hidden {
+		sh.reasons |= gofastcore.DisplayHidden
+	}
+	if !sh.boxed && p.Boxed {
+		x, y := p.Box[0], p.Box[1]
+		sh.box, sh.boxed = dml.Rect{X0: x, Y0: y, X1: x + p.Box[2], Y1: y + p.Box[3]}, true
+	}
+	first := len(pg.blocks)
+	if pg.picture(sh, g, p.Rel, p.Attribute, member, icon) && pg.role == roleSlide {
+		pg.add(sh, g, first, false)
+	}
+}
+
+// controls reads the ActiveX controls of the page (p:controls), which
+// follow its shapes, for what each looks like: the picture in it, or the
+// one of its shape in the VML drawing. The fallback of alternate content
+// holds the same controls again, and is read where the choice gives
+// nothing.
+func (pg *page) controls() {
+	s := &pg.s
+	if pg.role.notes() || pg.role.paper() {
+		s.Skip()
+		return
+	}
+	g := group{m: dml.Identity, top: true}
+	choice, mark := -1, 0
+	depth := s.Depth()
+	for pg.next() != xmlscan.EOF && s.Depth() >= depth {
+		if s.Kind() != xmlscan.Start {
+			continue
+		}
+		switch {
+		case s.Is(ns.Pres, "control"):
+			pg.unit++
+			pg.control(&g)
+		case s.Is(ns.MC, "Choice"):
+			choice, mark = pg.yield(), pg.places.Mark()
+		case s.Is(ns.MC, "Fallback"):
+			if choice >= 0 && pg.yield() > choice {
+				s.Skip()
+			} else if choice >= 0 {
+				held := pg.places.Again(mark)
+				for inside := s.Depth(); pg.next() != xmlscan.EOF && s.Depth() >= inside; {
+					if s.Kind() == xmlscan.Start && s.Is(ns.Pres, "control") {
+						pg.unit++
+						pg.control(&g)
+					}
+				}
+				pg.places.Restore(held)
+			}
+			choice = -1
+		}
+	}
+}
+
+// control reads the control whose Start token is current.
+func (pg *page) control(g *group) {
+	s := &pg.s
+	id, _ := s.Attr(ns.Rel, "id")
+	pg.places.Use(pg.rels, id)
+	v, _ := s.Attr(xmlscan.NoSpace, "spid")
+	shape, looks := string(v), false
+	for depth := s.Depth(); pg.next() != xmlscan.EOF && s.Depth() >= depth; {
+		if s.Kind() == xmlscan.Start && s.Is(ns.Pres, "pic") {
+			pg.pic(g, "", false)
+			looks = true
+		}
+	}
+	if !looks && shape != "" {
+		var sh props
+		pg.look(&sh, g, shape, "", false)
+	}
 }
 
 // frame reads a graphic frame (p:graphicFrame): a table, a chart, a
@@ -407,6 +491,7 @@ func (pg *page) frame(g *group) {
 	choice := -1
 	object := false // it holds an OLE object
 	member := ""    // the embedded file it is
+	icon := false   // the slide shows it as an icon
 	shape := ""     // the name of its shape in the VML drawing
 	looks := false  // what it looks like is given with it
 	// A fallback read after its choice holds the same object again: it
@@ -452,10 +537,12 @@ func (pg *page) frame(g *group) {
 			if v, ok := s.Attr(xmlscan.NoSpace, "spid"); ok {
 				shape = string(v)
 			}
+			v, _ := s.Attr(xmlscan.NoSpace, "showAsIcon")
+			icon = isTrue(v)
 		case s.Is(ns.Pres, "pic") && pg.role.notes():
 			s.Skip() // what an object looks like: the object is counted
 		case s.Is(ns.Pres, "pic"):
-			pg.pic(g, member) // what an embedded object looks like on the slide
+			pg.pic(g, member, icon) // what an embedded object looks like on the slide
 			looks = true
 		case s.Is(ns.MC, "Choice"):
 			choice, mark = pg.yield(), pg.places.Mark()
@@ -480,17 +567,5 @@ func (pg *page) frame(g *group) {
 	if !object || looks || shape == "" || pg.role.paper() {
 		return
 	}
-	if p := pg.vmlPicture(shape); p != nil {
-		if outside.Counts(p.Rel) {
-			pg.external++
-		}
-		sh.alt, sh.cleaned, sh.cut = p.Alt, p.Cleaned, p.Cut
-		if p.Hidden {
-			sh.reasons |= gofastcore.DisplayHidden
-		}
-		first := len(pg.blocks)
-		if pg.picture(&sh, g, p.Rel, p.Attribute, member) && pg.role == roleSlide {
-			pg.add(&sh, g, first, false)
-		}
-	}
+	pg.look(&sh, g, shape, member, icon)
 }

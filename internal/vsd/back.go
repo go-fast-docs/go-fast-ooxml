@@ -15,10 +15,16 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
-// backEntry is what a background page puts on every page that has it
-// behind it, read once.
+// backEntry keeps what a background page puts on every page that has it
+// behind it, read once: nil until then.
 type backEntry struct {
-	once     sync.Once
+	mu   sync.Mutex
+	page *backPage
+}
+
+// backPage is what a background page puts on every page that has it behind
+// it.
+type backPage struct {
 	blocks   []gofastcore.Block
 	bytes    int
 	lost     warn.Lost
@@ -35,27 +41,30 @@ type backEntry struct {
 // pages in front of it: its shapes in reading order, their text a header
 // if it starts in the upper half of the background page, a footer if in
 // the lower, and their pictures and shape data as they are. Its own
-// background pages are not in it.
-func (d *drawing) back(index int) *backEntry {
+// background pages are not in it. Once ctx is done what it returns is not all
+// of it, and is not kept.
+func (d *drawing) back(ctx context.Context, index int) *backPage {
 	ref := &d.pages[index]
 	d.mu.Lock()
-	e := d.backs[ref.id]
-	if e == nil {
-		e = &backEntry{}
-		d.backs[ref.id] = e
+	entry := d.backs[ref.id]
+	if entry == nil {
+		entry = &backEntry{}
+		d.backs[ref.id] = entry
 	}
 	d.mu.Unlock()
-	e.once.Do(func() {
-		if ref.target == "" || !d.pkg.Has(ref.target) {
-			return
-		}
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if entry.page != nil {
+		return entry.page
+	}
+	e := &backPage{}
+	if ref.target != "" && d.pkg.Has(ref.target) {
 		// It is read once, whatever page is first to have it behind, and
 		// charged to each page that shows it (e.bytes); what it may hold
 		// is bounded as a page's is, by a budget of the limit on text of
 		// its own, so that where it is cut off does not depend on the
-		// page that reads it. Nor does it stop when that page's context is
-		// done, as what it gives is kept for the pages read after.
-		bp := &page{d: d, ctx: context.Background()}
+		// page that reads it.
+		bp := &page{d: d, ctx: ctx}
 		_, room := gofastcore.WithTextBudgetFor(context.Background(), gofastcore.Limits{MaxTextBytes: d.textLimit}, 0)
 		bp.reset(ref, room)
 		bp.content(ref)
@@ -92,7 +101,12 @@ func (d *drawing) back(index int) *backEntry {
 		e.lost.Merge(&bp.lost)
 		e.drawn = bp.drawn
 		e.damaged, e.unread, e.sawImage, e.external, e.scripts = bp.damaged, bp.unread, bp.sawImage, bp.external, bp.scripts
-	})
+	}
+	if ctx.Err() == nil {
+		d.mu.Lock()
+		entry.page = e
+		d.mu.Unlock()
+	}
 	return e
 }
 
@@ -111,7 +125,7 @@ func (pg *page) background(blocks []gofastcore.Block, ref *pageRef, part *gofast
 			break
 		}
 		seen[b] = true
-		e := d.back(index)
+		e := d.back(pg.ctx, index)
 		pg.held = pg.held || e.cut
 		pg.damaged = append(pg.damaged, e.damaged...)
 		pg.lost.Merge(&e.lost)

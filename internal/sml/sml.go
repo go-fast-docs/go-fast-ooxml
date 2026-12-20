@@ -814,6 +814,7 @@ func (sh *sheet) noteErr(name string, err error) {
 	case err == nil:
 	case errors.Is(err, opc.ErrBudget):
 		sh.budget = true
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 	case errors.Is(err, warn.ErrText):
 		// The text of a shape went over what the document may hold.
 		if sh.cut == "" {
@@ -849,13 +850,13 @@ func (sh *sheet) load(name string, read func(*xmlscan.Scanner)) {
 //
 // The error is opc.ErrBudget if the picture could not be read within the
 // decompression budget.
-func (wb *workbook) image(name string) (*media.Picture, error) {
+func (wb *workbook) image(ctx context.Context, name string) (*media.Picture, error) {
 	wb.mu.Lock()
 	defer wb.mu.Unlock()
 	img, ok := wb.images[name]
 	var err error
 	if !ok {
-		img, err = media.Image(wb.pkg, name, wb.opts.Images)
+		img, err = media.Image(ctx, wb.pkg, name, wb.opts.Images)
 		if err == nil {
 			wb.images[name] = img // one that was cut short is read again
 		}

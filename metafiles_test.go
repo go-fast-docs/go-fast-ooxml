@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"io"
 	"math"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unicode/utf16"
 
@@ -475,6 +477,195 @@ func TestDrawingTextLimit(t *testing.T) {
 			}
 			if js, err = json.Marshal(parts); err != nil || !bytes.Equal(js, first) {
 				t.Fatalf("round %d: in parts, %d workers give another document, %v", round, workers, err)
+			}
+		}
+	}
+}
+
+// TestObjectShownAsIcon: where the document says that an embedded file is
+// shown as an icon, the text in its picture is a label, which the file does not
+// have: it is given though the file is read.
+func TestObjectShownAsIcon(t *testing.T) {
+	const sheetType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	inner := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "Inner", Data: xlRow(1, xlStr("A1", "inner"))}).Bytes()
+	files := func(p *ooxmltest.Package, dir, source, up string) []byte {
+		p.AddBytes(dir+"/media/image9.emf", "image/x-emf", emf(nil, false, "label")).AddBytes(dir+"/embeddings/sheet1.xlsx", sheetType, inner)
+		p.Rel(source, ooxmltest.RelPackage, up+"embeddings/sheet1.xlsx")
+		return p.Bytes()
+	}
+	slides := func(attr, spid, look string) []byte {
+		p := ooxmltest.Pptx(ooxmltest.Slide{Shapes: frame(2, 10, 10, 100, 50, "http://schemas.openxmlformats.org/presentationml/2006/ole",
+			`<p:oleObj name="Sheet"`+attr+spid+` r:id="rId4" progId="Excel.Sheet.12"><p:embed/>`+look+`</p:oleObj>`)})
+		const slide = "ppt/slides/slide1.xml"
+		vmlDrawing(t, p, "ppt", slide, `<v:shape id="_x0000_s7"><v:imagedata o:relid="rId3"/></v:shape>`)
+		p.Rel(slide, ooxmltest.RelImage, "../media/image9.emf")
+		p.Rel("ppt/drawings/vmlDrawing1.vml", ooxmltest.RelImage, "../media/image9.emf")
+		return files(p, "ppt", slide, "../")
+	}
+	sheet := func(attr string) []byte {
+		p := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1, xlStr("A1", "Paris")), Extra: `<legacyDrawing r:id="rId1"/><oleObjects><oleObject progId="Excel.Sheet.12"` + attr + ` shapeId="1025" r:id="rId2"/></oleObjects>`})
+		vmlDrawing(t, p, "xl", firstSheet, `<v:shape id="_x0000_s1025"><v:imagedata o:relid="rId3"/><x:ClientData ObjectType="Pict"><x:Anchor>1, 0, 1, 0, 2, 0, 2, 0</x:Anchor></x:ClientData></v:shape>`)
+		p.Rel("xl/drawings/vmlDrawing1.vml", ooxmltest.RelImage, "../media/image9.emf")
+		return files(p, "xl", firstSheet, "../")
+	}
+	word := func(object string) []byte {
+		p := ooxmltest.Docx(`<w:p><w:r><w:object><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="_x0000_i1025"><v:imagedata r:id="rId1"/></v:shape>` + object + `</w:object></w:r></w:p>`)
+		p.Rel("word/document.xml", ooxmltest.RelImage, "media/image9.emf")
+		return files(p, "word", "word/document.xml", "")
+	}
+	ole := func(aspect string) string {
+		return `<o:OLEObject xmlns:o="urn:schemas-microsoft-com:office:office" Type="Embed" ProgID="Excel.Sheet.12" ShapeID="_x0000_i1025" DrawAspect="` + aspect + `" r:id="rId2"/>`
+	}
+	child, reads := reader(t)
+	for _, c := range []struct {
+		name       string
+		icon, look []byte
+	}{
+		{"slide", slides(` showAsIcon="1"`, "", slidePicture(9, "rId3", "")), slides(` showAsIcon="0"`, "", slidePicture(9, "rId3", ""))},
+		{"slide, VML", slides(` showAsIcon="1"`, ` spid="_x0000_s7"`, ""), slides("", ` spid="_x0000_s7"`, "")},
+		{"sheet", sheet(` dvAspect="DVASPECT_ICON"`), sheet(` dvAspect="DVASPECT_CONTENT"`)},
+		{"word", word(ole("Icon")), word(ole("Content"))},
+		{"word, objectEmbed", word(`<w:objectEmbed w:drawAspect="icon" r:id="rId2" w:progId="Excel.Sheet.12"/>`), word(`<w:objectEmbed w:drawAspect="content" r:id="rId2" w:progId="Excel.Sheet.12"/>`)},
+	} {
+		opts := gofastcore.Options{Child: child, ChildReads: reads}
+		if got := drawnLines(extractWith(t, c.icon, opts)); !strings.Contains(got, `"label" of`) || !strings.Contains(got, "child 1") {
+			t.Errorf("%s, as an icon:\n%s", c.name, got)
+		}
+		if got := drawnLines(extractWith(t, c.look, opts)); strings.Contains(got, `"label" of`) || !strings.Contains(got, "child 1") {
+			t.Errorf("%s, as its content:\n%s", c.name, got)
+		}
+	}
+}
+
+// doneAt is a context that is done once it has been asked n times.
+type doneAt struct {
+	context.Context
+	n, asked atomic.Int64
+}
+
+func (c *doneAt) Err() error {
+	if c.asked.Add(1) > c.n.Load() {
+		return context.Canceled
+	}
+	return nil
+}
+
+// TestDrawingStopped: a context that ends while a drawing is read ends the
+// reading with its error, and what a File has read by then is not kept as if it
+// were all: its next reading gives what the first of another gives.
+func TestDrawingStopped(t *testing.T) {
+	look := emf(nil, false, strings.Repeat("label ", 40000))
+	deck := ooxmltest.Pptx(ooxmltest.Slide{Shapes: slidePicture(2, "rId2", "")}, ooxmltest.Slide{})
+	deck.Layout("", slidePicture(2, "rId2", ""), "")
+	deck.Rel("ppt/slides/slide1.xml", ooxmltest.RelImage, "../media/image1.emf")
+	deck.Rel("ppt/slideLayouts/slideLayout1.xml", ooxmltest.RelImage, "../media/image2.emf")
+	const foreign = `<Shape ID="1" Type="Foreign"><Cell N="PinX" V="2"/><Cell N="PinY" V="5"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><ForeignData ForeignType="EnhMetaFile"><Rel r:id="pic1"/></ForeignData></Shape>`
+	drawing := ooxmltest.Visio{Pages: []ooxmltest.VisioPage{{Name: "P", Back: "1"}, {Name: "B", Background: true, Shapes: foreign}}}.Package()
+	drawing.RelID("visio/pages/page2.xml", "pic1", ooxmltest.RelImage, "../media/image1.emf")
+	book := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1, xlStr("A1", "Paris")), Extra: `<legacyDrawing r:id="rId1"/>`})
+	vmlDrawing(t, book, "xl", firstSheet, `<v:shape id="_x0000_s1025"><v:imagedata o:relid="rId3"/></v:shape>`)
+	book.Rel("xl/drawings/vmlDrawing1.vml", ooxmltest.RelImage, "../media/image3.emf")
+	word := ooxmltest.Docx(wordPicture("rId1", ""))
+	word.Rel("word/document.xml", ooxmltest.RelImage, "media/image1.emf")
+	for _, c := range []struct {
+		name   string
+		pkg    *ooxmltest.Package
+		images []string
+		notes  int
+	}{
+		{"slides", deck, []string{"ppt/media/image1.emf", "ppt/media/image2.emf"}, 2},
+		{"drawing", drawing, []string{"visio/media/image1.emf"}, 1},
+		{"sheet", book, []string{"xl/media/image3.emf"}, 1},
+		{"word", word, []string{"word/media/image1.emf"}, 1},
+	} {
+		for _, name := range c.images {
+			c.pkg.AddBytes(name, "image/x-emf", look)
+		}
+		data := c.pkg.Bytes()
+		opts := gofastcore.Options{Images: gofastcore.ImagesNone, Workers: 1}
+		want := extractWith(t, data, opts)
+		if got := strings.Count(drawnLines(want), " of "); got != c.notes {
+			t.Fatalf("%s: %d notes, want %d", c.name, got, c.notes)
+		}
+		whole, err := json.Marshal(want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := &doneAt{Context: t.Context()}
+		ctx.n.Store(math.MaxInt64)
+		if _, err := gofastooxml.Extract(ctx, bytes.NewReader(data), int64(len(data)), &opts); err != nil {
+			t.Fatal(err)
+		}
+		all := ctx.asked.Load()
+		for n := int64(0); n < all; n += max(all/60, 1) {
+			ctx := &doneAt{Context: t.Context()}
+			ctx.n.Store(n)
+			if doc, err := gofastooxml.Extract(ctx, bytes.NewReader(data), int64(len(data)), &opts); doc != nil || !errors.Is(err, context.Canceled) {
+				t.Fatalf("%s, ended after %d of %d: %v", c.name, n, all, err)
+			}
+			f, err := gofastooxml.OpenBytes(data, &opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx = &doneAt{Context: t.Context()}
+			ctx.n.Store(n)
+			f.Document(ctx)
+			doc, err := f.Document(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if js, err := json.Marshal(doc); err != nil || !bytes.Equal(js, whole) {
+				t.Fatalf("%s, after a reading that ended after %d of %d: another document, %v", c.name, n, all, err)
+			}
+		}
+	}
+}
+
+// TestDrawingTextHeld: the text of drawings that is held until it is known
+// where it goes is within the text the document may hold, also where none of it
+// is given: here each drawing is the look of a file that is read. The document
+// is the same with any number of workers.
+func TestDrawingTextHeld(t *testing.T) {
+	const n = 30
+	const sheetType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	inner := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "Inner", Data: xlRow(1, xlStr("A1", "inner"))}).Bytes()
+	for _, last := range []string{"", "the last is shown as it is"} {
+		var slides []ooxmltest.Slide
+		for i := range n {
+			look := `<p:oleObj name="Sheet" r:id="rId3" progId="Excel.Sheet.12"><p:embed/>` + slidePicture(9, "rId2", "") + `</p:oleObj>`
+			s := ooxmltest.Slide{Shapes: frame(2, 10, 10, 100, 50, "http://schemas.openxmlformats.org/presentationml/2006/ole", look)}
+			if i == n-1 && last != "" {
+				s.Shapes = slidePicture(9, "rId2", "")
+			}
+			slides = append(slides, s)
+		}
+		deck := ooxmltest.Pptx(slides...)
+		for i := range n {
+			deck.AddBytes(fmt.Sprintf("ppt/media/image%d.emf", i+1), "image/x-emf", emf(nil, false, strings.Repeat("label ", 1000)))
+			deck.AddBytes(fmt.Sprintf("ppt/embeddings/sheet%d.xlsx", i+1), sheetType, inner)
+			s := fmt.Sprintf("ppt/slides/slide%d.xml", i+1)
+			deck.Rel(s, ooxmltest.RelImage, fmt.Sprintf("../media/image%d.emf", i+1))
+			deck.Rel(s, ooxmltest.RelPackage, fmt.Sprintf("../embeddings/sheet%d.xlsx", i+1))
+		}
+		data := deck.Bytes()
+		child, reads := reader(t)
+		var first []byte
+		for _, workers := range []int{1, 2, 8, 8} {
+			opts := gofastcore.Options{Images: gofastcore.ImagesNone, Workers: workers, Child: child, ChildReads: reads, Limits: gofastcore.Limits{MaxTextBytes: 60 << 10}}
+			doc := extractWith(t, data, opts)
+			js, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first == nil {
+				first = js
+			}
+			if !bytes.Equal(js, first) {
+				t.Errorf("%d workers give another document", workers)
+			}
+			left := strings.Contains(string(js), "the text of 1 drawing (WMF or EMF) is left out")
+			if left != (last != "") || strings.Contains(string(js), "label") {
+				t.Errorf("%q, %d workers: text is said to be left out: %v", last, workers, left)
 			}
 		}
 	}

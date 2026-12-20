@@ -291,7 +291,7 @@ func (e *Extractor) openInput(ctx context.Context, r *input, size int64, opts *g
 			return nil, err
 		}
 	}
-	sess, err := f.open(true)
+	sess, err := f.open(ctx, true)
 	if err != nil {
 		if f.over {
 			// The document this one is embedded in, if it is, is told that
@@ -325,7 +325,7 @@ func (f *File) refused(first bool, err error) error {
 // is the opening of the File, which keeps what is found out about the
 // document; a later opening goes through the same steps, so that it
 // meets every limit where the first did.
-func (f *File) open(first bool) (*session, error) {
+func (f *File) open(ctx context.Context, first bool) (*session, error) {
 	opts := &f.opts
 	members := int(gofastcore.ResolveLimit(int64(f.e.MaxArchiveMembers), DefaultMaxArchiveMembers))
 	decoded := gofastcore.ResolveLimit(opts.Limits.MaxDecodedBytes, DefaultMaxDecodedBytes)
@@ -424,9 +424,13 @@ func (f *File) open(first bool) (*session, error) {
 			Stencil:  strings.HasPrefix(mime, "application/vnd.ms-visio.stencil"),
 		})
 	default:
-		sess.src = pml.Open(pkg, main, opts, pml.Config{
+		sess.src = pml.Open(ctx, pkg, main, opts, pml.Config{
 			MaxCells: gofastcore.ResolveLimit(f.e.MaxCells, DefaultMaxCells),
+			Size:     f.size,
 		})
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err // what was read then is not all there is
 	}
 	return sess, nil
 }
@@ -507,7 +511,7 @@ func (f *File) acquire(ctx context.Context, how sharing) (sess *session, used bo
 	if !usable || how != shared && sess.users > 0 || how == unused && sess.used {
 		if n := len(f.spare); n > 0 && how != unused {
 			sess, f.spare = f.spare[n-1], f.spare[:n-1]
-		} else if sess, err = f.open(false); err != nil {
+		} else if sess, err = f.open(ctx, false); err != nil {
 			return nil, false, f.r.explain(ctx, err)
 		}
 		if !usable {
@@ -597,7 +601,7 @@ func (f *File) disturbed(sess *session) bool {
 // the parts of tallies are read: sess, which the caller uses, if no other
 // pass does, else a new one. What the parts took of the decompression
 // budget, cost, is gone from it. done gives it back.
-func (f *File) apart(sess *session, tallies []*unit.Tally, cost int64) (_ *session, done func()) {
+func (f *File) apart(ctx context.Context, sess *session, tallies []*unit.Tally, cost int64) (_ *session, done func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	own, was := sess, sess.alone
@@ -605,7 +609,7 @@ func (f *File) apart(sess *session, tallies []*unit.Tally, cost int64) (_ *sessi
 		if !slices.ContainsFunc(tallies, func(t *unit.Tally) bool { return len(t.Rels) > 0 }) {
 			return sess, func() {} // nothing will be read
 		}
-		fresh, err := f.open(false)
+		fresh, err := f.open(ctx, false)
 		if err != nil {
 			return sess, func() {} // the file can no longer be read, which reading them says
 		}
@@ -772,7 +776,7 @@ func (f *File) pass(ctx context.Context, selected []int, window int, document bo
 				return sess, 0, err
 			}
 			order.part(ctx, sess.pkg, res)
-			limited = limited || res.Limited || sess.src.Limited() || f.spent(sess)
+			limited = limited || res.Limited || sess.src.Limited() || f.spent(sess) || text.HeldOver()
 			if limited {
 				f.spoil(sess)
 				if f.disturbed(sess) || document && before || outer != nil && !outer.inOrder {
@@ -852,14 +856,14 @@ func (f *File) pass(ctx context.Context, selected []int, window int, document bo
 			finish()
 			return sess, 0, err
 		}
-		if limited.Load() || first.givenUp.Load() || sess.src.Limited() || f.spent(sess) {
+		if limited.Load() || first.givenUp.Load() || sess.src.Limited() || f.spent(sess) || text.HeldOver() {
 			finish()
 			f.spoil(sess)
 			return again()
 		}
 		res := results[k]
 		results[k] = nil // handed on: not held here
-		if order.part(ctx, sess.pkg, res); res.Limited || f.spent(sess) {
+		if order.part(ctx, sess.pkg, res); res.Limited || f.spent(sess) || text.HeldOver() {
 			finish()
 			f.spoil(sess)
 			return again()
@@ -896,7 +900,7 @@ func (o *ordered) part(ctx context.Context, pkg *opc.Package, res *unit.Result) 
 // and hands on those after the first handed, which were handed on
 // before.
 func (f *File) inOrder(ctx context.Context, selected []int, handed int, pictures *picture.Delivery, yield func(index int, res *unit.Result) bool) (*session, error) {
-	sess, err := f.open(false)
+	sess, err := f.open(ctx, false)
 	if err != nil {
 		return nil, f.r.explain(ctx, err)
 	}
@@ -1038,7 +1042,7 @@ func (f *File) known() (*session, []int, []*unit.Tally) {
 // that the decompression budget ran out while one was read. cost is what
 // the parts took of that budget.
 func (f *File) embedded(ctx context.Context, sess *session, tallies []*unit.Tally, cost int64) (out []*gofastcore.Document, past int, over bool) {
-	sess, done := f.apart(sess, tallies, cost)
+	sess, done := f.apart(ctx, sess, tallies, cost)
 	defer done()
 	seen := map[string]bool{}
 	limited := false

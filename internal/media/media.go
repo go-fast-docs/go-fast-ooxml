@@ -15,6 +15,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/cfb"
@@ -66,12 +67,12 @@ func (p *Picture) Place(marks *picture.Marks, b *gofastcore.Block, c picture.Cut
 // Image describes the picture in the named part: its name in the archive,
 // its type, its size in pixels where the format is one the standard
 // library can read a header of, and with ImagesData its bytes as stored.
-// A drawing of Windows is read whole whatever mode is, for the text in it:
-// that takes less time than its decompression, and as little as this does it
-// look at a context.
-// The error is opc.ErrBudget if the decompression budget ran out, and nil
-// otherwise: a picture that cannot be read is still named.
-func Image(pkg *opc.Package, name string, mode gofastcore.ImageMode) (*Picture, error) {
+// A drawing of Windows is read whole whatever mode is, for the text in it,
+// which is held against the text budget that ctx carries (metafile.Read).
+// The error is opc.ErrBudget if the decompression budget ran out, that of ctx
+// if it is done, and nil otherwise: a picture that cannot be read is still
+// named. What comes with an error is not all there is, and is not kept.
+func Image(ctx context.Context, pkg *opc.Package, name string, mode gofastcore.ImageMode) (*Picture, error) {
 	img := &Picture{Image: gofastcore.Image{ID: pkg.Label(pkg.Written(name)), MIME: pkg.Label(pkg.ContentType(name))}}
 	if !pkg.Has(name) {
 		return img, nil
@@ -82,15 +83,29 @@ func Image(pkg *opc.Package, name string, mode gofastcore.ImageMode) (*Picture, 
 	}
 	defer rc.Close()
 	if drawing := IsDrawing(pkg, name); drawing || mode == gofastcore.ImagesData {
-		data, err := io.ReadAll(rc)
+		buf := memory.Get().(*bytes.Buffer)
+		defer func() {
+			if buf.Cap() <= maxKept {
+				buf.Reset()
+				memory.Put(buf)
+			}
+		}()
+		buf.Grow(int(min(max(pkg.Size(name), 0), maxKept/2)) + bytes.MinRead)
+		_, err := buf.ReadFrom(&stopping{ctx, rc})
+		if ended := ctx.Err(); ended != nil {
+			return img, ended
+		}
 		if err != nil {
 			return img, budget(err)
 		}
+		data := buf.Bytes()
 		if drawing {
-			img.Info, _ = metafile.Read(context.Background(), data)
+			if img.Info, err = metafile.Read(ctx, data); err != nil && ctx.Err() != nil {
+				return img, ctx.Err()
+			}
 		}
 		if mode == gofastcore.ImagesData {
-			img.Data = data
+			img.Data = bytes.Clone(data)
 		}
 		if cfg, format, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
 			img.Width, img.Height, img.Format = cfg.Width, cfg.Height, picture.Format(format, cfg)
@@ -108,6 +123,25 @@ func Image(pkg *opc.Package, name string, mode gofastcore.ImageMode) (*Picture, 
 		return img, opc.ErrBudget
 	}
 	return img, nil
+}
+
+// memory is what pictures are decompressed into, used again by the next.
+// No more than maxKept bytes of one are kept for it.
+var memory = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+const maxKept = 4 << 20
+
+// stopping is r until ctx is done.
+type stopping struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (s *stopping) Read(b []byte) (int, error) {
+	if err := s.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return s.r.Read(b)
 }
 
 func budget(err error) error {

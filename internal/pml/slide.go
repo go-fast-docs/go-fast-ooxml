@@ -40,6 +40,8 @@ func (pg *page) index(rels []opc.Rel) {
 // slide reads one slide into a part.
 func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result {
 	p := pg.p
+	pg.ctx = ctx
+	defer func() { pg.ctx = nil }()
 	res := &unit.Result{Marks: &p.marks}
 	part := &res.Part
 	part.Kind, part.Number, part.Width, part.Height = gofastcore.PartSlide, index+1, p.width, p.height
@@ -77,7 +79,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 			switch {
 			case rel.External:
 			case ns.IsRel(rel.Type, ns.RelSlideLayout) && pg.parent == nil:
-				pg.parent = p.sheet(rel.Target, false)
+				pg.parent = p.sheet(ctx, rel.Target, false)
 			case ns.IsRel(rel.Type, ns.RelNotesSlide) && notes == "":
 				notes = rel.Target
 			case ns.IsRel(rel.Type, ns.RelComments):
@@ -876,7 +878,7 @@ func (p *presentation) readPaper(which int) (blocks []gofastcore.Block, from []i
 		if name == "" || !p.pkg.Has(name) {
 			return
 		}
-		pg := &page{p: p}
+		pg := &page{p: p, ctx: p.opening}
 		var s xmlscan.Scanner
 		rels, err := p.pkg.RelsWith(name, &s)
 		p.note(opc.RelsName(name), err)

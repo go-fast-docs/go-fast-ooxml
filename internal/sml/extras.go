@@ -522,6 +522,7 @@ type look struct {
 	row, col int32
 	unseen   bool
 	object   string // the member of the embedded file it shows, "" for none
+	icon     bool   // as an icon
 }
 
 // picture adds the block of a picture of a drawing at a cell: alt is its
@@ -534,7 +535,7 @@ func (sh *sheet) picture(out []placed, rel opc.Rel, alt, attribute string, clean
 	l = look{row: row, col: col, unseen: unseen}
 	if !rel.External && (!none || media.IsDrawing(sh.wb.pkg, rel.Target)) {
 		var err error
-		l.found, err = sh.wb.image(rel.Target)
+		l.found, err = sh.wb.image(sh.ctx, rel.Target)
 		sh.noteErr(rel.Target, err)
 	}
 	var b gofastcore.Block
@@ -578,7 +579,7 @@ func (sh *sheet) picture(out []placed, rel opc.Rel, alt, attribute string, clean
 	if unseen {
 		b.SetDisplayWhole(gofastcore.DisplayHidden)
 	}
-	b.Loc.Range = cellName(row, col)
+	b.Loc.Range = placeName(row, col)
 	out = append(out, placed{row: row, col: col, block: b})
 	l.at = len(out)
 	return out, l, true
@@ -599,14 +600,14 @@ func (sh *sheet) place(out []placed, l look, c picture.Cut) []placed {
 			b.Attrs, sh.linked = map[string]string{media.ObjectAttr: l.object}, true
 		}
 	} else {
-		b.Loc.Range = cellName(l.row, l.col)
+		b.Loc.Range = placeName(l.row, l.col)
 		if l.unseen {
 			b.Display = gofastcore.DisplayHidden
 		}
 	}
 	text, drawn := l.found.Place(&sh.wb.marks, b, c, 0)
 	sh.drawn.Add(l.found.ID, l.found.Info)
-	if drawn && (l.object == "" || l.found.Info.Icon || !sh.wb.objects.Reads(sh.wb.pkg, sh.wb.opts, l.object)) {
+	if drawn && (l.object == "" || l.icon || l.found.Info.Icon || !sh.wb.objects.Reads(sh.wb.pkg, sh.wb.opts, l.object)) {
 		out = slices.Insert(out, l.at, placed{row: l.row, col: l.col, block: text})
 	}
 	return out
@@ -630,6 +631,9 @@ func (sh *sheet) vmlDrawing(target string, out []placed) ([]placed, bool) {
 			places.Use(rels, []byte(p.Rel.ID))
 			saw = saw || sh.wb.opts.Images == gofastcore.ImagesNone
 			row, col := int32(min(p.Row, maxRows-1)), int32(min(p.Col, maxCols-1))
+			if !p.Anchored {
+				row, col = maxRows, 0 // the drawing says no cell: after all that has one
+			}
 			var l look
 			var room bool
 			if out, l, room = sh.picture(out, p.Rel, p.Alt, p.Attribute, p.Cleaned, "", p.Hidden, row, col); !room {
@@ -641,7 +645,8 @@ func (sh *sheet) vmlDrawing(target string, out []placed) ([]placed, bool) {
 			if name == "" {
 				name = p.ID
 			}
-			l.object = sh.looks[name[strings.LastIndexByte(name, 's')+1:]]
+			of := sh.looks[name[strings.LastIndexByte(name, 's')+1:]]
+			l.object, l.icon = of.object, of.icon
 			out = sh.place(out, l, p.Cut)
 		})
 	})

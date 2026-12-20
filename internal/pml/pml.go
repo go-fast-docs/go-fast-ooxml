@@ -34,6 +34,9 @@ type Config struct {
 	// MaxCells bounds the table cells kept from a presentation, all
 	// slides together.
 	MaxCells int64
+	// Size is the size of the file in bytes, which the limit on text
+	// grows with where the caller set none (gofastcore.Limits.TextLimit).
+	Size int64
 }
 
 // scanOptions give elements nested deeper than the scanner's bound as
@@ -65,6 +68,10 @@ type presentation struct {
 	storing bool
 
 	maxCells int64
+	// opening is the context of what is read at Open, with a text budget
+	// of its own, as none of the slides has one yet; once Open returns it
+	// is never done.
+	opening context.Context
 	*shared
 }
 
@@ -82,6 +89,8 @@ type shared struct {
 	themes  map[string]*themeEntry
 	images  map[string]*media.Picture
 	objects media.Objects
+	vmlMu   sync.Mutex // not held with mu
+	vml     map[string]vmlShapes
 	marks   picture.Marks // the pictures shown turned or mirrored
 
 	// What the notes master [0] and the handout master [1] put on every
@@ -131,6 +140,46 @@ func newShared(cells int64) *shared {
 type themeEntry struct {
 	once   sync.Once
 	scheme *theme.Scheme
+}
+
+// vmlShapes are the pictures of a VML drawing by the names of their shapes.
+type vmlShapes map[string]*media.VMLPicture
+
+// vmlShapes returns the pictures of the VML drawing in the named part, which
+// any number of slides can name: it is read once. What is kept of it counts
+// as decompressed. The error is of its relationships.
+func (p *presentation) vmlShapes(name string) (vmlShapes, error) {
+	p.vmlMu.Lock()
+	defer p.vmlMu.Unlock()
+	if v, ok := p.vml[name]; ok {
+		return v, nil
+	}
+	rels, err := media.VMLRels(p.pkg, name)
+	v := vmlShapes{}
+	if rels != nil {
+		p.load(name, func(s *xmlscan.Scanner) {
+			media.VMLPictures(s, rels, func(c *media.VMLPicture) {
+				kept := *c
+				for _, id := range [2]string{c.Shape, c.ID} {
+					if id == "" || v[id] != nil {
+						continue
+					}
+					if !p.pkg.Charge(int64(512 + len(id) + len(c.Alt))) {
+						s.Abort(opc.ErrBudget)
+						return
+					}
+					v[id] = &kept
+				}
+			})
+		})
+	}
+	if err == nil {
+		if p.vml == nil {
+			p.vml = map[string]vmlShapes{}
+		}
+		p.vml[name] = v
+	}
+	return v, err
 }
 
 // note records a failure to read a part that slides share.
@@ -189,13 +238,13 @@ func (p *presentation) theme(name string) *theme.Scheme {
 //
 // The error is opc.ErrBudget if the picture could not be read within the
 // decompression budget.
-func (p *presentation) image(name string) (*media.Picture, error) {
+func (p *presentation) image(ctx context.Context, name string) (*media.Picture, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	img, ok := p.images[name]
 	var err error
 	if !ok {
-		img, err = media.Image(p.pkg, name, p.opts.Images)
+		img, err = media.Image(ctx, p.pkg, name, p.opts.Images)
 		if err == nil {
 			p.images[name] = img // one that was cut short is read again
 		}
@@ -260,8 +309,9 @@ func (d *Deck) Outline() []gofastcore.OutlineItem { return d.outline }
 // Open reads the presentation in main. It does not fail: what could not
 // be read is reported by Summary, and a presentation with no slides has
 // one part that says so.
-func Open(pkg *opc.Package, main string, opts *gofastcore.Options, cfg Config) *Deck {
+func Open(ctx context.Context, pkg *opc.Package, main string, opts *gofastcore.Options, cfg Config) *Deck {
 	p := &presentation{pkg: pkg, opts: opts, first: 1, maxCells: cfg.MaxCells, shared: newShared(cfg.MaxCells)}
+	p.opening, _ = gofastcore.WithTextBudgetFor(ctx, opts.Limits, cfg.Size)
 	d := &Deck{p: p}
 	d.pages.New = func() any { return &page{p: p} }
 
@@ -350,6 +400,7 @@ func Open(pkg *opc.Package, main string, opts *gofastcore.Options, cfg Config) *
 		}
 	}
 	d.readSheets()
+	p.opening = context.WithoutCancel(ctx)
 	d.after = pkg.Budget()
 	return d
 }
@@ -380,7 +431,7 @@ func (d *Deck) readSheets() {
 			case rel.External:
 			case ns.IsRel(rel.Type, ns.RelSlideLayout) && !layout:
 				layout = true
-				p.sheet(rel.Target, false)
+				p.sheet(p.opening, rel.Target, false)
 			case ns.IsRel(rel.Type, ns.RelNotesSlide) && notesPage == "":
 				notesPage = rel.Target
 			}
@@ -469,7 +520,7 @@ func (d *Deck) readUnused() {
 			continue
 		}
 		if !used["master:"+m] {
-			l := p.sheet(m, true)
+			l := p.sheet(p.opening, m, true)
 			name := l.title
 			if name == "" && l.theme != nil {
 				name = l.theme.Name
@@ -487,7 +538,7 @@ func (d *Deck) readUnused() {
 				break
 			}
 			used[rel.Target] = true // a layout listed twice is read once
-			l := p.sheet(rel.Target, false)
+			l := p.sheet(p.opening, rel.Target, false)
 			give(l, l.title)
 		}
 	}

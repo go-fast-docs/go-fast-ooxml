@@ -219,7 +219,7 @@ type layout struct {
 
 // sheet returns the layout or master in the named part, reading it the
 // first time it is asked for.
-func (p *presentation) sheet(name string, master bool) *layout {
+func (p *presentation) sheet(ctx context.Context, name string, master bool) *layout {
 	key := name
 	if master {
 		key = "master:" + name // a part may be named as both by a damaged file
@@ -233,7 +233,7 @@ func (p *presentation) sheet(name string, master bool) *layout {
 	// Read outside the lock: two slides may read the same layout at
 	// once, and get the same result; the first to finish is kept.
 	l = &layout{name: name, cmap: dml.DefaultMap, show: true}
-	pg := &page{p: p}
+	pg := &page{p: p, ctx: ctx}
 	var s xmlscan.Scanner
 	rels, err := p.pkg.RelsWith(name, &s)
 	p.note(opc.RelsName(name), err)
@@ -243,13 +243,16 @@ func (p *presentation) sheet(name string, master bool) *layout {
 		case master && ns.IsRel(rel.Type, ns.RelTheme) && l.theme == nil:
 			l.theme = p.theme(rel.Target)
 		case !master && ns.IsRel(rel.Type, ns.RelSlideMaster) && l.master == nil:
-			l.master = p.sheet(rel.Target, true)
+			l.master = p.sheet(ctx, rel.Target, true)
 		}
 	}
 	if l.master != nil {
 		l.theme, l.cmap = l.master.theme, l.master.cmap
 	}
 	pg.sheet(l, rels, master)
+	if ctx.Err() != nil {
+		return l // its pictures may be read in part: not kept for other passes
+	}
 	p.mu.Lock()
 	if kept := p.sheets[key]; kept != nil {
 		l = kept
@@ -330,6 +333,7 @@ type shape struct {
 // with it, so its buffers are reused.
 type page struct {
 	p    *presentation
+	ctx  context.Context // of the reading of the page
 	role role
 	name string
 	s    xmlscan.Scanner
@@ -406,9 +410,9 @@ type page struct {
 	// has a header [0] and a footer [1] of its own, in place of the notes
 	// master's.
 	ownHF [2]bool
-	// vml has the pictures of the page's VML drawing by the names of
-	// their shapes, nil until one is asked for (vmlPicture).
-	vml map[string]*media.VMLPicture
+	// vml has the pictures of the page's VML drawings, nil until one is
+	// asked for (vmlPicture).
+	vml []vmlShapes
 	// drawn is what there is to say of the drawings of Windows read, and
 	// linked says that a picture is the look of an embedded file. Both are
 	// of all that is read for a slide.
@@ -683,6 +687,8 @@ func (pg *page) part() {
 			case s.Is(ns.Pres, "spTree"):
 				g := group{m: dml.Identity, top: true}
 				pg.items(&g)
+			case s.Is(ns.Pres, "controls"):
+				pg.controls()
 			case s.Is(ns.Draw, "overrideClrMapping"):
 				m := dml.ReadColorMap(s)
 				pg.found = &m
@@ -756,7 +762,7 @@ func (pg *page) items(g *group) {
 		case s.Is(ns.Pres, "sp"):
 			pg.sp(g)
 		case s.Is(ns.Pres, "pic"):
-			pg.pic(g, "")
+			pg.pic(g, "", false)
 		case s.Is(ns.Pres, "graphicFrame"):
 			pg.frame(g)
 		case (s.Is(ns.Pres, "grpSp") || s.Is(ns.MC, "AlternateContent")) && s.Depth() > warn.MaxGroupDepth:
@@ -853,7 +859,7 @@ func (pg *page) flat(g *group) {
 		case s.Is(ns.Pres, "sp"):
 			pg.sp(&in)
 		case s.Is(ns.Pres, "pic"):
-			pg.pic(&in, "")
+			pg.pic(&in, "", false)
 		case s.Is(ns.Pres, "graphicFrame"):
 			pg.frame(&in)
 		case s.Is(ns.Pres, "grpSp"), s.Is(ns.MC, "AlternateContent"):

@@ -317,6 +317,7 @@ func (pg *page) fail(name string, err error) {
 	case err == nil:
 	case errors.Is(err, opc.ErrBudget):
 		pg.d.exceeded.Store(true)
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 	default:
 		pg.damaged = append(pg.damaged, name)
 	}
@@ -703,7 +704,7 @@ func (pg *page) picture(v view, box dml.Rect, boxed bool) {
 		pg.sawImage = true
 		return
 	}
-	img, err := pg.d.image(rel.Target)
+	img, err := pg.d.image(pg.ctx, rel.Target)
 	if err != nil {
 		pg.fail(rel.Target, err)
 		return
@@ -742,13 +743,13 @@ func (pg *page) picture(v view, box dml.Rect, boxed bool) {
 }
 
 // image describes the picture in the named part, read once.
-func (d *drawing) image(name string) (*media.Picture, error) {
+func (d *drawing) image(ctx context.Context, name string) (*media.Picture, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	img, ok := d.images[name]
 	var err error
 	if !ok {
-		img, err = media.Image(d.pkg, name, d.opts.Images)
+		img, err = media.Image(ctx, d.pkg, name, d.opts.Images)
 		if err == nil {
 			d.images[name] = img
 		}

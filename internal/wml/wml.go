@@ -409,6 +409,7 @@ func (r *reader) noteErr(name string, err error) {
 	case err == nil:
 	case errors.Is(err, opc.ErrBudget):
 		r.budget = true
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 	case errors.Is(err, warn.ErrText):
 		r.textCut = true
 	default:
@@ -713,7 +714,7 @@ func (r *reader) image(name string) *media.Picture {
 		img = &media.Picture{Image: gofastcore.Image{ID: r.pkg.Label(r.pkg.Written(name)), MIME: r.pkg.Label(r.pkg.ContentType(name))}}
 	} else {
 		var err error
-		img, err = media.Image(r.pkg, name, r.opts.Images)
+		img, err = media.Image(r.ctx, r.pkg, name, r.opts.Images)
 		r.noteErr(name, err)
 	}
 	r.images[name] = img

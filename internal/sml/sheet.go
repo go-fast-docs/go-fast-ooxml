@@ -87,7 +87,7 @@ type sheet struct {
 	legacy       string // its VML drawing
 	// looks has the embedded files of the sheet by the number of the
 	// shape in the VML drawing that shows what each looks like.
-	looks    map[string]string
+	looks    map[string]looked
 	drawn    metafile.Remarks // what there is to say of the drawings of Windows shown
 	linked   bool             // a picture is the look of an embedded file
 	controls []control        // the form controls the sheet names
@@ -348,14 +348,21 @@ func (sh *sheet) read() {
 	}
 }
 
+// looked is the embedded file that a shape shows, the member it is, and
+// whether the sheet says that it shows it as an icon.
+type looked struct {
+	object string
+	icon   bool
+}
+
 // look keeps which file the object of a shape embeds, by the ID of its
 // relationship.
-func (sh *sheet) look(shape string, id []byte) {
+func (sh *sheet) look(shape string, id []byte, icon bool) {
 	if rel, ok := sh.rels[string(id)]; ok && !rel.External && shape != "" {
 		if sh.looks == nil {
-			sh.looks = map[string]string{}
+			sh.looks = map[string]looked{}
 		}
-		sh.looks[shape] = rel.Target
+		sh.looks[shape] = looked{rel.Target, icon}
 	}
 }
 
@@ -394,7 +401,8 @@ func (sh *sheet) objects() {
 			sh.places.Use(sh.rels, id)
 			object = s.Depth()
 			shape, _ := s.Attr(xmlscan.NoSpace, "shapeId")
-			sh.look(string(shape), id)
+			aspect, _ := s.Attr(xmlscan.NoSpace, "dvAspect")
+			sh.look(string(shape), id, string(aspect) == "DVASPECT_ICON")
 		case object > 0 && s.Depth() > object:
 			// The object's picture (objectPr r:id): the same place.
 			id, _ := s.Attr(ns.Rel, "id")
@@ -1005,6 +1013,15 @@ func rangeName(r rect) string {
 func cellName(row, col int32) string {
 	var buf [12]byte
 	return string(refName(buf[:0], row, col))
+}
+
+// placeName is cellName for a picture, which can be at no cell: its row is
+// then past the last, and it has no place.
+func placeName(row, col int32) string {
+	if row >= maxRows {
+		return ""
+	}
+	return cellName(row, col)
 }
 
 // order puts the cells in reading order, by row and then by column, if

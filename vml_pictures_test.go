@@ -2,6 +2,7 @@ package gofastooxml_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -110,5 +111,128 @@ func TestPowerPointVMLPictures(t *testing.T) {
 		if b := blocks[len(blocks)-1]; b.Loc.BBox != (gofastcore.Rect{X0: 10, Y0: 20, X1: 110, Y1: 70}) {
 			t.Errorf("at %v", b.Loc.BBox)
 		}
+	}
+}
+
+// TestExcelVMLGroups: a picture in a group is at the cell that the group
+// states, wherever in the group that stands, or at its own; where neither
+// states one it has no place, and follows all that has one.
+func TestExcelVMLGroups(t *testing.T) {
+	anchor := func(at string) string {
+		return `<x:ClientData ObjectType="Group"><x:Anchor>` + at + `</x:Anchor></x:ClientData>`
+	}
+	shape := func(id, in string) string {
+		return `<v:shape id="` + id + `" alt="` + id + `"><v:imagedata o:relid="rId1"/>` + in + `</v:shape>`
+	}
+	none := `<x:ClientData ObjectType="Pict"><x:AutoPict/></x:ClientData>`
+	pkg := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1, xlStr("A1", "Paris")) + xlRow(30, xlStr("A30", "Rome")), Extra: `<legacyDrawing r:id="rId1"/>`})
+	vmlDrawing(t, pkg, "xl", firstSheet,
+		`<v:group>`+shape("nowhere", none)+`<v:group>`+shape("nowhere either", none)+anchor("7, 0, 7, 0, 8, 0, 8, 0")+`</v:group></v:group>`+
+			`<v:group>`+shape("in", none)+shape("own", anchor("2, 0, 5, 0, 3, 0, 6, 0"))+`<v:group>`+shape("deep", none)+`</v:group>`+anchor("1, 0, 3, 0, 2, 0, 5, 0")+`</v:group>`+
+			shape("alone", none)+shape("first", anchor("0, 0, 0, 0, 2, 0, 5, 0")))
+	const want = `1A1 alt "first" 
+1B4 alt "in" 
+1B4 alt "deep" 
+1C6 alt "own" 
+1 alt "nowhere" 
+1 alt "nowhere either" 
+1 alt "alone" `
+	doc := excel(t, pkg, &gofastcore.Options{Images: gofastcore.ImagesNone})
+	if got := pictureLines(doc); got != want {
+		t.Errorf("%s\nwant:\n%s", got, want)
+	}
+	if got := strings.Count(pictureLines(excel(t, pkg, nil)), "\n1 xl/media/image1.png"); got != 3 {
+		t.Errorf("%d pictures have no place, want 3", got)
+	}
+	// More than wait for the place of their group: all are given.
+	const many = 1<<14 + 10
+	pkg = ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1, xlStr("A1", "Paris")), Extra: `<legacyDrawing r:id="rId1"/>`})
+	vmlDrawing(t, pkg, "xl", firstSheet, `<v:group>`+strings.Repeat(shape("a", ""), many)+anchor("1, 0, 3, 0, 2, 0, 5, 0")+`</v:group>`)
+	if got := len(images(excel(t, pkg, nil))); got != many {
+		t.Errorf("%d pictures, want %d", got, many)
+	}
+}
+
+// TestPowerPointControls: what an ActiveX control looks like on a slide is the
+// picture in it, or that of its shape in the VML drawing, at the place that
+// the drawing states.
+func TestPowerPointControls(t *testing.T) {
+	control := func(shape, looks string) string {
+		return `<p:control spid="` + shape + `" name="Player" r:id="rId9">` + looks + `</p:control>`
+	}
+	const mc = ` xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"`
+	own := slidePicture(7, "rId3", "")
+	pkg := ooxmltest.Pptx(ooxmltest.Slide{Shapes: box(2, 10, 10, 100, 30, "", dpara("", plain("Film")))})
+	const slide = "ppt/slides/slide1.xml"
+	stored, err := pkg.Part(slide)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := strings.Replace(string(stored), `</p:spTree>`, `</p:spTree><p:controls>`+control("1025", "")+control("_x0000_s1026", "")+control("77", "")+
+		`<mc:AlternateContent`+mc+`><mc:Choice Requires="v">`+control("1027", "")+`</mc:Choice><mc:Fallback>`+control("", own)+`</mc:Fallback></mc:AlternateContent>`+
+		`<mc:AlternateContent`+mc+`><mc:Choice Requires="v">`+control("78", "")+`</mc:Choice><mc:Fallback>`+control("", own)+`</mc:Fallback></mc:AlternateContent></p:controls>`, 1)
+	pkg.Add(slide, ooxmltest.CTSlide, content)
+	vmlDrawing(t, pkg, "ppt", slide,
+		// PowerPoint writes these conditional comments, which are no XML.
+		`<v:shape id="Player1" o:spid="_x0000_s1025" alt="one" style="position:absolute;left:309pt;top:1in;width:100.5pt;height:0"><![if gte mso 9]><v:imagedata o:relid="rId1" o:title=""/><![endif]></v:shape>`+
+			`<v:shape id="_x0000_s1026" alt="two" style="position:absolute;left:0;top:300pt;width:50%;height:2cm"><v:imagedata o:relid="rId2"/></v:shape>`+
+			`<v:shape id="_x0000_s1027" alt="three" style="position:absolute;left:0;top:400pt;width:10pt;height:10pt;visibility:hidden"><v:imagedata o:relid="rId2"/></v:shape>`)
+	if id := pkg.Rel(slide, ooxmltest.RelImage, "../media/image1.png"); id != "rId3" {
+		t.Fatal(id)
+	}
+	doc := powerpoint(t, pkg, nil)
+	var got []string
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Image != nil {
+			got = append(got, fmt.Sprintf("%s %q %v %v", b.Image.ID, b.Text, b.Display, b.Loc.BBox))
+		}
+	}
+	slices.Sort(got)
+	const want = `ppt/media/image1.png ""  {70 10 100 30}
+ppt/media/image1.png "one"  {309 72 409.5 72}
+ppt/media/image2.png "three" hidden {0 400 10 410}
+ppt/media/image2.png "two"  {0 0 0 0}`
+	if s := strings.Join(got, "\n"); s != want {
+		t.Errorf("%s\nwant:\n%s", s, want)
+	}
+	if len(doc.Warnings) != 0 {
+		t.Error(doc.Warnings)
+	}
+}
+
+// TestSharedVMLDrawing: a VML drawing that many slides name is read once: the
+// limit on what is decompressed has room for it, and would not for one
+// reading a slide.
+func TestSharedVMLDrawing(t *testing.T) {
+	const n = 60
+	var slides []ooxmltest.Slide
+	for i := range n {
+		slides = append(slides, ooxmltest.Slide{Shapes: `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="2" name="Object"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>` +
+			`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole"><p:oleObj spid="` + fmt.Sprintf("_x0000_s%d", i) + `" name="Sheet" progId="Excel.Sheet.8"><p:embed/></p:oleObj></a:graphicData></a:graphic></p:graphicFrame>`})
+	}
+	pkg := ooxmltest.Pptx(slides...)
+	var shapes strings.Builder
+	for i := range 2000 {
+		fmt.Fprintf(&shapes, `<v:shape id="_x0000_s%d"><v:imagedata o:relid="rId1" o:title="picture %d"/></v:shape>`, i, i)
+	}
+	vmlDrawing(t, pkg, "ppt", "ppt/slides/slide1.xml", shapes.String())
+	for i := 2; i <= n; i++ {
+		pkg.Rel(fmt.Sprintf("ppt/slides/slide%d.xml", i), relBase+"vmlDrawing", "../drawings/vmlDrawing1.vml")
+	}
+	for _, workers := range []int{1, 8} {
+		doc := powerpoint(t, pkg, &gofastcore.Options{Workers: workers, Limits: gofastcore.Limits{MaxDecodedBytes: 2 << 20}})
+		if len(doc.Warnings) != 0 {
+			t.Errorf("%d workers: %v", workers, doc.Warnings)
+		}
+		for i, p := range doc.Parts {
+			if len(p.Blocks) != 1 || p.Blocks[0].Text != fmt.Sprintf("picture %d", i) {
+				t.Fatalf("%d workers, slide %d: %v", workers, i+1, p.Blocks)
+			}
+		}
+	}
+	// What is kept of it counts against that limit.
+	doc := powerpoint(t, pkg, &gofastcore.Options{Limits: gofastcore.Limits{MaxDecodedBytes: 600 << 10}})
+	if !strings.Contains(fmt.Sprint(doc.Warnings, doc.Parts[0].Warnings), string(gofastcore.WarnLimitExceeded)) {
+		t.Error("the limit is not said")
 	}
 }

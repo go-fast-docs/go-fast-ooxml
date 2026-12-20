@@ -2097,6 +2097,7 @@ func (p *parser) drawing(deleted bool) {
 	altName := ""
 	var altCleaned clean.Counts // what cleaning counted in alt
 	oleTarget := ""             // the member an embedded object is (o:OLEObject)
+	icon := false               // it is shown as an icon
 	var nameOver int64
 	var external, line bool
 	object := false // an object linked outside has been counted
@@ -2287,13 +2288,18 @@ func (p *parser) drawing(deleted bool) {
 				alt, altCleaned = p.clean(v, clean.Prose)
 				altName = media.AltVMLTitle
 			}
-		case s.Is(ns.Office, "OLEObject"), s.Is(ns.Word, "objectLink"):
+		case s.Is(ns.Office, "OLEObject"), s.Is(ns.Word, "objectEmbed"), s.Is(ns.Word, "objectLink"):
 			// An embedded object, which a LINK field's result may be.
 			// It is one place, however many elements name its link.
 			id, _ := s.Attr(ns.Rel, "id")
 			if rel, ok := p.rels[string(id)]; ok && !rel.External {
 				oleTarget = rel.Target
 			}
+			v, ok := s.Attr(xmlscan.NoSpace, "DrawAspect")
+			if !ok {
+				v, _ = s.Attr(ns.Word, "drawAspect") // of w:objectEmbed
+			}
+			icon = bytes.EqualFold(v, []byte("Icon"))
 			if object {
 				p.places.Named(p.rels, id)
 			} else {
@@ -2393,7 +2399,7 @@ func (p *parser) drawing(deleted bool) {
 			if picUnseen {
 				b.Display = gofastcore.DisplayHidden
 			}
-			p.drawnText(picAt, &b, target, oleTarget, cut, turn)
+			p.drawnText(picAt, &b, target, oleTarget, icon, cut, turn)
 		}
 		if !media.HasAlt(alt) {
 			return
@@ -2449,7 +2455,7 @@ func (p *parser) drawing(deleted bool) {
 	if picUnseen {
 		b.SetDisplayWhole(gofastcore.DisplayHidden)
 	}
-	p.drawnText(picAt, &b, target, oleTarget, cut, turn)
+	p.drawnText(picAt, &b, target, oleTarget, icon, cut, turn)
 	if oleTarget != "" && p.inBody() {
 		// The picture of an embedded object: it names the object's
 		// document once the objects are handed on (reader.embedded).
@@ -2465,14 +2471,15 @@ func (p *parser) drawing(deleted bool) {
 // document shows it, and puts the text it draws, if it is a drawing of
 // Windows that draws any, at the place of b: b goes before it. b has no
 // image with ImagesNone. object is the member of the embedded file whose
-// look the picture is, if it is one: where that file is read, the text is in
-// it and is not given here, but for the label of an icon.
-func (p *parser) drawnText(at int, b *gofastcore.Block, target, object string, c picture.Cut, t picture.Turn) {
+// look the picture is, if it is one, and icon says that the document shows it
+// as an icon: where that file is read, the text is in it and is not given
+// here, but for the label of an icon.
+func (p *parser) drawnText(at int, b *gofastcore.Block, target, object string, icon bool, c picture.Cut, t picture.Turn) {
 	r := p.r
 	found := r.image(target)
 	text, drawn := found.Place(r.marks, b, c, t)
 	r.drawings.Add(found.ID, found.Info)
-	if drawn && (object == "" || found.Info.Icon || !p.inBody() || !r.objects.Reads(r.pkg, r.opts, object)) {
+	if drawn && (object == "" || icon || found.Info.Icon || !p.inBody() || !r.objects.Reads(r.pkg, r.opts, object)) {
 		p.picture(at, text)
 	}
 }
