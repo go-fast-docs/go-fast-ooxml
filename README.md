@@ -187,8 +187,8 @@ with warnings that say what could not.
   once. The text of a drawing is held until it is known where it goes, and
   what is held counts against the text the document may hold
   (`Limits.MaxTextBytes`); a drawing whose text is past that bound is left
-  out, and a `limit.exceeded` warning says "the text of 1 drawing (WMF or
-  EMF) is left out". With `ImagesNone` these drawings alone are read of the pictures.
+  out, and `limit.exceeded` says of how many
+  drawings the text is left out. With `ImagesNone` these drawings alone are read of the pictures.
   What cannot be read of them (records of EMF+, damage, text whose
   characters the file does not give) is counted in `input.unread_content`;
   a compressed drawing (`.emz`, `.wmz`) is given as it is stored, and its
