@@ -732,8 +732,8 @@ func (d *Deck) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 			unread[kind] += n
 		}
 		damaged = append(damaged, t.Damaged...)
-		external += t.External
-		programs += t.Programs
+		external += int(t.External)
+		programs += int(t.Programs)
 	}
 	out = append(out, d.lost.Warnings()...)
 	out = append(out, d.p.lost.Warnings()...)

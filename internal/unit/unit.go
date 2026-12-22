@@ -24,8 +24,6 @@ type Result struct {
 	// Drawings is what there is to say of the drawings of Windows (WMF,
 	// EMF) that the part shows; nil where that is nothing.
 	Drawings *metafile.Remarks
-	// Linked says that some of the part's blocks have media.ObjectAttr.
-	Linked bool
 	Tally
 }
 
@@ -58,19 +56,18 @@ type Tally struct {
 	// script (javascript:, vbscript:); PrintFields, its PRINT fields,
 	// which send code to the printer.
 	//
-	// Four are kept in 32 bits, so that a Tally is no larger for having
+	// They are kept in 32 bits, so that a Tally is no larger for having
 	// Sheet, nor a Result, which every part read allocates, for having
-	// Marks.
-	External, Programs, Actions                        int
+	// Marks, Drawings and Linked: 288 bytes, a size that Go allocates.
+	External, Programs, Actions                        int32
 	FormMacros, ScriptLinks, MacroButtons, PrintFields int32
+	// Part is the number of the part read, which embeds the files its
+	// Rels name (their Source.Origin). It is the eighth of 32 bits, so
+	// that nothing is left empty between them and Rels.
+	Part int32
 	// Rels is the part's relationships, which name the files embedded
 	// in it.
 	Rels []opc.Rel
-	// Part is the number of the part read, which embeds the files its
-	// Rels name (their Source.Origin). It is kept in 32 bits, beside the
-	// two switches, so that a Tally, which every part read allocates, is
-	// no larger for having Unknown.
-	Part int32
 	// Macros says the part is a sheet of macros.
 	Macros bool
 	// Limited says a limit cut the reading short, in this part or in
@@ -83,6 +80,8 @@ type Tally struct {
 	// document has the one and no part the other, the document says it.
 	// Both are the caller's to set.
 	Over, Told bool
+	// Linked says that some of the part's blocks have media.ObjectAttr.
+	Linked bool
 	// Warnings are warnings about the document that the reader has
 	// made itself, and Children the embedded files it has extracted. A
 	// reader that leaves both to the caller sets neither.

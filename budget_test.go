@@ -128,7 +128,9 @@ func TestAllocationBudgets(t *testing.T) {
 		// leave the least padding, so a Block is 256 bytes, and one more
 		// slide costs 7,568 bytes, measured the same way, in each of 20
 		// runs (77 allocations); the budget is lowered to 7,600, 0.4
-		// percent over it (2026-12-11).
+		// percent over it (2026-12-11). It stood at 7,600 from v0.17.0 on,
+		// whose unit.Result was of 304 bytes, and is 7,536 since that is
+		// 288 again (2026-12-22, unit.TestResultSize).
 		{"PowerPoint", "slide", powerpoint, 200, 95, 7600},
 	} {
 		opts := &gofastcore.Options{Workers: 1}

@@ -131,7 +131,7 @@ func (pg *page) read(ctx context.Context, index int, ref *pageRef) *unit.Result 
 		// Cancelled: the caller gets the context's error, not this part.
 	default:
 		res.Rels = pg.content(ref)
-		res.External, res.ScriptLinks = pg.external, int32(pg.scripts)
+		res.External, res.ScriptLinks = int32(pg.external), int32(pg.scripts)
 		blocks := pg.arrange()
 		if ref.master {
 			blocks = pg.prompt(blocks, ref)

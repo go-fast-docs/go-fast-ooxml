@@ -896,7 +896,7 @@ func (b *Body) Read(ctx context.Context, index int) *unit.Result {
 	var drawings metafile.Remarks
 	unread, active, damaged := extract(ctx, b.pkg, b.main, b.opts, doc, b.Pages, &b.marks, &drawings)
 	res := &unit.Result{Part: doc.Parts[0], Marks: &b.marks, Drawings: unit.Drawn(&drawings)}
-	res.Unread, res.Programs, res.Actions, res.FormMacros, res.Damaged = unread, active.DDE, active.Actions, int32(active.FormMacros), damaged
+	res.Unread, res.Programs, res.Actions, res.FormMacros, res.Damaged = unread, int32(active.DDE), int32(active.Actions), int32(active.FormMacros), damaged
 	res.MacroButtons, res.ScriptLinks, res.PrintFields = int32(active.MacroButtons), int32(active.ScriptLinks), int32(active.PrintFields)
 	res.Warnings, res.Children = doc.Warnings, doc.Children
 	// What the stored part took meanwhile may have cut an embedded file
@@ -916,7 +916,7 @@ func (b *Body) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		unread[warn.UnreadVBA] += b.UnreadVBA
 	}
 	for _, t := range tallies {
-		actions += t.Actions
+		actions += int(t.Actions)
 		formMacros += int(t.FormMacros)
 		out = append(out, t.Warnings...)
 		for _, name := range t.Damaged {
@@ -925,7 +925,7 @@ func (b *Body) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		for kind, n := range t.Unread {
 			unread[kind] += n
 		}
-		active += t.Programs
+		active += int(t.Programs)
 		buttons += int(t.MacroButtons)
 		scripts += int(t.ScriptLinks)
 		prints += int(t.PrintFields)

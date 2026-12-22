@@ -124,9 +124,9 @@ func (b *Body) buildingBlocks(ctx context.Context, p *stored.Part, res *unit.Res
 		p.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextNumberingFormatUnknown, msg)
 	}
 	res.Drawings = unit.Drawn(r.drawings)
-	res.External += r.external
-	res.Programs += r.active
-	res.Actions += r.actions
+	res.External += int32(r.external)
+	res.Programs += int32(r.active)
+	res.Actions += int32(r.actions)
 	res.FormMacros += int32(r.formMacros)
 	res.MacroButtons += int32(r.buttons)
 	res.ScriptLinks += int32(r.scripts)
