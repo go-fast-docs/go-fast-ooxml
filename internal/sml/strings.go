@@ -224,7 +224,7 @@ func readRuns(s *xmlscan.Scanner, dst []byte, runs []fontRun, preserve bool) ([]
 			runs = append(runs, fontRun{at: uint32(len(dst))})
 		case s.Is(ns.Sheet, "rPr"):
 			inner := s.Depth()
-			for s.Next() != xmlscan.EOF && s.Depth() > inner {
+			for s.Next() != xmlscan.EOF && s.Depth() >= inner {
 				if s.Kind() == xmlscan.Start && s.Is(ns.Sheet, "rFont") && len(runs) > 0 {
 					v, _ := s.Attr(xmlscan.NoSpace, "val")
 					r := &runs[len(runs)-1]
