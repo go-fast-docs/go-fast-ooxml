@@ -468,6 +468,9 @@ func (r *reader) readNotes(name, element string) map[int]note {
 			if k == xmlscan.EOF {
 				break
 			}
+			if s.Kind() == xmlscan.Start && s.Depth() == 1 {
+				p.root()
+			}
 			if s.Kind() != xmlscan.Start || s.Depth() != 2 {
 				continue
 			}
@@ -610,6 +613,7 @@ func (r *reader) readFurniture(name string, kind gofastcore.Kind, off bool) []go
 				return
 			}
 		}
+		p.root()
 		p.container(add)
 		for _, b := range p.after {
 			add(b)

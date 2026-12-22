@@ -283,12 +283,13 @@ with warnings that say what could not.
   in, a line of the header in a header, as go-fast-msbin and go-fast-rtf
   give it.
 - **White space at the ends of a Word text element is kept only where
-  the element marks it**: spaces, tabs and line ends at the start and
-  the end of a `w:t` that does not itself carry `xml:space="preserve"`
-  are dropped, as ECMA-376 part 1, 17.3.3.31 states of them. Word writes
-  the attribute whenever a run begins or ends with a space; in a file
-  another program wrote without it, the words of two runs can so read
-  as one.
+  the file marks it**: spaces, tabs and line ends at the start and
+  the end of a `w:t` are dropped, as ECMA-376 part 1, 17.3.3.31 states
+  of them, unless `xml:space="preserve"` is in force there: on the `w:t`,
+  where Word writes it whenever a run begins or ends with a space, or on
+  the root element of the part, where some programs that make a Word file
+  of a PDF write it once for all. In a file another program wrote
+  without either, the words of two runs can so read as one.
 - **Word paragraph styles say what a paragraph is** by go-fast-core's
   table of style names (`KindOfStyle`), the same for .docx, .doc, .rtf
   and OpenDocument: Title and Subtitle are headings of level 1 and 2
