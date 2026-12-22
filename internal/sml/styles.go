@@ -61,7 +61,7 @@ const (
 
 // readStyles reads a styles part: its number formats, the fonts as far as
 // a symbol font goes, and the cell formats that combine them.
-func readStyles(s *xmlscan.Scanner, lost *warn.Lost) *styleSheet {
+func readStyles(s *xmlscan.Scanner, lost *warn.Lost, rounded bool) *styleSheet {
 	codes := map[int]string{}
 	var fonts []symbol.Font
 	var xfs []xf
@@ -132,15 +132,17 @@ func readStyles(s *xmlscan.Scanner, lost *warn.Lost) *styleSheet {
 		}
 	}
 
-	return buildStyles(codes, fonts, xfs)
+	return buildStyles(codes, fonts, xfs, rounded)
 }
 
 // xf is a cell format: the numbers of its number format and font.
 type xf struct{ format, font int }
 
 // buildStyles makes the styles of a workbook from its number formats by
-// number, its fonts, and its cell formats.
-func buildStyles(codes map[int]string, fonts []symbol.Font, xfs []xf) *styleSheet {
+// number, its fonts, and its cell formats. The number formats write every
+// digit a number is stored with unless rounded (Options.Rounded) says to
+// show it as the cell does.
+func buildStyles(codes map[int]string, fonts []symbol.Font, xfs []xf, rounded bool) *styleSheet {
 	formats := map[int]*numfmt.Format{}
 	st := &styleSheet{styles: make([]cellStyle, len(xfs)), fonts: fonts}
 	for _, f := range fonts {
@@ -154,6 +156,9 @@ func buildStyles(codes map[int]string, fonts []symbol.Font, xfs []xf) *styleShee
 				code = numfmt.Builtin(x.format)
 			}
 			f = numfmt.Parse(code)
+			if !rounded {
+				f = f.Full()
+			}
 			formats[x.format] = f
 		}
 		cs := cellStyle{format: f, general: f == numfmt.General()}

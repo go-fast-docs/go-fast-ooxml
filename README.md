@@ -822,6 +822,7 @@ read, and the peaks above are then the whole of it.
 | `-spans` | Bold, italic and the like, and links, as spans; on for Markdown and HTML, which write them, unless `-spans=false` is given |
 | `-emphasis` | In Markdown and HTML, write bold, italic, struck out, code, superscript and subscript text as such, and in Markdown escape the characters of the text that would be read as markup within a line; on by default, `-emphasis=false` leaves both out and keeps the links |
 | `-cells` | What the cells of a workbook hold besides what they show: formulas, types and stored values, in the JSON's `Table.Cells` (see [Excel workbooks](#excel-workbooks), "What a cell holds besides its text"); `Options.Cells`. Off by default |
+| `-rounded` | Numbers of a workbook's cells and of charts as the document shows them, rounded by their formats, and not with every digit they are stored with; `Options.Rounded`. Off by default |
 | `-unused-masters` | In a presentation, also read the layouts and masters no slide uses, into the stored part as `master` (see [PowerPoint](#powerpoint-presentations)); `Options.UnusedMasters`. Off by default |
 | `-exclude-display`, `-exclude-display=hidden` | In Markdown, HTML and text, leave out text the file declares not shown or drawn with no ink: all of it (also `=true`, `=all`), or what has the reasons named (`hidden`, `no_ink`, joined by `,` or `+`); `=false` or `=` leaves nothing out. JSON always has everything |
 | `-furniture`, `-part-markers` | In Markdown, HTML and text: include running headers and footers; put a line before each part saying which it is |
@@ -1103,23 +1104,30 @@ message.
 
 ## Excel workbooks
 
-**Cells are given as displayed.** A cell holding 1234.5 with the format
-`#,##0.00` is `1,234.50`; 0.125 as `0.0%` is `12.5%`. The number-format
+**Cells are given in the format they are displayed in, with every digit
+they hold.** A cell holding 1234.5 with the format `#,##0.00` is
+`1,234.50`, and one holding 1234.5678 is `1,234.5678`; 0.29536178 as
+`0.00%` is `29.536178%`. `Options.Rounded` (`-rounded`) gives the numbers
+as Excel shows them, `1,234.57` and `29.54%`, and the digits not shown are
+then in the output only with `Options.Cells`. A chart's values, in every
+format, follow the same rule. The number-format
 engine (go-fast-core's `numfmt`) handles sections for negative numbers,
 zero and text, conditions, thousands and scaling, percent, scientific and
-engineering notation, fractions, durations, currency and literal text. It
+engineering notation, fractions, durations, currency and literal text. With
+`Options.Rounded` it
 agrees with LibreOffice on a table of 7,392 pairs of a format and a value,
 and on the cells of 446 real workbooks, apart from the differences
 `bench/README.md` lists.
 
-Four things are not as displayed, on purpose:
+Besides the digits, four things are not as displayed, on purpose:
 
 - **Dates and times are in ISO 8601** whatever the format: `2026-03-04`,
   `2026-03-04T14:30:00`, `14:30:00`. `03/04/2026` is two different days
   depending on where the file was made. What is written follows the value,
   so nothing it holds is lost: a cell formatted to show only the date still
   gives its time of day if it has one. Durations (`[h]:mm`) are not dates
-  and are given as displayed.
+  and are given in their format, with the seconds it leaves out where there
+  are any.
 - **General numbers keep all fifteen digits** a spreadsheet stores. Excel
   shows a number of twelve digits or more in scientific notation; an
   account number should not become `1.23457E+11`.

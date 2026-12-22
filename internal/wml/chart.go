@@ -21,7 +21,7 @@ func (p *parser) chart(name string, nameOver int64) {
 		p.r.missing.Add("the chart " + clean.Label(string(id)))
 		return
 	}
-	c, err := chart.Read(p.r.pkg, rel.Target)
+	c, err := chart.Read(p.r.pkg, rel.Target, p.r.opts.Rounded)
 	p.r.noteErr(rel.Target, err)
 	if c == nil {
 		return

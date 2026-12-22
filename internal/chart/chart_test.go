@@ -26,7 +26,7 @@ func read(t *testing.T, xml string) *Chart {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := Read(pkg, "xl/charts/chart1.xml")
+	c, err := Read(pkg, "xl/charts/chart1.xml", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestClassicChart(t *testing.T) {
 	blocks, _, cut := c.Blocks(nil, "Chart 1")
 	got := render(blocks)
 	want := `caption "Sales by region"
-table name=Chart 1 role=chart chart=bar line x_axis=Region y_axis=Units [["" "2025" "Target"] ["North" "1,234.5" "50%"] ["South" "" "75%"] ["East" "0.3" "100%"]]
+table name=Chart 1 role=chart chart=bar line x_axis=Region y_axis=Units [["" "2025" "Target"] ["North" "1,234.5" "50%"] ["South" "" "75%"] ["East" "0.25" "100%"]]
 table name=Chart 1 role=chart chart=bar line x_axis=Region y_axis=Units display=hidden [["" "Secret"] ["North" "7"] ["South" "8"] ["East" "9"]]
 `
 	if got != want || cut {
@@ -154,7 +154,7 @@ func TestNewerChart(t *testing.T) {
 		`</cx:plotAreaRegion><cx:axis id="0"><cx:catScaling/><cx:title><cx:tx><cx:txData><cx:v>Parts</cx:v></cx:txData></cx:tx></cx:title></cx:axis></cx:plotArea></cx:chart></cx:chartSpace>`
 	blocks, _, _ := read(t, xml).Blocks(nil, "")
 	want := `caption "Tree & leaves"
-table role=chart chart=sunburst paretoline x_axis=Parts [["" "" "Size"] ["Stem" "Leaf 1" "1.0"] ["Stem" "Leaf 2" "2.3"] ["Other" "Leaf 3" "3.0"]]
+table role=chart chart=sunburst paretoline x_axis=Parts [["" "" "Size"] ["Stem" "Leaf 1" "1.0"] ["Stem" "Leaf 2" "2.25"] ["Other" "Leaf 3" "3.0"]]
 `
 	if got := render(blocks); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
@@ -235,7 +235,7 @@ func FuzzChart(f *testing.F) {
 		if err != nil {
 			return
 		}
-		c, _ := Read(pkg, "c.xml")
+		c, _ := Read(pkg, "c.xml", false)
 		if c == nil {
 			return
 		}

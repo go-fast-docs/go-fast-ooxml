@@ -252,9 +252,9 @@ func Open(pkg *opc.Package, main string, opts *gofastcore.Options, cfg Config) *
 			continue
 		}
 		if binary(pkg, rel.Target) {
-			loadBin(rel.Target, func(r *xlsb.Reader) { wb.styles = readBinaryStyles(r, &b.docLost) })
+			loadBin(rel.Target, func(r *xlsb.Reader) { wb.styles = readBinaryStyles(r, &b.docLost, wb.opts.Rounded) })
 		} else {
-			load(rel.Target, func(s *xmlscan.Scanner) { wb.styles = readStyles(s, &b.docLost) })
+			load(rel.Target, func(s *xmlscan.Scanner) { wb.styles = readStyles(s, &b.docLost, wb.opts.Rounded) })
 		}
 	}
 	for _, rel := range rels {

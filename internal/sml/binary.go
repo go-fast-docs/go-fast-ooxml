@@ -335,7 +335,7 @@ func (b *Book) binaryNames(names []binName, main string) {
 
 // readBinaryStyles reads a binary styles part: the number formats, the
 // fonts as far as a symbol font goes, and the cell formats.
-func readBinaryStyles(r *xlsb.Reader, lost *warn.Lost) *styleSheet {
+func readBinaryStyles(r *xlsb.Reader, lost *warn.Lost, rounded bool) *styleSheet {
 	codes := map[int]string{}
 	var fonts []symbol.Font
 	var xfs []xf
@@ -389,7 +389,7 @@ func readBinaryStyles(r *xlsb.Reader, lost *warn.Lost) *styleSheet {
 			xfs = append(xfs, xf{format, font})
 		}
 	}
-	return buildStyles(codes, fonts, xfs)
+	return buildStyles(codes, fonts, xfs, rounded)
 }
 
 // binaryRuns appends to runs the runs of a binary workbook's rich string,
