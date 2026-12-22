@@ -100,18 +100,20 @@ func TestTextInSymbolFonts(t *testing.T) {
 			`<si><r>` + wingdings + `<t>ü</t></r><r><t xml:space="preserve"> Done</t></r></si>` + // cell in Arial, mark in Wingdings
 			`<si><r>` + arial + `<t>Done</t></r></si>` + // cell in Wingdings, every run in Arial
 			`<si><r><t>ü</t></r><r><t>û</t></r></si>` + // no run names a font: the cell's
+			// As Excel writes a run: the font's name after its other properties.
+			`<si><r><t>ü</t></r><r><rPr><b/><sz val="10"/><color rgb="FFFF0000"/><rFont val="Arial"/><family val="2"/></rPr><t xml:space="preserve"> Done</t></r></si>` +
 			`</sst>`
 		pkg := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1,
 			`<c r="A1" s="1" t="s"><v>0</v></c>`, `<c r="B1" t="s"><v>1</v></c>`,
 			`<c r="C1" s="1" t="s"><v>2</v></c>`, `<c r="D1" s="1" t="s"><v>3</v></c>`,
-			`<c r="E1" t="s"><v>0</v></c>`)}).
+			`<c r="E1" t="s"><v>0</v></c>`, `<c r="F1" s="1" t="s"><v>4</v></c>`)}).
 			WithSheetStyles(xlStyles(nil, []string{`<sz val="11"/><name val="Wingdings"/>`}, nil, `numFmtId="0"`, `numFmtId="0" fontId="1"`))
 		pkg.Rel("xl/workbook.xml", ooxmltest.RelSharedStrings, "sharedStrings.xml")
 		pkg.Add("xl/sharedStrings.xml", ooxmltest.CTSharedStrings, sst)
 		doc := excel(t, pkg, nil)
-		// The last cell is in the default font: its first run, which
-		// names none, is not translated.
-		expectTexts(t, doc, "✓ Done", "✓ Done", "Done", "✓🗶", "ü Done")
+		// The cell before the last is in the default font: its first run,
+		// which names none, is not translated.
+		expectTexts(t, doc, "✓ Done", "✓ Done", "Done", "✓🗶", "ü Done", "✓ Done")
 
 		inline := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1,
 			`<c r="A1" s="1" t="inlineStr"><is><r><t>ü</t></r><r>`+arial+`<t xml:space="preserve"> Done</t></r></is></c>`,

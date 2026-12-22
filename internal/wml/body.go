@@ -38,6 +38,9 @@ type parser struct {
 	// numbers in a format not known are then to be taken back if the label
 	// is not given (unlabel).
 	counted bool
+	// preserve says that xml:space="preserve" is in force in the part's
+	// root element (root), and so in every w:t that says nothing itself.
+	preserve bool
 	// rowLabels are the formats not known of the numbers of the labels
 	// given so far in the row being read of the outermost table open,
 	// one for each number: a row that is then left out (the text limit
@@ -654,11 +657,23 @@ func (p *parser) cancelled() bool {
 	return p.polls%256 == 0 && p.r.ctx.Err() != nil
 }
 
+// root takes what the part's root element, whose Start token is current,
+// says of all its text: whether white space is kept. No element between it
+// and a w:t is asked: programs that do not mark each w:t mark the root.
+func (p *parser) root() {
+	v, _ := p.s.Attr(xmlscan.SpaceXML, "space")
+	p.preserve = string(v) == "preserve"
+}
+
 // document reads w:document: it finds the body and reads it.
 func (p *parser) document(out *blockList) {
 	s := &p.s
 	for s.Next() != xmlscan.EOF {
 		if s.Kind() != xmlscan.Start {
+			continue
+		}
+		if s.Depth() == 1 {
+			p.root()
 			continue
 		}
 		if s.Depth() == 2 && s.Is(ns.Word, "body") {
@@ -1789,15 +1804,22 @@ func (p *parser) runFont(direct *runProps) symbol.Font {
 
 // runText appends the content of w:t, in font.
 //
-// White space at the ends of a text element is dropped unless the element
-// asks for it to be kept with xml:space="preserve", which is what Word and
-// LibreOffice do. Word writes that attribute whenever a run begins or ends
-// with a space, so in its own files nothing is lost by the rule; in a file
-// made by another program it reproduces what a reader sees in Word.
+// White space at the ends of a text element is dropped unless
+// xml:space="preserve" is in force there: on the element, as Word writes it
+// whenever a run begins or ends with a space, or on the part's root, as some
+// programs that make a Word file of a PDF write it once for all, with each
+// space between two words a w:t of its own.
 func (p *parser) runText(font symbol.Font) {
 	s := &p.s
-	space, _ := s.Attr(xmlscan.SpaceXML, "space")
-	preserve := string(space) == "preserve"
+	preserve := p.preserve
+	if space, ok := s.Attr(xmlscan.SpaceXML, "space"); ok {
+		switch string(space) {
+		case "preserve":
+			preserve = true
+		case "default":
+			preserve = false
+		}
+	}
 	var outgrown bool
 	p.raw, outgrown = p.readText(p.raw[:0], font, preserve)
 	if outgrown {
