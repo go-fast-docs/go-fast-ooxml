@@ -1,0 +1,1 @@
+- Reading a presentation allocates 64 bytes less for each slide: what v0.17.0 had added to the record of a part, and more.

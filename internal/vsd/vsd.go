@@ -677,7 +677,7 @@ func (dr *Drawing) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 			unread[kind] += n
 		}
 		damaged = append(damaged, t.Damaged...)
-		external += t.External
+		external += int(t.External)
 		scripts += int(t.ScriptLinks)
 	}
 	out = append(out, d.lost.Warnings()...)

@@ -118,7 +118,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 		}
 		// The places of the slide that refer outside the file, before
 		// the notes are read in their stead.
-		res.External = pg.places.Total(pg.rels) + pg.external
+		res.External = int32(pg.places.Total(pg.rels) + pg.external)
 		blocks := pg.arrange()
 		if pg.unknown.Count() > 0 {
 			unknown := pg.unknown
@@ -130,7 +130,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 			part.Display = gofastcore.DisplayHidden
 		}
 		part.Name = pg.title
-		res.Unread, res.Programs = pg.unread, pg.programs
+		res.Unread, res.Programs = pg.unread, int32(pg.programs)
 		// The workbooks the slide's charts embed are files the slide
 		// embeds.
 		res.Rels = append(rels[:len(rels):len(rels)], pg.charts...)
@@ -236,7 +236,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 				}
 				res.Unread[kind] += n
 			}
-			res.Programs += pg.programs
+			res.Programs += int32(pg.programs)
 			// What the notes master puts on every notes page, but the
 			// header or footer the page has its own of.
 			blocks = pg.addPaper(blocks, 0, pg.ownHF, room, part, res)

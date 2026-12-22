@@ -391,13 +391,14 @@ func (b *Book) Read(ctx context.Context, index int) *unit.Result {
 
 // result is what reading the sheet gave.
 func (sh *sheet) result() *unit.Result {
-	return &unit.Result{Part: sh.part, Marks: &sh.wb.marks, Drawings: unit.Drawn(&sh.drawn), Linked: sh.linked, Tally: unit.Tally{
+	return &unit.Result{Part: sh.part, Marks: &sh.wb.marks, Drawings: unit.Drawn(&sh.drawn), Tally: unit.Tally{
+		Linked: sh.linked,
 		Unread: sh.unread, Damaged: sh.damaged, Macros: sh.macros, Rels: append(sh.list[:len(sh.list):len(sh.list)], sh.charts...),
 		// The places of the sheet's part (an object linked to a file),
 		// and each of its relationships that counts and that nothing
 		// read names, once; and those of its drawings.
-		External: sh.external + sh.places.Total(sh.rels),
-		Actions:  sh.actions,
+		External: int32(sh.external + sh.places.Total(sh.rels)),
+		Actions:  int32(sh.actions),
 		Limited:  sh.budget || sh.capped || sh.cut != "" && sh.cut != "cancelled",
 		Unknown:  sh.unknown,
 		Sheet:    sh.sheetCleaned(),
@@ -440,7 +441,7 @@ func (b *Book) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	macros, actions := 0, 0
 	external := b.external
 	for _, t := range tallies {
-		actions += t.Actions
+		actions += int(t.Actions)
 		for kind, n := range t.Unread {
 			unread[kind] += n
 		}
@@ -448,7 +449,7 @@ func (b *Book) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		if t.Macros {
 			macros++
 		}
-		external += t.External
+		external += int(t.External)
 	}
 	if w, ok := warn.Active(b.wb.pkg.HasContentType(warn.VBAContentType), append(warn.Actions(actions, unread[warn.UnreadActions]), warn.ActiveCount{Kind: warn.ActiveMacroSheet, N: macros},
 		warn.ActiveCount{Kind: warn.ActiveScriptLink, N: b.wb.pkg.ScriptLinks()}, warn.ActiveCount{Kind: warn.ActiveXControl, N: b.wb.pkg.Controls()})...); ok {
