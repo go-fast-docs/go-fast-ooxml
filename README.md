@@ -783,7 +783,7 @@ that reads untrusted files must.
 go install github.com/go-fast-docs/go-fast-ooxml/cmd/gofastooxml@latest
 
 gofastooxml report.docx                      # the document as JSON
-gofastooxml -format markdown deck.pptx       # or markdown, or text
+gofastooxml -format markdown deck.pptx       # or html, or text
 gofastooxml -format text -exclude-display contract.docx
 gofastooxml ./archive > documents.jsonl      # every Office file under a directory
 ```
@@ -801,7 +801,7 @@ read, and within a part a block at a time and a table a row at a time, so
 the command holds about one part and not its encoding as well; the output
 is the same bytes as for the document read whole. A workbook of 64 MB of
 text (`poc-shared-strings.xlsx` in the corpus) peaks at about 19 MB rather
-than 1.7 GB, `large.docx` at about 43 MB rather than 110. Markdown and text are
+than 1.7 GB, `large.docx` at about 43 MB rather than 110. Markdown, HTML and text are
 written a part at a time too, the same bytes as for the document read
 whole. With `-children=separate` a document is read whole, and written
 with each embedded file after it.
@@ -813,20 +813,21 @@ read, and the peaks above are then the whole of it.
 
 | Flag | |
 |---|---|
-| `-format json\|markdown\|text` | What to print. JSON is the shared document; with several inputs, or with `-children=separate`, each document is one line |
+| `-format json\|markdown\|html\|text` | What to print. JSON is the shared document; with several inputs, or with `-children=separate`, each document is one line |
 | `-o file` | Write there instead of standard output |
 | `-parts 3`, `-parts 2-5` | Only those parts: sheets, slides or pages by number |
-| `-images meta\|data\|files\|none` | Pictures: a block for each, with its place, size and alternative text (the default); their bytes too, in JSON; saved to files, which Markdown and JSON (`src`) link to; or no block for a picture, its alternative text kept as a note. A picture with no file and no address of the web is the comment `<!-- image -->` in Markdown, with its alternative text on the next line, as a link where the picture stands in one |
+| `-images meta\|data\|files\|none` | Pictures: a block for each, with its place, size and alternative text (the default); their bytes too, in JSON; saved to files, which Markdown, HTML and JSON (`src`) link to; or no block for a picture, its alternative text kept as a note. A picture with no file and no address of the web is the comment `<!-- image -->` in Markdown, with its alternative text on the next line, as a link where the picture stands in one |
 | `-images-dir DIR` | The folder pictures are saved to, which stands for `-images files`; without it, one beside the output: `report.images` for `-o report.md`. A picture has one file, named after its bytes, and nothing in the folder is ever replaced (go-fast-core's README, Images) |
-| `-spans` | Bold, italic and the like, and links, as spans; on for Markdown, which writes them, unless `-spans=false` is given |
-| `-emphasis` | In Markdown, write bold, italic, struck out, code, superscript and subscript text as such and escape the characters of the text that would be read as markup within a line; on by default, `-emphasis=false` leaves both out and keeps the links |
+| `-spans` | Bold, italic and the like, and links, as spans; on for Markdown and HTML, which write them, unless `-spans=false` is given |
+| `-emphasis` | In Markdown and HTML, write bold, italic, struck out, code, superscript and subscript text as such, and in Markdown escape the characters of the text that would be read as markup within a line; on by default, `-emphasis=false` leaves both out and keeps the links |
 | `-cells` | What the cells of a workbook hold besides what they show: formulas, types and stored values, in the JSON's `Table.Cells` (see [Excel workbooks](#excel-workbooks), "What a cell holds besides its text"); `Options.Cells`. Off by default |
 | `-unused-masters` | In a presentation, also read the layouts and masters no slide uses, into the stored part as `master` (see [PowerPoint](#powerpoint-presentations)); `Options.UnusedMasters`. Off by default |
-| `-exclude-display`, `-exclude-display=hidden` | In Markdown and text, leave out text the file declares not shown or drawn with no ink: all of it (also `=true`, `=all`), or what has the reasons named (`hidden`, `no_ink`, joined by `,` or `+`); `=false` or `=` leaves nothing out. JSON always has everything |
-| `-furniture`, `-part-markers` | In Markdown and text: include running headers and footers; put a line before each part saying which it is |
-| `-loc-markers` | In Markdown and text, put a line before each block saying where it is in the source (its part, then page, box, cell range, member, byte offset and length, characters, anchor), as the JSON's `loc` gives them |
-| `-stored`, `-stored=field_code,macro` | In Markdown and text, include what the file stores and shows nowhere: all of it (also `=true`, `=all`), or only the kinds named (joined by `,` or `+`; see [What a file stores](#what-a-file-stores-and-shows-nowhere)); `=false` or `=` leaves it out |
-| `-children` | In Markdown and text, the documents a file embeds, each after a line naming it (`[child 1: book.xlsx]`); on by default, `-children=false` leaves them out; `-children=separate` writes each, in every format, as a document of its own after its parent, its `source.origin` saying where it stands (JSON then a document a line) |
+| `-exclude-display`, `-exclude-display=hidden` | In Markdown, HTML and text, leave out text the file declares not shown or drawn with no ink: all of it (also `=true`, `=all`), or what has the reasons named (`hidden`, `no_ink`, joined by `,` or `+`); `=false` or `=` leaves nothing out. JSON always has everything |
+| `-furniture`, `-part-markers` | In Markdown, HTML and text: include running headers and footers; put a line before each part saying which it is |
+| `-loc-markers` | In Markdown, HTML and text, put a line before each block saying where it is in the source (its part, then page, box, cell range, member, byte offset and length, characters, anchor), as the JSON's `loc` gives them; in HTML these are data attributes of the block's element |
+| `-fragment` | In HTML, write one `<article>` to put into another page, not a page of its own |
+| `-stored`, `-stored=field_code,macro` | In Markdown, HTML and text, include what the file stores and shows nowhere: all of it (also `=true`, `=all`), or only the kinds named (joined by `,` or `+`; see [What a file stores](#what-a-file-stores-and-shows-nowhere)); `=false` or `=` leaves it out |
+| `-children` | In Markdown, HTML and text, the documents a file embeds, each after a line naming it (`[child 1: book.xlsx]`); on by default, `-children=false` leaves them out; `-children=separate` writes each, in every format, as a document of its own after its parent, its `source.origin` saying where it stands (JSON then a document a line) |
 | `-workers n` | Sheets, slides or pages read at a time |
 | `-max-cells n`, `-max-decoded-bytes n`, `-max-text-bytes n` | The limits: cells kept; decompressed bytes read from a file and the files embedded in it; bytes of text a document and the files embedded in it may hold. `0` for the default, `-1` for none |
 | `-password p` | The password of an encrypted file, and of encrypted files embedded in it |
@@ -1595,7 +1596,7 @@ with an empty value; Visio saves one with the formula `No Formula`, and
 its saved value is not read. A row the file declares invisible
 (`Invisible` 1) is hidden, by a `DisplayCells` region over the row
 (invisible rows one under another make one region). The
-table is never drawn, so Markdown and text leave it out unless
+table is never drawn, so Markdown, HTML and text leave it out unless
 `RenderOptions.Stored` or `StoredKinds` asks for it (`-stored`,
 `-stored=shape_data`); JSON always has it.
 

@@ -324,7 +324,7 @@ func TestPictureAsStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := storedGrid.png(t)
-	large := pngBytes(t, 400, 300) // 1,440,000 bytes of memory, where 8 times the limit is less
+	large := pngBytes(t, 400, 300) // 1,440,000 bytes of memory, where PictureWork times the limit is less
 	for _, c := range []struct {
 		name, mime string
 		data       []byte
@@ -337,7 +337,7 @@ func TestPictureAsStored(t *testing.T) {
 		{"image1.gif", "image/gif", g.Bytes(), 0, "ppt/media/image1.gif", 5, 3, "its format is not decoded here: image/gif", false},
 		{"image1.emf", "image/x-emf", []byte("not looked at"), 0, "ppt/media/image1.emf", 0, 0, "its format is not decoded here: image/x-emf", false},
 		{"image1.png", "image/png", stored[:50], 0, "ppt/media/image1.png", 3, 2, "it is not decoded: png: invalid format", false},
-		{"image1.png", "image/png", large, 150000, "ppt/media/image1.png", 400, 300, "it is not decoded: decoding it would take more than the limits allow", true},
+		{"image1.png", "image/png", large, 1200000 / gofastcore.PictureWork, "ppt/media/image1.png", 400, 300, "it is not decoded: decoding it would take more than the limits allow", true},
 	} {
 		pkg := ooxmltest.Pptx(ooxmltest.Slide{Shapes: slidePicture(2, "rId2", ` rot="5400000"`) + slidePicture(3, "rId2", ` rot="5400000"`)}).AddBytes("ppt/media/"+c.name, c.mime, c.data)
 		pkg.Rel("ppt/slides/slide1.xml", ooxmltest.RelImage, "../media/"+c.name)
