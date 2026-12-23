@@ -181,3 +181,33 @@ func TestWordListLabelLanguage2003(t *testing.T) {
 			`list_item[3] ordered {`+c.want[3]+`} "d"`)
 	}
 }
+
+// TestWordNoteNumberLanguage: a note's number in a format made of a
+// language's words is written in the language of the run that refers to
+// the note: its own, else its character style's, else its paragraph's
+// style's, else the document defaults'. Before, it was English.
+func TestWordNoteNumberLanguage(t *testing.T) {
+	const normal = `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>`
+	charStyle := `<w:style w:type="character" w:styleId="Ref"><w:name w:val="Ref"/><w:rPr>` + wLang("fr-CA") + `</w:rPr></w:style>`
+	for _, c := range []struct {
+		name, format, styles, run, first, second string
+	}{
+		{"French defaults, ordinal", "ordinal", langDefaults("fr-FR") + normal, "", "1er", "2e"},
+		{"French defaults, words", "cardinalText", langDefaults("fr-FR") + normal, "", "Un", "Deux"},
+		{"French style", "ordinalText", langDefaults("en-US") + strings.Replace(normal, `</w:style>`, `<w:rPr>`+wLang("fr-BE")+`</w:rPr></w:style>`, 1), "", "Premier", "Deuxième"},
+		{"the second run is French", "ordinalText", langDefaults("en-US") + normal, wLang("fr-FR"), "First", "Deuxième"},
+		{"the second run is in a French character style", "ordinalText", langDefaults("en-US") + normal + charStyle, `<w:rStyle w:val="Ref"/>`, "First", "Deuxième"},
+		{"the second run is English", "ordinalText", langDefaults("fr-FR") + normal, wLang("en-US"), "Premier", "Second"},
+		{"no language", "ordinalText", normal, "", "First", "Second"},
+		{"decimal", "decimal", langDefaults("fr-FR") + normal, "", "1", "2"},
+	} {
+		body := `<w:p><w:r><w:t>Body.</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r><w:r><w:rPr>` + c.run + `</w:rPr><w:footnoteReference w:id="3"/></w:r></w:p>` +
+			`<w:sectPr><w:footnotePr><w:numFmt w:val="` + c.format + `"/></w:footnotePr></w:sectPr>`
+		pkg := ooxmltest.Docx(body).WithStyles(c.styles)
+		pkg.WordPart("footnotes.xml", ooxmltest.CTFootnotes, ooxmltest.RelFootnotes, "footnotes",
+			`<w:footnote w:id="2"><w:p><w:r><w:t>a</w:t></w:r></w:p></w:footnote><w:footnote w:id="3"><w:p><w:r><w:t>b</w:t></w:r></w:p></w:footnote>`)
+		t.Run(c.name, func(t *testing.T) {
+			expectBlocks(t, word(t, pkg, nil), `paragraph "Body."`, `footnote {`+c.first+`} "a"`, `footnote {`+c.second+`} "b"`)
+		})
+	}
+}
