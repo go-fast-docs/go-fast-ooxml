@@ -24,19 +24,26 @@ import (
 
 // TestExcelFixtures holds the Excel reader to the exact content of the
 // generated workbooks: every sheet, every table with its range, merges and
-// header rows, every cell as displayed, and what is hidden.
+// header rows, every cell as displayed (Options.Rounded), and what is
+// hidden. Without the option they are the same but for the workbooks that
+// have numbers their formats round (TestExcelFullPrecision).
 func TestExcelFixtures(t *testing.T) {
 	for _, f := range ooxmltest.LoadManifest(t, "fixtures.json") {
 		if f.Format != "xlsx" {
 			continue
 		}
 		t.Run(f.Name, func(t *testing.T) {
-			doc, err := extract(t, f.Read(t, false), nil)
-			if err != nil {
-				t.Fatal(err)
+			for _, rounded := range []bool{true, false} {
+				if !rounded && strings.HasPrefix(f.Name, "values") {
+					continue
+				}
+				doc, err := extract(t, f.Read(t, false), &gofastcore.Options{Rounded: rounded})
+				if err != nil {
+					t.Fatal(err)
+				}
+				ooxmltest.CheckDocument(t, doc)
+				ooxmltest.CompareBlocks(t, doc, expected(t, f), ooxmltest.CompareOptions{Display: true})
 			}
-			ooxmltest.CheckDocument(t, doc)
-			ooxmltest.CompareBlocks(t, doc, expected(t, f), ooxmltest.CompareOptions{Display: true})
 		})
 	}
 }

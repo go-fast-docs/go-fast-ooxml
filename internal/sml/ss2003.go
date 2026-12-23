@@ -196,7 +196,7 @@ func OpenSS(pkg *opc.Package, layout *SSLayout, opts *gofastcore.Options, cfg Co
 		wanted = wanted || opts.Parts.Contains(i+1)
 	}
 	if wanted {
-		load(ssStyles, func(s *xmlscan.Scanner) { wb.styles, wb.ssStyles = readSSStyles(s, &b.docLost) })
+		load(ssStyles, func(s *xmlscan.Scanner) { wb.styles, wb.ssStyles = readSSStyles(s, &b.docLost, wb.opts.Rounded) })
 	}
 	b.after = pkg.Budget()
 	b.Begin()
@@ -240,7 +240,7 @@ type ssStyle struct {
 // readSSStyles reads the Styles element: each style's number format and
 // font, inherited through ss:Parent. It returns the styles and their
 // numbers by ID.
-func readSSStyles(s *xmlscan.Scanner, lost *warn.Lost) (*styleSheet, map[string]int) {
+func readSSStyles(s *xmlscan.Scanner, lost *warn.Lost, rounded bool) (*styleSheet, map[string]int) {
 	written := map[string]*ssStyle{}
 	var order []string
 	var cur *ssStyle
@@ -321,6 +321,9 @@ func readSSStyles(s *xmlscan.Scanner, lost *warn.Lost) (*styleSheet, map[string]
 		f, ok := formats[code]
 		if !ok {
 			f = numfmt.Parse(code)
+			if !rounded {
+				f = f.Full()
+			}
 			formats[code] = f
 		}
 		cs := cellStyle{format: f, general: f == numfmt.General()}

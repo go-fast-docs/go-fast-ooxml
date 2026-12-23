@@ -137,22 +137,27 @@ func TestNumberFormatTable(t *testing.T) {
 // its format and value: the styles of a workbook lead to the right format,
 // and the cell keeps what the engine wrote, with its display reason.
 func TestNumberFormatsThroughTheReader(t *testing.T) {
-	book := oracleBook().Bytes()
-	doc, err := gofastooxml.Extract(context.Background(), bytes.NewReader(book), int64(len(book)), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cells, unseen := sheetCells(t, &doc.Parts[0])
-	for i, code := range oracleFormats {
-		f := numfmt.Parse(code)
-		for j, v := range oracleValues {
-			out, result := f.Number(nil, v, false)
-			at := cellAt{i, j}
-			if want := string(out); cells[at] != want {
-				t.Errorf("%q of %v: the cell is %q, the engine gives %q", code, v, cells[at], want)
+	for _, rounded := range []bool{false, true} {
+		book := oracleBook().Bytes()
+		doc, err := gofastooxml.Extract(context.Background(), bytes.NewReader(book), int64(len(book)), &gofastcore.Options{Rounded: rounded})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cells, unseen := sheetCells(t, &doc.Parts[0])
+		for i, code := range oracleFormats {
+			f := numfmt.Parse(code)
+			if !rounded {
+				f = f.Full()
 			}
-			if want := result == numfmt.Blank; unseen[at] != want {
-				t.Errorf("%q of %v: not displayed %v, the engine says %v", code, v, unseen[at], want)
+			for j, v := range oracleValues {
+				out, result := f.Number(nil, v, false)
+				at := cellAt{i, j}
+				if want := string(out); cells[at] != want {
+					t.Errorf("%q of %v: the cell is %q, the engine gives %q", code, v, cells[at], want)
+				}
+				if want := result == numfmt.Blank; unseen[at] != want {
+					t.Errorf("%q of %v: not displayed %v, the engine says %v", code, v, unseen[at], want)
+				}
 			}
 		}
 	}
@@ -200,7 +205,7 @@ func TestRepeatedNumbers(t *testing.T) {
 			pkg.Add("xl/workbook.xml", ooxmltest.CTWorkbook, `<workbook xmlns="`+ooxmltest.NSSheet+`" xmlns:r="`+ooxmltest.NSRel+
 				`"><workbookPr date1904="1"/><sheets><sheet name="F" sheetId="1" r:id="rId1"/></sheets></workbook>`)
 		}
-		f, err := gofastooxml.OpenBytes(pkg.Bytes(), &gofastcore.Options{Cells: true})
+		f, err := gofastooxml.OpenBytes(pkg.Bytes(), &gofastcore.Options{Cells: true, Rounded: true})
 		if err != nil {
 			t.Fatal(err)
 		}

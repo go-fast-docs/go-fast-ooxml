@@ -162,6 +162,7 @@ type reader struct {
 	cleaned  clean.Counts
 	buf      []byte
 	formats  map[string]*numfmt.Format
+	rounded  bool // numbers as the formats show them (Options.Rounded)
 	total    int  // points held so far
 	cut      bool // points were left out
 	lost     *warn.Lost
@@ -219,11 +220,13 @@ func (r *reader) external() {
 // in them with them.
 var scanOptions = &xmlscan.Options{Spaces: ns.Spaces, DeepNames: true}
 
-// Read reads the chart part name of pkg, of either kind.
-func Read(pkg *opc.Package, name string) (*Chart, error) {
+// Read reads the chart part name of pkg, of either kind. Its values have
+// every digit they are stored with, or, with rounded, those their formats
+// show (Options.Rounded).
+func Read(pkg *opc.Package, name string, rounded bool) (*Chart, error) {
 	c := &Chart{}
 	c.Rels, c.RelsErr = pkg.Rels(name)
-	r := &reader{formats: map[string]*numfmt.Format{}, lost: &c.Lost, rels: relsByID(c.Rels), all: c.Rels}
+	r := &reader{formats: map[string]*numfmt.Format{}, rounded: rounded, lost: &c.Lost, rels: relsByID(c.Rels), all: c.Rels}
 	closer, err := pkg.Scan(name, &r.s, scanOptions)
 	if err != nil {
 		return nil, err
@@ -304,6 +307,9 @@ func (r *reader) value(raw, code string) string {
 				f = numfmt.Parse(code)
 			}
 		}
+	}
+	if !r.rounded {
+		f = f.Full()
 	}
 	r.buf, _ = f.Number(r.buf[:0], v, r.date1904)
 	t, n := clean.StringCounts(r.buf, clean.Prose)

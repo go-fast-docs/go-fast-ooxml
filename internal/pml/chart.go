@@ -37,7 +37,7 @@ func (pg *page) chart(sh *props, g *group) {
 		pg.damaged = append(pg.damaged, rel.Target)
 		return
 	}
-	c, err := chart.Read(pg.p.pkg, rel.Target)
+	c, err := chart.Read(pg.p.pkg, rel.Target, pg.p.opts.Rounded)
 	pg.fail(rel.Target, err, false)
 	if c == nil {
 		return

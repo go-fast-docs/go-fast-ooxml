@@ -145,7 +145,7 @@ func TestEncryptedFixtures(t *testing.T) {
 			if int64(len(data)) != f.Size {
 				t.Errorf("size is %d, manifest says %d", len(data), f.Size)
 			}
-			doc, err := extract(t, data, &gofastcore.Options{Password: f.Password})
+			doc, err := extract(t, data, &gofastcore.Options{Password: f.Password, Rounded: true})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -13,7 +13,7 @@ import (
 // tables of its data, at the cell its frame is anchored to. cut reports
 // that the text budget ran out.
 func (sh *sheet) chart(name string, out []placed, row, col int32, frame string, unseen bool) ([]placed, bool) {
-	c, err := chart.Read(sh.wb.pkg, name)
+	c, err := chart.Read(sh.wb.pkg, name, sh.wb.opts.Rounded)
 	sh.noteErr(name, err)
 	if c == nil {
 		return out, false

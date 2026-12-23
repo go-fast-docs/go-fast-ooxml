@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -178,6 +179,32 @@ func TestExcelCellKinds(t *testing.T) {
 	)
 }
 
+// A number has every digit it is stored with, in its format; with
+// Options.Rounded it is as its cell shows it, and Options.Cells then gives
+// the value beside it. In a chart too, and in a workbook of each kind.
+func TestExcelFullPrecision(t *testing.T) {
+	styles := xlStyles(map[int]string{164: `#,##0`, 165: `0.00%`, 166: `#,##0,`, 167: `"$"#,##0.00`, 168: `[h]:mm`}, nil, nil,
+		`numFmtId="0"`, `numFmtId="164"`, `numFmtId="165"`, `numFmtId="166"`, `numFmtId="167"`, `numFmtId="168"`)
+	pkg := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "F", Data: xlRow(1,
+		xlStyled("A1", 1, "1840.58200000001"), xlStyled("B1", 2, "0.29536178047186851"), xlStyled("C1", 3, "25586404.8"),
+		xlStyled("D1", 4, "12.349999"), xlStyled("E1", 4, "5"), xlStyled("F1", 5, "0.0630208333333333"), xlStyled("G1", 0, "0.30000000000000004"))}).
+		WithSheetStyles(styles)
+	full := []string{"1,840.58200000001", "29.5361780471869%", "25,586.4048", "$12.349999", "$5.00", "1:30:45", "0.3"}
+	shown := []string{"1,841", "29.54%", "25,586", "$12.35", "$5.00", "1:30", "0.3"}
+	for _, c := range []struct {
+		opts gofastcore.Options
+		want []string
+	}{{gofastcore.Options{}, full}, {gofastcore.Options{Cells: true}, full}, {gofastcore.Options{Rounded: true}, shown}, {gofastcore.Options{Rounded: true, Cells: true}, shown}} {
+		tb := excel(t, pkg, &c.opts).Parts[0].Blocks[0].Table
+		if !slices.Equal(tb.Rows[0], c.want) {
+			t.Errorf("rounded %v: %q, want %q", c.opts.Rounded, tb.Rows[0], c.want)
+		}
+		if c.opts.Cells && c.opts.Rounded && (len(tb.Cells) == 0 || tb.Cells[0].Value != "1840.58200000001") {
+			t.Errorf("the stored value: %+v", tb.Cells)
+		}
+	}
+}
+
 func TestExcelNumberFormatsThroughStyles(t *testing.T) {
 	styles := xlStyles(map[int]string{164: `#,##0.00;(#,##0.00)`, 165: `yyyy"年"m"月"d"日"`, 166: `"Ref "@`, 167: `[h]:mm`},
 		nil, nil,
@@ -188,7 +215,7 @@ func TestExcelNumberFormatsThroughStyles(t *testing.T) {
 	pkg := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "F", Data: data}).WithSheetStyles(styles)
 	expectSheets(t, excel(t, pkg, nil),
 		`sheet 1 "F"`,
-		`  table A1:D3 inferred [["(1,234.50)" "2026-03-04" "2026-03-04" "13%"] ["Ref X-1" "Ref 12" "36:00" "007"] ["2026-03-04T14:30:00" "2.5" "2.5" "18:00:00"]]`,
+		`  table A1:D3 inferred [["(1,234.50)" "2026-03-04" "2026-03-04" "12.5%"] ["Ref X-1" "Ref 12" "36:00" "007"] ["2026-03-04T14:30:00" "2.5" "2.5" "18:00:00"]]`,
 	)
 
 	// A workbook that counts days from 1904.
