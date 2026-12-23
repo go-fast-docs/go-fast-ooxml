@@ -35,8 +35,9 @@ type notePr struct {
 
 // noteMark is a note referred to without a mark of its own.
 type noteMark struct {
-	kind    int // 0 footnote, 1 endnote
-	section int // the section it is in
+	kind    int    // 0 footnote, 1 endnote
+	section int    // the section it is in
+	lang    string // the language of the run that refers to it (runLanguage)
 }
 
 // placeholder starts the mark of a note whose number is not settled yet.
@@ -76,8 +77,8 @@ func readNotePr(s *xmlscan.Scanner) notePr {
 
 // noteMark records a note referred to without a mark of its own and
 // returns its placeholder.
-func (r *reader) noteMark(kind int) string {
-	r.noteMarks = append(r.noteMarks, noteMark{kind: kind, section: len(r.sections)})
+func (r *reader) noteMark(kind int, lang string) string {
+	r.noteMarks = append(r.noteMarks, noteMark{kind: kind, section: len(r.sections), lang: lang})
 	return placeholder + strconv.Itoa(len(r.noteMarks)-1)
 }
 
@@ -146,7 +147,7 @@ func (r *reader) numberNotes(blocks []gofastcore.Block) {
 		}
 		value[k]++
 		formats[i] = r.effective(k, m.section).format
-		numbers[i] = numbering.FormatNumber(value[k], formats[i])
+		numbers[i] = numbering.FormatNumberIn(value[k], formats[i], m.lang)
 	}
 	for i := range blocks {
 		b := &blocks[i]

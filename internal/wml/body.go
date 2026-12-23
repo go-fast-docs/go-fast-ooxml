@@ -1564,6 +1564,30 @@ func (p *parser) labelLanguage(pp *paraProps, numID, level int) string {
 	return ""
 }
 
+// runLanguage returns the language of the run being read, in which the
+// number of a note it refers to is written where the format is made of a
+// language's words ("of the run language", ST_NumberFormat): the first
+// stated of the run's own w:lang, its character style's, its paragraph's
+// style's and the document defaults', or "".
+func (p *parser) runLanguage() string {
+	if p.cur > 0 {
+		direct := &p.runs[p.cur-1].direct
+		if direct.lang != "" {
+			return direct.lang
+		}
+		if c := p.r.styles.char(direct.style); c != nil && c.lang != "" {
+			return c.lang
+		}
+	}
+	if b := p.para.base; b != nil && b.lang != "" {
+		return b.lang // with what the style inherits and the defaults
+	}
+	if p.r.styles != nil {
+		return p.r.styles.defaults.lang
+	}
+	return ""
+}
+
 // run reads w:r into the current paragraph's text. deleted says the run is
 // inside a tracked deletion, where the text is in w:delText.
 func (p *parser) run(deleted bool) {
@@ -1601,7 +1625,7 @@ func (p *parser) run(deleted bool) {
 		}
 		switch string(s.Local()) {
 		case "rPr":
-			readRunProps(s, &p.runs[i].direct, nil)
+			readRunProps(s, &p.runs[i].direct, &p.r.langs)
 		case "t":
 			p.r.explicitPage = false // text since the page began
 			if deleted || p.inCode() {
@@ -1732,7 +1756,7 @@ func (p *parser) runFormat(rs *runState) {
 			href = p.fieldHref
 		}
 	}
-	if !direct.empty() {
+	if !direct.unformatted() {
 		if c := p.r.styles.char(direct.style); c != nil {
 			// Hidden by the character style and by the paragraph's style
 			// both is shown: the two cancel. The run's own setting, and
@@ -2010,7 +2034,7 @@ func (p *parser) noteRef(notes map[int]note, kind int) {
 	custom, has := s.Attr(ns.Word, "customMarkFollows")
 	marker := ""
 	if !has || !isOn(custom) {
-		marker = p.r.noteMark(kind)
+		marker = p.r.noteMark(kind, p.runLanguage())
 	}
 	// A note is given once, at its first reference. A file that refers to
 	// one note many times does not get it copied each time.

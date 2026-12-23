@@ -113,9 +113,10 @@ func (p *runProps) setFlag(prop uint8, on bool) {
 	}
 }
 
-// empty reports whether the layer sets nothing.
-func (p *runProps) empty() bool {
-	return p.has == 0 && p.vert == vertUnset && p.style == "" && !p.fontSet && p.lang == ""
+// unformatted reports whether the layer sets nothing but a language, which
+// changes nothing of how text is shown.
+func (p *runProps) unformatted() bool {
+	return p.has == 0 && p.vert == vertUnset && p.style == "" && !p.fontSet
 }
 
 // onOff reads the value of an on/off element: present without a value, or
@@ -126,10 +127,10 @@ func onOff(s *xmlscan.Scanner) bool {
 }
 
 // readRunProps reads w:rPr into a layer. The language (w:lang) is read
-// where tags is given: the language of a list's label is that of its
-// numbering level, its paragraph mark, the styles or the document
-// defaults (parser.labelLanguage), never that of a run of the text, whose
-// w:lang is passed over.
+// where tags is given: a list's label is written in that of its numbering
+// level, its paragraph mark, the styles or the document defaults
+// (parser.labelLanguage), and a note's number in that of the run that
+// refers to the note (parser.runLanguage).
 func readRunProps(s *xmlscan.Scanner, rp *runProps, tags *langTags) {
 	depth := s.Depth()
 	for s.Next() != xmlscan.EOF && s.Depth() >= depth {
