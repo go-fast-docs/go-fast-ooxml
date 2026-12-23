@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.19.0 (2026-12-23)
+
+- **A spreadsheet's numbers have every digit the file stores.** A cell
+  was written as Excel shows it, rounded by its format: 841 for 840.582,
+  with nothing in the output to say so unless `Options.Cells` was set. It
+  is now `840.582`, and `29.536178%` in a cell that shows 29.54%: the
+  percent sign, currency, thousands and scaling are as they were. The
+  values of charts follow the same rule, in Word and PowerPoint too. Dates
+  are unchanged. `Options.Rounded`, and `-rounded` in the command, give
+  the numbers as before, as the cells show them.
+- **Excel: the font of a run is read wherever it stands in the run's
+  properties.** It was read only as the first of them, and Excel writes
+  bold, size and colour before it. In a workbook with a symbol font, a
+  cell in Symbol with its words in Arial was given in Greek letters
+  ("Πλεασε εντερ" for "Please enter"), and a check mark in Wingdings within a
+  cell of ordinary text as "ü".
+  - `TestTextInSymbolFonts` has a run as Excel writes it; it failed before
+    the change.
+- **The name of a sheet is written in Markdown, plain text and HTML**, as a
+  heading of level 2 before the sheet's first block (in plain text a line
+  of its own), by go-fast-core v0.15.0. It was only in the JSON
+  (`Part.Name`) and in the comments of `PartMarkers`.
+- **Word: `xml:space="preserve"` on the root element of a part is
+  followed.** Some programs that make a Word file of a PDF write it there
+  once, and each space between two words as a `w:t` of its own with no
+  mark. The spaces were dropped and the words read as one
+  (`CityofPlainwell`); they are now kept, in the body, headers, footers,
+  notes and comments. A `w:t` that says `xml:space="default"` drops its own.
+  - New `TestWordSpaceKeptByRoot`; it failed before the change.
+
 ## v0.18.0 (2026-12-22)
 
 - **The command writes HTML**: `-format html`, a page for one document and one page of all for several. It has what the Markdown has,
