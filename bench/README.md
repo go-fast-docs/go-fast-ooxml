@@ -515,10 +515,9 @@ set carry the warning.
 The nightly workflow (`.github/workflows/nightly.yml`) fuzzes every
 target listed in `.github/fuzz-targets.txt` for 10 minutes (20 until
 2026-12-13), each in a job of its own, with `-fuzzminimizetime 0s`, going
-on from the inputs earlier runs found (kept in the Actions cache). It
-runs on the days it is due: on Mondays and Thursdays while the code
-changed since the last such run that passed or in the last four weeks,
-on the first of the month otherwise. A fuzz target in the code that the
+on from the inputs earlier runs found (kept as artifacts). It runs
+on Mondays while the code changed since the last such run that passed,
+on the first Monday of the month otherwise. A fuzz target in the code that the
 list leaves out is warned of there. Each run's summary, under the Nightly
 workflow in the repository's Actions, gives every target's executions and
 the inputs it found.
