@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1708,5 +1709,45 @@ func TestPowerPointPaperMasterActions(t *testing.T) {
 	}
 	if msgs, _ := warningsOf(doc, gofastcore.WarnInputUnreadContent); len(msgs) != 1 || msgs[0] != "1 action whose target is not text" {
 		t.Errorf("input.unread_content %q", msgs)
+	}
+}
+
+// TestPowerPointMasterTextAndPictures: the text a master has of its own is
+// read with the styles and the colour map that come after it, whether or not
+// pictures stand beside it. A master with pictures alone is read once.
+func TestPowerPointMasterTextAndPictures(t *testing.T) {
+	text := ooxmltest.Shape(30, "", ooxmltest.Xfrm(36, 10, 300, 20), ooxmltest.TextBody(dpara("", `<a:r><a:rPr><a:solidFill><a:schemeClr val="tx1"><a:alpha val="0"/></a:schemeClr></a:solidFill></a:rPr><a:t>Clear</a:t></a:r>`)))
+	styles := `<p:txStyles><p:otherStyle><a:lvl1pPr><a:defRPr sz="1800"><a:noFill/></a:defRPr></a:lvl1pPr></p:otherStyle></p:txStyles>`
+	plainText := ooxmltest.Shape(31, "", ooxmltest.Xfrm(36, 40, 300, 20), ooxmltest.TextBody(dpara("", plain("From the style"))))
+	logo := picture(40, "rId9", "Logo", 600, 10, 100, 40, "")
+	for _, c := range []struct {
+		name, shapes string
+		want         []string
+	}{
+		{"text and a picture", logo + text + plainText, []string{"Logo ", "Clear no_ink", "From the style no_ink"}},
+		{"text alone", text + plainText, []string{"Clear no_ink", "From the style no_ink"}},
+		{"a picture alone", logo, []string{"Logo "}},
+	} {
+		pkg := deck(ooxmltest.Slide{Shapes: ooxmltest.Shape(2, ph("title", -1), "", ooxmltest.TextBody(dpara("", plain("Title"))))})
+		pkg.Master("", testMaster()+c.shapes, "", styles)
+		for pkg.Rel("ppt/slideMasters/slideMaster1.xml", ooxmltest.RelImage, "../media/logo.png") != "rId9" {
+		}
+		pkg.AddBytes("ppt/media/logo.png", "image/png", pngBytes(t, 3, 2))
+		var got []string
+		for _, b := range powerpoint(t, pkg, nil).Parts[0].Blocks {
+			if b.Text == "Title" {
+				continue
+			}
+			ink := ""
+			if b.DisplayWhole()&gofastcore.DisplayNoInk != 0 {
+				ink = "no_ink"
+			}
+			got = append(got, b.Text+" "+ink)
+		}
+		slices.Sort(got)
+		slices.Sort(c.want)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }

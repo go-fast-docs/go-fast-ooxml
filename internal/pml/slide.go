@@ -349,7 +349,8 @@ func (pg *page) sheet(l *layout, rels []opc.Rel, master bool) {
 	if pg.found != nil {
 		colors = *pg.found
 	}
-	if master && len(pg.blocks) > 0 {
+	if master && slices.ContainsFunc(pg.blocks, func(b gofastcore.Block) bool { return b.Kind != gofastcore.KindImage }) {
+		// Pictures take nothing from the styles or the map.
 		again = true
 	}
 	if again && pg.failure == nil && !pg.exceeded {

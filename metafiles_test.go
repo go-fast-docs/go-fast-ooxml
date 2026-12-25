@@ -670,3 +670,46 @@ func TestDrawingTextHeld(t *testing.T) {
 		}
 	}
 }
+
+// TestLargeDrawings: a drawing is read whole on either side of the sizes at
+// which the room for it is made at once.
+func TestLargeDrawings(t *testing.T) {
+	const at = 2 << 20 // internal/media's maxKept/2
+	small := len(emf(nil, false, "label"))
+	for _, size := range []int{at - 4, at, at + 4, 2*at + 4, 5 * at} {
+		// A record that nothing is read of makes up the size.
+		file := emf(nil, false, "label")
+		filler := make([]byte, size-small)
+		binary.LittleEndian.PutUint32(filler, 70) // EMR_GDICOMMENT
+		binary.LittleEndian.PutUint32(filler[4:], uint32(len(filler)))
+		binary.LittleEndian.PutUint32(filler[8:], uint32(len(filler)-12))
+		for i := 12; i < len(filler); i++ {
+			filler[i] = byte(i * i >> 7)
+		}
+		file = append(append(file[:100:100], filler...), file[100:]...)
+		binary.LittleEndian.PutUint32(file[48:], uint32(len(file)))
+		binary.LittleEndian.PutUint32(file[52:], binary.LittleEndian.Uint32(file[52:])+1)
+		pkg := ooxmltest.Docx(wordPicture("rId1", ""))
+		pkg.AddBytes("word/media/image1.emf", "image/x-emf", file)
+		pkg.Rel("word/document.xml", ooxmltest.RelImage, "media/image1.emf")
+		doc, err := extract(t, pkg.Bytes(), &gofastcore.Options{Images: gofastcore.ImagesData})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := drawnLines(doc); !strings.Contains(got, "label") {
+			t.Errorf("%d bytes: drawn %q", size, got)
+		}
+		found := false
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Image != nil {
+				found = true
+				if !bytes.Equal(b.Image.Data, file) {
+					t.Errorf("%d bytes: %d bytes given, or others", size, len(b.Image.Data))
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%d bytes: no picture", size)
+		}
+	}
+}
