@@ -90,8 +90,22 @@ func Image(ctx context.Context, pkg *opc.Package, name string, mode gofastcore.I
 				memory.Put(buf)
 			}
 		}()
-		buf.Grow(int(min(max(pkg.Size(name), 0), maxKept/2)) + bytes.MinRead)
-		_, err := buf.ReadFrom(&stopping{ctx, rc})
+		size, from := max(pkg.Size(name), 0), &stopping{ctx, rc}
+		buf.Grow(int(min(size, maxKept/2)) + bytes.MinRead)
+		var err error
+		if size > maxKept/2 {
+			// The size is what the archive says. Once this much of it is
+			// there, the room for the rest is made at once, and not twice
+			// as much each time, which copies all of it each time.
+			if _, err = io.CopyN(buf, from, maxKept/2); err == nil {
+				buf.Grow(int(min(size, maxGrown)-maxKept/2) + bytes.MinRead)
+			}
+		}
+		if err == nil {
+			_, err = buf.ReadFrom(from)
+		} else if err == io.EOF {
+			err = nil // shorter than the archive says
+		}
 		if ended := ctx.Err(); ended != nil {
 			return img, ended
 		}
@@ -130,6 +144,11 @@ func Image(ctx context.Context, pkg *opc.Package, name string, mode gofastcore.I
 var memory = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 
 const maxKept = 4 << 20
+
+// maxGrown bounds the room made for one picture because of the size the
+// archive gives for it. A larger one is read as well, its room made as it
+// comes.
+const maxGrown = 64 << 20
 
 // stopping is r until ctx is done.
 type stopping struct {
