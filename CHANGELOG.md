@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.19.2 (2026-12-25)
+
+- **`.pptx` read about 4.5% faster.** The room for a large drawing (EMF, WMF) is made at once, by the size the archive gives, when 2 MiB of it are there, and not doubled and copied as it comes; this holds for `.docx`, `.xlsx` and `.vsdx` too. A slide master whose own content is pictures alone is read once: it was read a second time for the text styles after its shapes, which only text takes from. The output is the same on 1,800 `.pptx`, `.docx` and `.xlsx` files.
+- Built on go-fast-core v0.15.2, which builds the text of blocks faster. The output is the same.
+
 ## v0.19.1 (2026-12-23)
 
 - **The number of a footnote or an endnote in a format made of a language's
