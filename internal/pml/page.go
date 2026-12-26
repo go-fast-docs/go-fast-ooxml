@@ -7,6 +7,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/picture"
@@ -205,7 +206,7 @@ type layout struct {
 	marks   int
 	repeats []bool            // of a layout: which of static the master has too
 	styles  [3]*dml.ListStyle // a master's text styles
-	lost    *warn.Lost        // what the fixed bounds left out of it, said on every slide that shows it
+	lost    *loss.Lost        // what the fixed bounds left out of it, said on every slide that shows it
 	// external counts its places that refer outside the file, and
 	// programs its actions that start a program, open a file or run a
 	// macro, once however many slides show it; acts is what those of its
@@ -342,7 +343,7 @@ type page struct {
 	// shapeAt is where the token last read by next begins in the part.
 	shapeAt int64
 	// tableCuts is the tables of the slide the text ran out in.
-	tableCuts warn.TableCuts
+	tableCuts loss.TableCuts
 	// acts is what the actions of a master's or layout's placeholders do,
 	// which no slide shows, for the stored part (giveActions).
 	acts []gofastcore.Block
@@ -395,7 +396,7 @@ type page struct {
 	exceeded bool      // the decompression budget ran out
 	cut      string    // why the part was cut short, if it was
 	cells    int64     // table cells taken from the shared allowance
-	lost     warn.Lost // what the fixed bounds left out of the part
+	lost     loss.Lost // what the fixed bounds left out of the part
 	// unknown counts the list items of the slide being read whose label
 	// is an automatic number in a scheme not known (dml.Para.Unknown),
 	// written in digits.
@@ -945,7 +946,7 @@ func (pg *page) nonVisual(sh *props, alt bool) {
 				sh.hide = isTrue(v)
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "name"); ok {
-				sh.name, sh.nameOver = clean.Name(string(v)), warn.Over(string(v))
+				sh.name, sh.nameOver = clean.Name(string(v)), loss.Over(string(v))
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "descr"); ok && alt && len(v) > 0 {
 				sh.alt, sh.cleaned = clean.StringCounts(v, clean.Prose)

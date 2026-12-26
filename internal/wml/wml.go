@@ -12,6 +12,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/picture"
@@ -79,11 +80,11 @@ type reader struct {
 	opts *gofastcore.Options
 	doc  *gofastcore.Document
 	part *gofastcore.Part
-	lost warn.Lost // what the fixed bounds left out of the document
+	lost loss.Lost // what the fixed bounds left out of the document
 	// Parts that could not be read to their end, and charts and diagrams
 	// named by a relationship the part does not have: each said once,
 	// however often it is met.
-	damaged, missing warn.Names
+	damaged, missing loss.Names
 	damagedList      []string // the damaged parts, each once, in order
 
 	styles    *styles
@@ -150,7 +151,7 @@ type reader struct {
 	text              *gofastcore.TextBudget // what the document may still hold of text
 	charts            []opc.Rel              // what the charts read embed: their workbooks
 	textCut           bool                   // the text budget ran out
-	tableCuts         warn.TableCuts         // the tables it ran out in
+	tableCuts         loss.TableCuts         // the tables it ran out in
 	unread            map[string]int         // content of kinds that are not read
 }
 
@@ -519,7 +520,7 @@ func (r *reader) readNotes(name, element string) map[int]note {
 			p.after = p.after[:0]
 			if n.text != "" || len(n.rest) > 0 {
 				// Counted where a reference gives the note, if one does.
-				n.cleaned = warn.Less(r.cleaned, cleaned)
+				n.cleaned = loss.Less(r.cleaned, cleaned)
 				r.cleaned = cleaned
 			}
 			notes[id] = n
@@ -807,10 +808,10 @@ func (r *reader) finish() {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextTrackedChanges,
 			warn.TrackedChanges(r.inserted, r.deleted))
 	}
-	warn.Cleaned(part.Warn, r.cleaned, "")
+	loss.Cleaned(part.Warn, r.cleaned, "")
 	if r.unmapped > 0 {
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs,
-			warn.Unmapped(r.unmapped))
+			loss.Unmapped(r.unmapped))
 	}
 	if msg := r.unknown.Message(); msg != "" {
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextNumberingFormatUnknown, msg)
@@ -910,7 +911,7 @@ func (b *Body) Read(ctx context.Context, index int) *unit.Result {
 // the body made, and names the parts the stored part could not read.
 func (b *Body) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	var out []gofastcore.Warning
-	var damaged warn.Names
+	var damaged loss.Names
 	unread := map[string]int{}
 	active, actions, formMacros, buttons, scripts, prints := 0, 0, 0, 0, 0, 0
 	if b.UnreadVBA > 0 {

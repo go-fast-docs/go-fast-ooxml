@@ -21,6 +21,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
@@ -61,7 +62,7 @@ type Diagram struct {
 	// them, of the items it gives.
 	Cleaned clean.Counts
 	// Lost counts what the reader's fixed bounds left out.
-	Lost warn.Lost
+	Lost loss.Lost
 	// External counts the places of the diagram that refer outside the
 	// document, for input.external_reference: each picture that fills a
 	// node of its data model and names a relationship that counts

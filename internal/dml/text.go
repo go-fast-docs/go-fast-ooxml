@@ -12,6 +12,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/label"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/symbol"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
@@ -581,7 +582,7 @@ func (t *Text) para(s *xmlscan.Scanner) {
 	level := 0
 	size := 0.0
 	choice := -1
-	start, before := t.pos, warn.Built(&t.bt)
+	start, before := t.pos, loss.Built(&t.bt)
 	// The end of the paragraph is a character of the body's text.
 	defer func() { t.pos++ }()
 	depth := s.Depth()
@@ -636,7 +637,7 @@ func (t *Text) para(s *xmlscan.Scanner) {
 	if text == "" {
 		// An empty paragraph is spacing; it has no bullet and is not
 		// counted.
-		t.Cleaned.Add(warn.Since(&t.bt, before))
+		t.Cleaned.Add(loss.Since(&t.bt, before))
 		return
 	}
 	// A paragraph the document has no room for ends the reading of the
@@ -652,7 +653,7 @@ func (t *Text) para(s *xmlscan.Scanner) {
 		return
 	}
 	t.Taken += int64(cost)
-	t.Cleaned.Add(warn.Since(&t.bt, before))
+	t.Cleaned.Add(loss.Since(&t.bt, before))
 	p := Para{Text: text, Spans: spans, Display: display, Level: level, Size: size, Start: start}
 	t.bullet(&p, &pp)
 	t.Paras = append(t.Paras, p)
@@ -895,7 +896,7 @@ func (t *Text) run(s *xmlscan.Scanner, level int, slideNumber bool) float64 {
 			href = t.Link(t.to.id)
 		}
 	}
-	before := warn.Built(&t.bt)
+	before := loss.Built(&t.bt)
 	if reasons != 0 || style != 0 || href != "" {
 		h := t.bt.Open(gofastcore.Span{Style: style, Href: href, Display: reasons})
 		t.bt.Append(t.piece, blocktext.Keep)
@@ -903,7 +904,7 @@ func (t *Text) run(s *xmlscan.Scanner, level int, slideNumber bool) float64 {
 	} else {
 		t.bt.Append(t.piece, blocktext.Keep)
 	}
-	if n := warn.Since(&t.bt, before); n != (clean.Counts{}) && n.Removed == utf8.RuneCount(t.piece) {
+	if n := loss.Since(&t.bt, before); n != (clean.Counts{}) && n.Removed == utf8.RuneCount(t.piece) {
 		// Control characters only: cleaning left nothing, and the run
 		// has no text to give its size.
 		return 0

@@ -14,9 +14,9 @@ import (
 	"bytes"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
+	"github.com/go-fast-docs/go-fast-core/mathtext"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 )
@@ -167,31 +167,31 @@ func (w *writer) structure() string {
 			return w.delimiter()
 		case "func":
 			p := w.parts(false, "fName", "e")
-			return p.rest(p.one("fName") + "\u2061" + group(p.one("e")))
+			return p.rest(p.one("fName") + "\u2061" + mathtext.Group(p.one("e")))
 		case "acc":
 			p := w.parts(false, "e")
-			return p.rest(base(p.one("e")) + p.prop("chr", "\u0302"))
+			return p.rest(mathtext.Group(p.one("e")) + p.prop("chr", "\u0302"))
 		case "bar":
 			p := w.parts(false, "e")
 			if p.prop("pos", "bot") == "top" {
-				return p.rest("¯" + group(p.one("e")))
+				return p.rest("¯" + mathtext.Group(p.one("e")))
 			}
-			return p.rest("▁" + group(p.one("e")))
+			return p.rest("▁" + mathtext.Group(p.one("e")))
 		case "box":
 			p := w.parts(false, "e")
-			return p.rest("□" + group(p.one("e")))
+			return p.rest("□" + mathtext.Group(p.one("e")))
 		case "borderBox":
 			p := w.parts(false, "e")
-			return p.rest("▭" + group(p.one("e")))
+			return p.rest("▭" + mathtext.Group(p.one("e")))
 		case "groupChr":
 			p := w.parts(false, "e")
-			return p.rest(p.prop("chr", "⏟") + group(p.one("e")))
+			return p.rest(p.prop("chr", "⏟") + mathtext.Group(p.one("e")))
 		case "limLow":
 			p := w.parts(false, "e", "lim")
-			return p.rest(name(p.one("e")) + "┬" + group(p.one("lim")))
+			return p.rest(mathtext.Name(p.one("e")) + "┬" + mathtext.Group(p.one("lim")))
 		case "limUpp":
 			p := w.parts(false, "e", "lim")
-			return p.rest(name(p.one("e")) + "┴" + group(p.one("lim")))
+			return p.rest(mathtext.Name(p.one("e")) + "┴" + mathtext.Group(p.one("lim")))
 		case "m":
 			return w.matrix()
 		case "eqArr":
@@ -264,19 +264,12 @@ func (w *writer) content() string {
 		if piece == "" {
 			continue
 		}
-		if structure && joins(piece) {
+		if structure && mathtext.Joins(piece) {
 			sb.WriteByte(' ')
 		}
 		sb.WriteString(piece)
 		structure = !run && !delimited
 	}
-}
-
-// joins reports whether text that starts so would be read as part of a
-// structure before it.
-func joins(piece string) bool {
-	r, _ := utf8.DecodeRuneInString(piece)
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '(' || r == '[' || r == '{'
 }
 
 // lines returns the equations of m:oMathPara, one to a line.
@@ -534,7 +527,7 @@ func (p structure) flag(name string) bool {
 
 func (w *writer) fraction() string {
 	p := w.parts(false, "num", "den")
-	num, den := group(p.one("num")), group(p.one("den"))
+	num, den := mathtext.Group(p.one("num")), mathtext.Group(p.one("den"))
 	switch p.prop("type", "bar") {
 	case "noBar":
 		return p.rest(num + "¦" + den)
@@ -562,12 +555,12 @@ func (w *writer) script(kind string) string {
 	scripts := ""
 	if kind != "sSup" {
 		if sub := p.one("sub"); sub != "" {
-			scripts += "_" + group(sub)
+			scripts += "_" + mathtext.Group(sub)
 		}
 	}
 	if kind != "sSub" {
 		if sup := p.one("sup"); sup != "" {
-			scripts += "^" + group(sup)
+			scripts += "^" + mathtext.Group(sup)
 		}
 	}
 	e := p.one("e")
@@ -576,14 +569,14 @@ func (w *writer) script(kind string) string {
 	}
 	if kind == "sPre" {
 		// Scripts before the base.
-		return p.rest(scripts + base(e))
+		return p.rest(scripts + mathtext.Group(e))
 	}
-	return p.rest(base(e) + scripts)
+	return p.rest(mathtext.Group(e) + scripts)
 }
 
 func (w *writer) radical() string {
 	p := w.parts(false, "deg", "e")
-	e := group(p.one("e"))
+	e := mathtext.Group(p.one("e"))
 	deg := p.one("deg")
 	switch {
 	case p.flag("degHide") || deg == "":
@@ -600,12 +593,12 @@ func (w *writer) nary() string {
 	p := w.parts(false, "sub", "sup", "e")
 	out := p.prop("chr", "∫")
 	if sub := p.one("sub"); sub != "" && !p.flag("subHide") {
-		out += "_" + group(sub)
+		out += "_" + mathtext.Group(sub)
 	}
 	if sup := p.one("sup"); sup != "" && !p.flag("supHide") {
-		out += "^" + group(sup)
+		out += "^" + mathtext.Group(sup)
 	}
-	return p.rest(out + "▒" + group(p.one("e")))
+	return p.rest(out + "▒" + mathtext.Group(p.one("e")))
 }
 
 func (w *writer) delimiter() string {
@@ -617,75 +610,3 @@ func (w *writer) matrix() string {
 	p := w.parts(true, "mr")
 	return p.rest("■(" + strings.Join(p.all("mr"), "@") + ")")
 }
-
-// group returns an argument as it is written after an operator: as it
-// is if it is one symbol, a number or already in brackets, else in
-// parentheses.
-func group(x string) string {
-	if single(x) {
-		return x
-	}
-	return "(" + x + ")"
-}
-
-// base is group for what an operator follows.
-func base(x string) string { return group(x) }
-
-// name is base for what may be the name of a function (lim, max), which
-// UnicodeMath reads as one thing.
-func name(x string) string {
-	for _, r := range x {
-		if !unicode.IsLetter(r) {
-			return group(x)
-		}
-	}
-	return x
-}
-
-// single reports whether x reads as one thing after an operator.
-func single(x string) bool {
-	if x == "" || bracketed(x) {
-		return true
-	}
-	symbols, digits := 0, true
-	for _, r := range x {
-		if unicode.Is(unicode.Mn, r) {
-			continue // a combining mark goes with what it follows
-		}
-		symbols++
-		if !unicode.IsDigit(r) && r != '.' {
-			digits = false
-		}
-	}
-	return symbols == 1 || digits
-}
-
-// bracketed reports whether x is wholly inside one pair of brackets.
-func bracketed(x string) bool {
-	open, size := utf8.DecodeRuneInString(x)
-	closer, ok := pairs[open]
-	if !ok {
-		return false
-	}
-	last, lastSize := utf8.DecodeLastRuneInString(x)
-	if last != closer || len(x) == size {
-		return false
-	}
-	// The opening bracket must close at the very end.
-	depth := 0
-	inner := x[:len(x)-lastSize]
-	for _, r := range inner {
-		switch r {
-		case open:
-			depth++
-		case closer:
-			depth--
-			if depth == 0 {
-				return false
-			}
-		}
-	}
-	return depth == 1
-}
-
-var pairs = map[rune]rune{'(': ')', '[': ']', '{': '}', '〖': '〗', '⟨': '⟩', '|': '|', '‖': '‖'}

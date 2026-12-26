@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
@@ -95,7 +96,7 @@ func (pg *page) table(sh *props) {
 	// for each cell of its grid). Where the slide has no room for a row,
 	// that row is left out, whole, the table is given with the rows
 	// before it, and the reading of the slide ends there.
-	fit := warn.RowFit{Budget: pg.text.Budget}
+	fit := loss.RowFit{Budget: pg.text.Budget}
 	defer func() { pg.text.Taken += fit.Taken }()
 	cut := false
 	// What a covered cell of the row being read adds to the cell of a
@@ -316,7 +317,7 @@ func (pg *page) table(sh *props) {
 		// does. Held to the length of a name, it is not charged to the
 		// text budget, as the name of a sheet's table is not.
 		b.Attrs = map[string]string{gofastcore.AttrName: sh.name}
-		pg.lost.NameOver(sh.nameOver)
+		pg.lost.NameOver(warn.CapName, sh.nameOver)
 	}
 	pg.blocks = append(pg.blocks, b)
 }

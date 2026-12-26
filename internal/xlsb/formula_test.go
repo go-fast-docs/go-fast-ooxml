@@ -7,6 +7,8 @@ import (
 	"math"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/go-fast-docs/go-fast-core/formula"
 )
 
 func join(parts ...[]byte) []byte { return bytes.Join(parts, nil) }
@@ -35,16 +37,16 @@ func TestFormula(t *testing.T) {
 	book := &Book{
 		Names:  []string{"Rate", "_xlnm.Print_Area", ""},
 		Sheets: []string{"Data", "My sheet", "2024", "A1", "R1C1", "TRUE", "it's", "Totals"},
-		Links: []Link{{Kind: LinkSelf}, {Kind: LinkOther}, {Kind: LinkSame},
-			{Kind: LinkBook, Book: 2, Sheets: []string{"Rates", "Q 2"}, Names: []ExternName{{"Tax", 0}, {"Local", 2}, {"Lost", 9}}},
-			{Kind: LinkAddin, Names: []ExternName{{"MYFUNC", 0}}}},
-		XTI: []XTI{{0, 0, 0}, {0, 1, 1}, {0, 0, 1}, {1, 0, 0}, {2, 0, 0}, {0, 2, 2}, {0, 3, 3}, {0, 4, 4}, {0, 5, 5}, {0, 6, 6}, {0, 9, 9},
-			{3, 0, 0}, {3, 1, 1}, {3, 0, 1}, {4, -2, -2}, {3, -2, -2}, {0, 0, 7}, {3, -1, -1}},
+		Links: []Link{{Kind: formula.LinkSelf}, {Kind: formula.LinkOther}, {Kind: formula.LinkSame},
+			{Kind: formula.LinkBook, Book: 2, Sheets: []string{"Rates", "Q 2"}, Names: []ExternName{{"Tax", 0}, {"Local", 2}, {"Lost", 9}}},
+			{Kind: formula.LinkAddin, Names: []ExternName{{"MYFUNC", 0}}}},
+		XTI: xtis([][3]int32{{0, 0, 0}, {0, 1, 1}, {0, 0, 1}, {1, 0, 0}, {2, 0, 0}, {0, 2, 2}, {0, 3, 3}, {0, 4, 4}, {0, 5, 5}, {0, 6, 6}, {0, 9, 9},
+			{3, 0, 0}, {3, 1, 1}, {3, 0, 1}, {4, -2, -2}, {3, -2, -2}, {0, 0, 7}, {3, -1, -1}}),
 		Tables: func() map[uint32]Table {
 			return map[uint32]Table{7: {Name: "Sales", Columns: []string{"Region", "Amount", "Q1", "Q4", "Unit $", "a[b]", ""}}}
 		},
 	}
-	at := Place{Row: 4, Col: 2} // C5
+	at := formula.Place{Row: 4, Col: 2} // C5
 	for _, c := range []struct {
 		name        string
 		rgce, extra []byte
@@ -166,7 +168,7 @@ func TestCalculatedField(t *testing.T) {
 		{join([]byte{0x18, 0x1D}, u32(2)), ""},
 		{join([]byte{0x18, 0x1D}, u32(3)), ""},
 	} {
-		got, ok := Formula(c.rgce, nil, book, Place{})
+		got, ok := Formula(c.rgce, nil, book, formula.Place{})
 		if got != c.want || ok != (c.want != "") {
 			t.Errorf("%q, %v; want %q", got, ok, c.want)
 		}
@@ -196,7 +198,7 @@ func TestStrings(t *testing.T) {
 	for _, u := range units {
 		b = append(b, u16(u)...)
 	}
-	if got := string(AppendUTF16(nil, b)); got != "a\U0001F600�b�" {
+	if got := string(formula.AppendUTF16(nil, b)); got != "a\U0001F600�b�" {
 		t.Errorf("%q", got)
 	}
 	// A string longer than its record is what there is of it.

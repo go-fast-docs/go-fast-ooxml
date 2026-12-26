@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
@@ -198,7 +199,7 @@ const (
 type reader struct {
 	s     *xmlscan.Scanner
 	count int // shapes read so far from the part
-	lost  *warn.Lost
+	lost  *loss.Lost
 	over  bool // a bound left shapes or rows out
 	// each, if set, is given each shape of the top level as soon as it
 	// is read, in place of shapes returning them all.

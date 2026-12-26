@@ -7,6 +7,8 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/grid"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -21,22 +23,9 @@ import (
 // What hangs on a sheet besides its cells: the tables it declares, the
 // comments on its cells, and the shapes and pictures that float over it.
 
-// declaredTable is a table the workbook declares: where it is and how
-// many of its rows are headers.
-type declaredTable struct {
-	at         rect
-	headerRows int
-	totalRows  int
-	name       string // the name Excel shows for it
-	role       string // gofastcore.RolePivot for a pivot table; empty for a table
-	// Its style, and which of the style's elements it shows.
-	style                                              string
-	firstColumn, lastColumn, rowStripes, columnStripes bool
-}
-
 // declared reads the sheet's table parts.
-func (sh *sheet) declared() []declaredTable {
-	var out []declaredTable
+func (sh *sheet) declared() []grid.Declared {
+	var out []grid.Declared
 	for _, target := range sh.tables {
 		if binary(sh.wb.pkg, target) {
 			out = sh.binDeclared(target, out)
@@ -59,31 +48,19 @@ func (sh *sheet) declared() []declaredTable {
 				if !ok {
 					return
 				}
-				t := declaredTable{at: at, headerRows: 1}
+				t := grid.Declared{At: at, HeaderRows: 1}
 				// The name the workbook shows; name is the one formulas
 				// use, and is the same unless it was changed by hand.
 				if v, ok := s.Attr(xmlscan.NoSpace, "displayName"); ok && len(v) > 0 {
-					t.name = sh.lost.Name(string(v))
+					t.Name = sh.lost.Name(warn.CapName, string(v))
 				} else if v, ok := s.Attr(xmlscan.NoSpace, "name"); ok {
-					t.name = sh.lost.Name(string(v))
+					t.Name = sh.lost.Name(warn.CapName, string(v))
 				}
 				if n, ok := intAttr(s, "headerRowCount"); ok {
-					t.headerRows = min(n, 1)
+					t.HeaderRows = min(n, 1)
 				}
-				if n, ok := intAttr(s, "totalsRowCount"); ok && n > 0 {
-					t.totalRows = min(n, 1)
-				}
-				// Its style is in a child element.
-				depth := s.Depth()
-				for s.Next() != xmlscan.EOF && s.Depth() >= depth {
-					if s.Kind() != xmlscan.Start || s.Depth() != depth+1 || !s.Is(ns.Sheet, "tableStyleInfo") {
-						continue
-					}
-					v, _ := s.Attr(xmlscan.NoSpace, "name")
-					t.style = string(v)
-					on := func(name string) bool { v, ok := s.Attr(xmlscan.NoSpace, name); return ok && isTrue(v) }
-					t.firstColumn, t.lastColumn = on("showFirstColumn"), on("showLastColumn")
-					t.rowStripes, t.columnStripes = on("showRowStripes"), on("showColumnStripes")
+				// Read to its end, so that damage to the part is said.
+				for depth := s.Depth(); s.Next() != xmlscan.EOF && s.Depth() >= depth; {
 				}
 				out = append(out, t)
 				return
@@ -99,7 +76,7 @@ const maxPivots = warn.MaxPivotTables
 // pivots adds the sheet's pivot tables to its declared tables. Each says
 // which cells it fills; what they show is in the cells, written when the
 // pivot table was last laid out, and is read from there as one table.
-func (sh *sheet) pivots(out []declaredTable) []declaredTable {
+func (sh *sheet) pivots(out []grid.Declared) []grid.Declared {
 	n := 0
 	for _, rel := range sh.list {
 		if rel.External || !ns.IsRel(rel.Type, ns.RelPivotTable) {
@@ -115,7 +92,7 @@ func (sh *sheet) pivots(out []declaredTable) []declaredTable {
 			continue
 		}
 		sh.load(rel.Target, func(s *xmlscan.Scanner) {
-			t := declaredTable{role: gofastcore.RolePivot}
+			t := grid.Declared{Role: gofastcore.RolePivot}
 			for s.Next() != xmlscan.EOF {
 				if s.Kind() != xmlscan.Start {
 					continue
@@ -123,7 +100,7 @@ func (sh *sheet) pivots(out []declaredTable) []declaredTable {
 				switch {
 				case s.Is(ns.Sheet, "pivotTableDefinition"):
 					if v, ok := s.Attr(xmlscan.NoSpace, "name"); ok {
-						t.name = sh.lost.Name(string(v))
+						t.Name = sh.lost.Name(warn.CapName, string(v))
 					}
 				case s.Is(ns.Sheet, "location"):
 					ref, _ := s.Attr(xmlscan.NoSpace, "ref")
@@ -131,11 +108,11 @@ func (sh *sheet) pivots(out []declaredTable) []declaredTable {
 					if !ok {
 						return
 					}
-					t.at = at
+					t.At = at
 					// The rows above the first row of values are its
 					// headers: the labels of the column fields.
 					if n, ok := intAttr(s, "firstDataRow"); ok && n > 0 {
-						t.headerRows = int(min(int64(n), int64(at.r1-at.r0+1)))
+						t.HeaderRows = int(min(int64(n), int64(at.R1-at.R0+1)))
 					}
 					out = append(out, t)
 					return
@@ -147,7 +124,7 @@ func (sh *sheet) pivots(out []declaredTable) []declaredTable {
 }
 
 // readPersons reads the people who wrote threaded comments, by id.
-func readPersons(s *xmlscan.Scanner, lost *warn.Lost) map[string]string {
+func readPersons(s *xmlscan.Scanner, lost *loss.Lost) map[string]string {
 	persons := map[string]string{}
 	for s.Next() != xmlscan.EOF {
 		if s.Kind() != xmlscan.Start || !s.Is(ns.Threaded, "person") {
@@ -160,7 +137,7 @@ func readPersons(s *xmlscan.Scanner, lost *warn.Lost) map[string]string {
 		id, ok1 := s.Attr(xmlscan.NoSpace, "id")
 		name, ok2 := s.Attr(xmlscan.NoSpace, "displayName")
 		if ok1 && ok2 && len(id) <= 64 {
-			persons[string(id)] = lost.Name(string(name))
+			persons[string(id)] = lost.Name(warn.CapName, string(name))
 		}
 	}
 	return persons
@@ -175,8 +152,8 @@ const (
 // workbook has two kinds: notes, and threaded comments with replies. A
 // threaded comment is also stored as a note that tells older programs
 // they cannot show it; that stand-in is left out.
-func (sh *sheet) comments() []placed {
-	var out []placed
+func (sh *sheet) comments() []grid.Placed {
+	var out []grid.Placed
 	threaded := map[int64]bool{}
 	plain := false // the comments being read are records, whose text is not escaped
 	add := func(row, col int32, raw []byte, author, date string) {
@@ -195,9 +172,9 @@ func (sh *sheet) comments() []placed {
 			sh.cleaned.Add(n) // nothing is left of it: no block gives it
 			return
 		}
-		if !sh.room.Take(gofastcore.BlockCost + len(text)) {
-			if sh.cut == "" {
-				sh.cut = gofastcore.TextLimitMessage("")
+		if !sh.g.Room.Take(gofastcore.BlockCost + len(text)) {
+			if sh.g.Cut == "" {
+				sh.g.Cut = gofastcore.TextLimitMessage("")
 			}
 			return
 		}
@@ -209,8 +186,8 @@ func (sh *sheet) comments() []placed {
 		if date != "" {
 			b.Attrs[gofastcore.AttrDate] = date
 		}
-		b.Loc.Range = cellName(row, col)
-		out = append(out, placed{row: row, col: col, block: b})
+		b.Loc.Range = grid.CellName(row, col)
+		out = append(out, grid.Placed{Row: row, Col: col, Block: b})
 	}
 	plain = true
 	for _, n := range sh.ssNotes {
@@ -233,7 +210,7 @@ func (sh *sheet) comments() []placed {
 					author = sh.wb.persons[string(v)]
 				}
 				if v, has := s.Attr(xmlscan.NoSpace, "dT"); has {
-					date = sh.lost.Label(string(v))
+					date = sh.lost.Label(warn.CapName, string(v))
 				}
 				raw := sh.raw[:0]
 				depth := s.Depth()
@@ -270,7 +247,7 @@ func (sh *sheet) comments() []placed {
 				case s.Is(ns.Sheet, "author"):
 					sh.raw = s.AppendText(sh.raw[:0])
 					if len(authors) < maxAuthors {
-						authors = append(authors, sh.lost.Name(string(sh.raw)))
+						authors = append(authors, sh.lost.Name(warn.CapName, string(sh.raw)))
 					} else {
 						sh.lost.Add(warn.CapCommentAuthorsSheet, 1)
 					}
@@ -304,7 +281,7 @@ func (sh *sheet) comments() []placed {
 // drawing reads a drawing part: the text of its shapes as paragraphs, and
 // its pictures. Each block sits at the cell its shape is anchored to. It
 // reports whether there are pictures that were not asked for.
-func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
+func (sh *sheet) drawing(target string, out []grid.Placed) ([]grid.Placed, bool) {
 	rels, err := sh.wb.pkg.Rels(target)
 	sh.noteErr(opc.RelsName(target), err)
 	byID := make(map[string]opc.Rel, len(rels))
@@ -355,8 +332,8 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 			switch {
 			case len(actions) > 0:
 				b := actions.Block()
-				b.Loc.Range = cellName(actRow, actCol)
-				out = append(out, placed{row: actRow, col: actCol, block: b})
+				b.Loc.Range = grid.CellName(actRow, actCol)
+				out = append(out, grid.Placed{Row: actRow, Col: actCol, Block: b})
 			case acted:
 				// None of them names what it runs as text.
 				sh.count(warn.UnreadActions, 1)
@@ -422,7 +399,7 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 					unseen = isTrue(v)
 				}
 				if v, ok := s.Attr(xmlscan.NoSpace, "name"); ok {
-					name, nameOver = clean.Name(string(v)), warn.Over(string(v))
+					name, nameOver = clean.Name(string(v)), loss.Over(string(v))
 				}
 			case s.Is(ns.Draw, "hlinkClick"), s.Is(ns.Draw, "hlinkHover"):
 				// What clicking the shape opens: an address, or a place
@@ -490,7 +467,7 @@ func (sh *sheet) drawing(target string, out []placed) ([]placed, bool) {
 				before := len(out)
 				out, cut = sh.chart(rel.Target, out, row, col, name, unseen)
 				if len(out) > before {
-					sh.lost.NameOver(nameOver) // the chart takes the drawing's name
+					sh.lost.NameOver(warn.CapName, nameOver) // the chart takes the drawing's name
 				}
 				if cut {
 					s.Abort(warn.ErrText)
@@ -530,7 +507,7 @@ type look struct {
 // what cleaning counted in it. The look returned is for place. room is
 // false where the text the document may hold is spent, and nothing is
 // added.
-func (sh *sheet) picture(out []placed, rel opc.Rel, alt, attribute string, cleaned clean.Counts, href string, unseen bool, row, col int32) (_ []placed, l look, room bool) {
+func (sh *sheet) picture(out []grid.Placed, rel opc.Rel, alt, attribute string, cleaned clean.Counts, href string, unseen bool, row, col int32) (_ []grid.Placed, l look, room bool) {
 	none := sh.wb.opts.Images == gofastcore.ImagesNone
 	l = look{row: row, col: col, unseen: unseen}
 	if !rel.External && (!none || media.IsDrawing(sh.wb.pkg, rel.Target)) {
@@ -549,7 +526,7 @@ func (sh *sheet) picture(out []placed, rel opc.Rel, alt, attribute string, clean
 		// No image block. The picture's alternative text (descr) is
 		// text its author wrote: it is kept as a note where the image
 		// block would stand (media.AltNote).
-		if !sh.room.Take(gofastcore.BlockCost + len(alt)) {
+		if !sh.g.Room.Take(gofastcore.BlockCost + len(alt)) {
 			return out, look{}, false
 		}
 		// It carries the display reason the image block would carry.
@@ -562,7 +539,7 @@ func (sh *sheet) picture(out []placed, rel opc.Rel, alt, attribute string, clean
 		if rel.External {
 			said += len(rel.Target)
 		}
-		if !sh.room.Take(said) {
+		if !sh.g.Room.Take(said) {
 			return out, look{}, false
 		}
 		b = gofastcore.Block{Kind: gofastcore.KindImage, Text: alt}
@@ -580,7 +557,7 @@ func (sh *sheet) picture(out []placed, rel opc.Rel, alt, attribute string, clean
 		b.SetDisplayWhole(gofastcore.DisplayHidden)
 	}
 	b.Loc.Range = placeName(row, col)
-	out = append(out, placed{row: row, col: col, block: b})
+	out = append(out, grid.Placed{Row: row, Col: col, Block: b})
 	l.at = len(out)
 	return out, l, true
 }
@@ -588,14 +565,14 @@ func (sh *sheet) picture(out []placed, rel opc.Rel, alt, attribute string, clean
 // place makes the block of a picture describe it as the sheet shows it,
 // without what c cuts off, and puts the text it draws, if it draws any and
 // is not the look of a file that is read, after it.
-func (sh *sheet) place(out []placed, l look, c picture.Cut) []placed {
+func (sh *sheet) place(out []grid.Placed, l look, c picture.Cut) []grid.Placed {
 	if l.found == nil {
 		return out
 	}
 	// With ImagesNone there can be no block of the picture.
 	b := &gofastcore.Block{}
 	if sh.wb.opts.Images != gofastcore.ImagesNone {
-		b = &out[l.at-1].block
+		b = &out[l.at-1].Block
 		if l.object != "" {
 			b.Attrs, sh.linked = map[string]string{media.ObjectAttr: l.object}, true
 		}
@@ -608,7 +585,7 @@ func (sh *sheet) place(out []placed, l look, c picture.Cut) []placed {
 	text, drawn := l.found.Place(&sh.wb.marks, b, c, 0)
 	sh.drawn.Add(l.found.ID, l.found.Info)
 	if drawn && (l.object == "" || l.icon || l.found.Info.Icon || !sh.wb.objects.Reads(sh.wb.pkg, sh.wb.opts, l.object)) {
-		out = slices.Insert(out, l.at, placed{row: l.row, col: l.col, block: text})
+		out = slices.Insert(out, l.at, grid.Placed{Row: l.row, Col: l.col, Block: text})
 	}
 	return out
 }
@@ -618,7 +595,7 @@ func (sh *sheet) place(out []placed, l look, c picture.Cut) []placed {
 // which no other part names but for a copy of the name at the object. The
 // notes on cells, which are in it too, are read from their own part. It
 // reports whether there are pictures that were not asked for.
-func (sh *sheet) vmlDrawing(target string, out []placed) ([]placed, bool) {
+func (sh *sheet) vmlDrawing(target string, out []grid.Placed) ([]grid.Placed, bool) {
 	rels, err := media.VMLRels(sh.wb.pkg, target)
 	sh.noteErr(opc.RelsName(target), err)
 	if rels == nil {
@@ -658,7 +635,7 @@ func (sh *sheet) vmlDrawing(target string, out []placed) ([]placed, bool) {
 // current): one block for each of its paragraphs that has text. Text the
 // file declares drawn with no ink is marked so; all of it is hidden if the
 // shape is.
-func (sh *sheet) textBody(s *xmlscan.Scanner, out []placed, pal *dml.Palette, row, col int32, ink dml.Color, unseen bool, link func([]byte) string) []placed {
+func (sh *sheet) textBody(s *xmlscan.Scanner, out []grid.Placed, pal *dml.Palette, row, col int32, ink dml.Color, unseen bool, link func([]byte) string) []grid.Placed {
 	t := &sh.shapes
 	t.Palette, t.Chain, t.Base = pal, nil, dml.RunProps{}
 	if ink.IsSet() {
@@ -689,13 +666,13 @@ func (sh *sheet) textBody(s *xmlscan.Scanner, out []placed, pal *dml.Palette, ro
 			// All of it, whatever is true of parts.
 			b.SetDisplayWhole(gofastcore.DisplayHidden)
 		}
-		b.Loc.Range = cellName(row, col)
-		out = append(out, placed{row: row, col: col, block: b})
+		b.Loc.Range = grid.CellName(row, col)
+		out = append(out, grid.Placed{Row: row, Col: col, Block: b})
 	}
 	// What the actions of its text do, after its paragraphs.
 	for _, b := range t.Actions {
-		b.Loc = gofastcore.Location{Range: cellName(row, col)} // the cell, not the drawing's bytes
-		out = append(out, placed{row: row, col: col, block: b})
+		b.Loc = gofastcore.Location{Range: grid.CellName(row, col)} // the cell, not the drawing's bytes
+		out = append(out, grid.Placed{Row: row, Col: col, Block: b})
 	}
 	return out
 }

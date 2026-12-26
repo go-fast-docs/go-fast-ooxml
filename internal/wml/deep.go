@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/symbol"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
@@ -55,9 +56,9 @@ func (p *parser) deepTable(emit func(gofastcore.Block)) {
 		if deletedAt > 0 {
 			// Left out, and so is what cleaning counted in it.
 			if p.cell != nil {
-				p.rowCleaned = warn.Less(p.rowCleaned, p.paraCounts)
+				p.rowCleaned = loss.Less(p.rowCleaned, p.paraCounts)
 			} else {
-				p.r.cleaned = warn.Less(p.r.cleaned, p.paraCounts)
+				p.r.cleaned = loss.Less(p.r.cleaned, p.paraCounts)
 			}
 			return
 		}

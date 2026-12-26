@@ -19,6 +19,8 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/input"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -58,7 +60,7 @@ import (
 type File struct {
 	e         Extractor
 	opts      gofastcore.Options
-	r         *input // the file
+	r         *input.Reader // the file
 	size      int64
 	body      io.ReaderAt // the package: the file, or what it decrypts to
 	bodySize  int64
@@ -255,13 +257,13 @@ func (e *Extractor) open(ctx context.Context, r io.ReaderAt, size int64, opts *g
 	if r == nil {
 		return nil, fmt.Errorf("gofastooxml: no input to read: %w", gofastcore.ErrMalformed)
 	}
-	in := &input{r: r}
+	in := input.New("gofastooxml", r)
 	f, err := e.openInput(ctx, in, size, opts)
-	return f, in.explain(ctx, err)
+	return f, in.Explain(ctx, err)
 }
 
 // openInput is open, of an input there is.
-func (e *Extractor) openInput(ctx context.Context, r *input, size int64, opts *gofastcore.Options) (*File, error) {
+func (e *Extractor) openInput(ctx context.Context, r *input.Reader, size int64, opts *gofastcore.Options) (*File, error) {
 	f := &File{r: r, size: size, body: r, bodySize: size, tallies: map[int]*unit.Tally{}}
 	if e != nil {
 		f.e = *e
@@ -512,7 +514,7 @@ func (f *File) acquire(ctx context.Context, how sharing) (sess *session, used bo
 		if n := len(f.spare); n > 0 && how != unused {
 			sess, f.spare = f.spare[n-1], f.spare[:n-1]
 		} else if sess, err = f.open(ctx, false); err != nil {
-			return nil, false, f.r.explain(ctx, err)
+			return nil, false, f.r.Explain(ctx, err)
 		}
 		if !usable {
 			f.use(sess)
@@ -900,7 +902,7 @@ func (o *ordered) part(ctx context.Context, pkg *opc.Package, res *unit.Result) 
 func (f *File) inOrder(ctx context.Context, selected []int, handed int, pictures *picture.Delivery, yield func(index int, res *unit.Result) bool) (*session, error) {
 	sess, err := f.open(ctx, false)
 	if err != nil {
-		return nil, f.r.explain(ctx, err)
+		return nil, f.r.Explain(ctx, err)
 	}
 	// It has met the limit too by the end, so it is kept only for what
 	// it knows of the document, not to read with again.
@@ -1526,8 +1528,8 @@ func (f *File) Children(ctx context.Context) ([]*gofastcore.Document, error) {
 	return out, ctx.Err()
 }
 
-// cleaned raises what cleaning did to text (warn.Cleaned), for a caller
+// cleaned raises what cleaning did to text (loss.Cleaned), for a caller
 // whose warn is a function of its own.
 func cleaned(raise func(gofastcore.Severity, string, string), n clean.Counts, where string) {
-	warn.Cleaned(raise, n, where)
+	loss.Cleaned(raise, n, where)
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
@@ -84,7 +85,7 @@ type masterRef struct {
 	top  []*shape           // its shapes
 	byID map[int64]*shape   // every shape of it, groups and all, by ID
 	rels map[string]opc.Rel // its relationships: the pictures its shapes show
-	lost warn.Lost          // what the bounds left out of it
+	lost loss.Lost          // what the bounds left out of it
 	// external counts its places that refer outside the file, once
 	// however many shapes are instances of it.
 	external int
@@ -118,7 +119,7 @@ type drawing struct {
 
 	mu      sync.Mutex
 	damaged []string // parts that could not be read in full
-	lost    warn.Lost
+	lost    loss.Lost
 
 	backs map[int64]*backEntry
 
@@ -694,7 +695,7 @@ func (dr *Drawing) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputUnreadContent, msg)
 	}
 	sort.Strings(damaged)
-	var names warn.Names
+	var names loss.Names
 	for _, name := range damaged {
 		names.AddOnce(clean.Label(d.pkg.Written(name)))
 	}

@@ -10,6 +10,8 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/grid"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/numfmt"
 	"github.com/go-fast-docs/go-fast-core/symbol"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -215,7 +217,7 @@ func (b *Book) readSSNames(s *xmlscan.Scanner, sheet string) {
 			continue
 		}
 		v, _ := s.Attr(ns.SS2003, "Name")
-		name := b.lost.Name(string(v))
+		name := b.lost.Name(warn.CapName, string(v))
 		refers, _ := s.Attr(ns.SS2003, "RefersTo")
 		b.raw = append(b.raw[:0], bytes.TrimPrefix(clean.TrimSpaceBytes(refers), []byte("="))...)
 		f, cleaned := verbatim(b.raw, &b.lost)
@@ -240,7 +242,7 @@ type ssStyle struct {
 // readSSStyles reads the Styles element: each style's number format and
 // font, inherited through ss:Parent. It returns the styles and their
 // numbers by ID.
-func readSSStyles(s *xmlscan.Scanner, lost *warn.Lost, rounded bool) (*styleSheet, map[string]int) {
+func readSSStyles(s *xmlscan.Scanner, lost *loss.Lost, rounded bool) (*styleSheet, map[string]int) {
 	written := map[string]*ssStyle{}
 	var order []string
 	var cur *ssStyle
@@ -444,7 +446,7 @@ func (sh *sheet) readSS() {
 		switch {
 		case s.Is(ns.SS2003, "Table"):
 			sh.readSSTable()
-			if sh.cut != "" {
+			if sh.g.Cut != "" {
 				return
 			}
 		case s.Is(ns.Excel2003, "DataValidation") && sh.pass == passWhole:
@@ -479,7 +481,7 @@ func (sh *sheet) ssInt(local string) (int, bool) {
 
 // columnStyle is a style given to a run of columns.
 type columnStyle struct {
-	span
+	grid.Span
 	style *cellStyle
 }
 
@@ -502,8 +504,8 @@ func (sh *sheet) readSSTable() {
 		below     ssBelow     // merged ranges that reach below their row
 	)
 	styleOf := func(c int32) *cellStyle {
-		i := sort.Search(len(colStyles), func(i int) bool { return colStyles[i].hi >= c })
-		if i < len(colStyles) && colStyles[i].lo <= c {
+		i := sort.Search(len(colStyles), func(i int) bool { return colStyles[i].Hi >= c })
+		if i < len(colStyles) && colStyles[i].Lo <= c {
 			return colStyles[i].style
 		}
 		return def
@@ -538,15 +540,15 @@ func (sh *sheet) readSSTable() {
 			}
 			// The hidden columns are kept by the pass before the rows';
 			// the styles, by each pass that reads cells.
-			if hidden && sh.pass != passRows && len(sh.hiddenCols) < maxCols {
-				sh.hiddenCols = append(sh.hiddenCols, span{lo, hi})
+			if hidden && sh.pass != passRows && len(sh.g.HiddenCols) < maxCols {
+				sh.g.HiddenCols = append(sh.g.HiddenCols, grid.Span{Lo: lo, Hi: hi})
 			}
-			if st := sh.ssStyleAt(); st != nil && len(colStyles) < maxVarying && (len(colStyles) == 0 || colStyles[len(colStyles)-1].hi < lo) {
-				colStyles = append(colStyles, columnStyle{span{lo, hi}, st})
+			if st := sh.ssStyleAt(); st != nil && len(colStyles) < maxVarying && (len(colStyles) == 0 || colStyles[len(colStyles)-1].Hi < lo) {
+				colStyles = append(colStyles, columnStyle{grid.Span{Lo: lo, Hi: hi}, st})
 			}
 		case s.Is(ns.SS2003, "Row"):
 			if n&1023 == 0 && sh.ctx.Err() != nil {
-				sh.cut = "cancelled"
+				sh.g.Cut = "cancelled"
 				return
 			}
 			row++
@@ -563,7 +565,7 @@ func (sh *sheet) readSSTable() {
 				continue
 			}
 			if this < sh.nextRow {
-				sh.unsorted = true
+				sh.g.Unsorted = true
 			}
 			sh.nextRow = this + 1
 			hidden := false
@@ -573,7 +575,7 @@ func (sh *sheet) readSSTable() {
 				hidden = true
 			}
 			rowStyle := sh.ssStyleAt()
-			first := len(sh.cells)
+			first := len(sh.g.Cells)
 			textBytes := sh.readSSRow(this, rowStyle, styleOf, &below)
 			if sh.pass == passAround {
 				continue
@@ -612,25 +614,25 @@ func (sh *sheet) readSSRow(row int32, rowStyle *cellStyle, styleOf func(int32) *
 		} else {
 			col = ssPlace(below.m, row, col+1)
 		}
-		at := rect{row, col, row, col}
+		at := grid.Rect{R0: row, C0: col, R1: row, C1: col}
 		across, _ := sh.ssInt("MergeAcross")
 		down, _ := sh.ssInt("MergeDown")
 		if across > 0 || down > 0 {
-			at.c1 = int32(min(int(col)+max(across, 0), maxCols-1))
-			at.r1 = int32(min(int(row)+max(down, 0), maxRows-1))
-			if sh.pass != passRows && col < maxCols && (at.r1 > at.r0 || at.c1 > at.c0) {
-				if len(sh.merges) >= maxMerges {
+			at.C1 = int32(min(int(col)+max(across, 0), maxCols-1))
+			at.R1 = int32(min(int(row)+max(down, 0), maxRows-1))
+			if sh.pass != passRows && col < maxCols && (at.R1 > at.R0 || at.C1 > at.C0) {
+				if len(sh.g.Merges) >= maxMerges {
 					sh.lost.Add(warn.CapMerges, 1)
 				} else {
-					sh.merges = append(sh.merges, at)
+					sh.g.Merges = append(sh.g.Merges, at)
 				}
 			}
-			if at.r1 > row && !below.add(ssMerge{at.r1, at.c0, at.c1}, row) && sh.pass != passRows {
+			if at.R1 > row && !below.add(ssMerge{at.R1, at.C0, at.C1}, row) && sh.pass != passRows {
 				sh.lost.Add(warn.CapMergesBelow, 1)
 			}
 		}
 		this := col
-		col = max(col, at.c1) // the next cell comes after the merged ones
+		col = max(col, at.C1) // the next cell comes after the merged ones
 		if sh.pass == passAround {
 			s.Skip()
 			continue
@@ -644,7 +646,7 @@ func (sh *sheet) readSSRow(row int32, rowStyle *cellStyle, styleOf func(int32) *
 		}
 		href, hasLink := s.Attr(ns.SS2003, "HRef")
 		if hasLink && sh.wb.opts.Spans && this < maxCols {
-			sh.addLink(at, sh.lost.Address(string(href)))
+			sh.addLink(at, sh.lost.Address(warn.CapAddress, string(href)))
 		}
 		f := ""
 		formula := false
@@ -738,16 +740,16 @@ func (sh *sheet) readSSRow(row int32, rowStyle *cellStyle, styleOf func(int32) *
 		}
 		kept = this
 		textBytes += int64(len(text))
-		sh.cells = append(sh.cells, cell{text: text, row: row, col: this, hidden: hidden, read: sh.textRead})
+		sh.g.Cells = append(sh.g.Cells, grid.Cell{Text: text, Row: row, Col: this, Hidden: hidden, Read: sh.textRead})
 		if sh.wb.opts.Cells {
 			if typ == 't' {
 				typ = 'i' // a string, as the detail is concerned
 			}
-			sh.keepDetail(&sh.cells[len(sh.cells)-1], typ, raw, f, sh.isDate)
+			sh.keepDetail(&sh.g.Cells[len(sh.g.Cells)-1], typ, raw, f, sh.isDate)
 		}
 	}
 	if !ordered {
-		sh.unsorted = true
+		sh.g.Unsorted = true
 	}
 	return textBytes
 }
@@ -802,7 +804,7 @@ func (sh *sheet) ssComment(row, col int32) {
 	}
 	author := ""
 	if v, ok := s.Attr(ns.SS2003, "Author"); ok {
-		author = sh.lost.Name(string(v))
+		author = sh.lost.Name(warn.CapName, string(v))
 	}
 	raw := sh.out[:0]
 	depth := s.Depth()
@@ -890,7 +892,7 @@ func (sh *sheet) readSSValidation() {
 			break
 		}
 		if r0, c0, r1, c1, ok := formula.R1C1Range(r, 0, 0); ok {
-			v.ranges = append(v.ranges, rect{int32(r0), int32(c0), int32(r1), int32(c1)})
+			v.ranges = append(v.ranges, grid.Rect{R0: int32(r0), C0: int32(c0), R1: int32(r1), C1: int32(c1)})
 			sh.listRanges++
 		}
 	}
@@ -901,7 +903,7 @@ func (sh *sheet) readSSValidation() {
 	// notation from the first cell the list is for.
 	v.source = strings.TrimPrefix(value, "=")
 	if !strings.HasPrefix(v.source, `"`) {
-		v.source = formulaText(formula.FromR1C1(v.source, int(v.ranges[0].r0), int(v.ranges[0].c0)))
+		v.source = formulaText(formula.FromR1C1(v.source, int(v.ranges[0].R0), int(v.ranges[0].C0)))
 	}
 	sh.lists = append(sh.lists, v)
 }

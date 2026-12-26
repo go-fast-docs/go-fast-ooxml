@@ -7,6 +7,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/fieldcode"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
@@ -120,7 +121,7 @@ func (pg *page) shapeText(v view, box dml.Rect, boxed, hidden bool) {
 	href := ""
 	if spans {
 		if a := v.link(); a != "" {
-			href = pg.lost.Address(a)
+			href = pg.lost.Address(warn.CapAddress, a)
 		}
 	}
 	var paras []para
@@ -131,10 +132,10 @@ func (pg *page) shapeText(v view, box dml.Rect, boxed, hidden bool) {
 	bt := &pg.bt
 	bt.Reset()
 	bt.Flags = clean.Ligatures
-	before := warn.Built(bt)
+	before := loss.Built(bt)
 	end := func() {
 		cur.text, cur.spans, cur.display = bt.Finish()
-		cur.cleaned, before = warn.Since(bt, before), warn.Built(bt)
+		cur.cleaned, before = loss.Since(bt, before), loss.Built(bt)
 		paras = append(paras, cur)
 	}
 	add := func(text string) {
@@ -198,7 +199,7 @@ func (pg *page) shapeText(v view, box dml.Rect, boxed, hidden bool) {
 	if !bt.Empty() {
 		end()
 	} else {
-		pg.cleaned.Add(warn.Since(bt, before)) // nothing is left of it: no block gives it
+		pg.cleaned.Add(loss.Since(bt, before)) // nothing is left of it: no block gives it
 	}
 
 	var made []gofastcore.Block

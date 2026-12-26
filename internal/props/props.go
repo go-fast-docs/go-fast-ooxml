@@ -13,6 +13,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
@@ -83,7 +84,7 @@ type Prop struct {
 // Warnings returns what the bounds left out as limit.exceeded warnings,
 // one per bound.
 func (res *Result) Warnings() []gofastcore.Warning {
-	var l warn.Lost
+	var l loss.Lost
 	l.AddCut(warn.CapPropertyValue, res.ValuesCut, res.ValueBytes)
 	l.AddCut(warn.CapPropertyName, res.NamesCut, res.NameBytes)
 	l.Add(warn.CapCustomProps, res.CustomPast)
@@ -197,7 +198,7 @@ func read(p *opc.Package, res Result, parts ...partReader) (Result, error) {
 // count.
 //
 // The value is held to maxValueBytes, as read and as given: cleaning can
-// make text longer than it was read (warn.CleanBounded), and what is
+// make text longer than it was read (loss.CleanBounded), and what is
 // then past the bound is cut too. A value cut is counted once.
 func value(s *xmlscan.Scanner, res *Result) (string, clean.Counts) {
 	var buf [256]byte
@@ -210,7 +211,7 @@ func value(s *xmlscan.Scanner, res *Result) (string, clean.Counts) {
 	}
 	// Property values are text to be read: ligatures are written as
 	// their letters here as everywhere.
-	v, n, over := warn.CleanBounded(text, clean.Prose, maxValueBytes)
+	v, n, over := loss.CleanBounded(text, clean.Prose, maxValueBytes)
 	if left+over > 0 {
 		res.ValuesCut++
 		res.ValueBytes += int64(left + over)
@@ -227,7 +228,7 @@ func propName(raw []byte, res *Result) (string, clean.Counts) {
 		left = len(raw) - len(cut)
 		raw = cut
 	}
-	v, n, over := warn.CleanBounded(raw, clean.Trim, maxCustomName)
+	v, n, over := loss.CleanBounded(raw, clean.Trim, maxCustomName)
 	if left+over > 0 {
 		res.NamesCut++
 		res.NameBytes += int64(left + over)

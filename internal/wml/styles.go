@@ -1,10 +1,7 @@
 package wml
 
 import (
-	"strings"
-
 	"github.com/go-fast-docs/go-fast-core"
-	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 )
@@ -201,7 +198,7 @@ func (st *styles) resolve(cur *style, depth int) {
 	}
 	cur.done = true
 	cur.role, cur.outline = classify(cur.name, cur.outline)
-	cur.nested = nestedList(cur.name)
+	cur.nested = gofastcore.ListStyleLevel(cur.name)
 	parent := st.byID[cur.based]
 	if parent == nil || depth > 32 {
 		return
@@ -250,24 +247,6 @@ func classify(name string, outline int8) (role, int8) {
 		return roleNone, int8(k.Level - 1)
 	}
 	return roleNone, outline
-}
-
-// nestedList returns the list level that one of Word's built-in list style
-// names states ("List Bullet 3" is 3), or 0.
-func nestedList(name string) uint8 {
-	n := strings.ToLower(clean.TrimSpace(name))
-	if len(n) < 6 || !strings.HasPrefix(n, "list") {
-		return 0
-	}
-	d := n[len(n)-1]
-	if d < '2' || d > '5' || n[len(n)-2] != ' ' {
-		return 0
-	}
-	switch clean.TrimSpace(n[4 : len(n)-2]) {
-	case "", "bullet", "number", "continue":
-		return d - '0'
-	}
-	return 0
 }
 
 // isOn reads a Word on/off value that is present: "1", "true" or "on".

@@ -11,6 +11,9 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/formula"
+	"github.com/go-fast-docs/go-fast-core/grid"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/symbol"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
@@ -122,7 +125,7 @@ func (b *Book) readBinaryBook(r *xlsb.Reader, byID map[string]opc.Rel) []binName
 			f.U8() // the keyboard shortcut of a macro
 			sheet := f.I32()
 			buf = f.String(buf[:0])
-			name := b.lost.Name(string(buf))
+			name := b.lost.Name(warn.CapName, string(buf))
 			if flags&0x20 != 0 && name != "" {
 				name = "_xlnm." + name // a name Excel gives a meaning to: Print_Area
 			}
@@ -134,16 +137,16 @@ func (b *Book) readBinaryBook(r *xlsb.Reader, byID map[string]opc.Rel) []binName
 				b.docLost.Add(warn.CapExternalLinks, 1)
 				continue
 			}
-			l := xlsb.Link{Kind: xlsb.LinkSelf}
+			l := xlsb.Link{Kind: formula.LinkSelf}
 			switch r.ID() {
 			case xlsb.SupSame:
-				l.Kind = xlsb.LinkSame
+				l.Kind = formula.LinkSame
 			case xlsb.SupAddin:
-				l.Kind = xlsb.LinkAddin
+				l.Kind = formula.LinkAddin
 			case xlsb.SupBookSrc:
 				// Another file, read from its part once the workbook is.
 				books++
-				l = xlsb.Link{Kind: xlsb.LinkOther, Book: books}
+				l = xlsb.Link{Kind: formula.LinkOther, Book: books}
 				buf = f.String(buf[:0])
 				if rel, found := byID[string(buf)]; found && !rel.External && ns.IsRel(rel.Type, ns.RelExternalLink) && binary(b.wb.pkg, rel.Target) {
 					b.linkParts = append(b.linkParts, linkPart{index: len(fb.Links), target: rel.Target})
@@ -152,13 +155,13 @@ func (b *Book) readBinaryBook(r *xlsb.Reader, byID map[string]opc.Rel) []binName
 			fb.Links = append(fb.Links, l)
 		case xlsb.PlaceholderName:
 			// A name used through the link before it.
-			if n := len(fb.Links); n > 0 && fb.Links[n-1].Kind != xlsb.LinkOther {
+			if n := len(fb.Links); n > 0 && fb.Links[n-1].Kind != formula.LinkOther {
 				if len(fb.Links[n-1].Names) >= maxExternNames {
 					b.docLost.Add(warn.CapExternalNames, 1)
 					continue
 				}
 				buf = f.String(buf[:0])
-				fb.Links[n-1].Names = append(fb.Links[n-1].Names, xlsb.ExternName{Name: b.docLost.Name(string(buf))})
+				fb.Links[n-1].Names = append(fb.Links[n-1].Names, xlsb.ExternName{Name: b.docLost.Name(warn.CapName, string(buf))})
 			}
 		case xlsb.ExternSheet:
 			n := f.U32()
@@ -167,7 +170,7 @@ func (b *Book) readBinaryBook(r *xlsb.Reader, byID map[string]opc.Rel) []binName
 					b.docLost.Add(warn.CapSheetRefs, int64(n-i))
 					break
 				}
-				fb.XTI = append(fb.XTI, xlsb.XTI{Link: f.I32(), First: f.I32(), Last: f.I32()})
+				fb.XTI = append(fb.XTI, formula.XTI{Link: f.I32(), First: f.I32(), Last: f.I32()})
 			}
 		case xlsb.PivotCacheID:
 			f.U32() // the number pivot tables know it by
@@ -201,14 +204,14 @@ type linkPart struct {
 // readLink reads the part of a link to another file (External Link) into
 // what formulas take from it: whether it is a workbook, and the sheets and
 // names of one.
-func readLink(r *xlsb.Reader, l *xlsb.Link, lost *warn.Lost) {
+func readLink(r *xlsb.Reader, l *xlsb.Link, lost *loss.Lost) {
 	var buf []byte
 	for r.Next() {
 		f := xlsb.NewFields(r.Data())
 		switch r.ID() {
 		case xlsb.BeginSupBook:
 			if f.U16() == 0 && !f.Short {
-				l.Kind = xlsb.LinkBook // not a DDE or OLE link
+				l.Kind = formula.LinkBook // not a DDE or OLE link
 			}
 		case xlsb.SupTabs:
 			n := f.U32()
@@ -225,7 +228,7 @@ func readLink(r *xlsb.Reader, l *xlsb.Link, lost *warn.Lost) {
 		case xlsb.SupNameStart:
 			if len(l.Names) < maxExternNames {
 				buf = f.String(buf[:0])
-				l.Names = append(l.Names, xlsb.ExternName{Name: lost.Name(string(buf))})
+				l.Names = append(l.Names, xlsb.ExternName{Name: lost.Name(warn.CapName, string(buf))})
 			} else {
 				lost.Add(warn.CapExternalNames, 1)
 			}
@@ -277,9 +280,9 @@ func (b *Book) binaryTables() map[uint32]xlsb.Table {
 						id = f.U32()
 						f.Skip(40) // its header and total rows, flags, formats, connection
 						buf = f.String(buf[:0])
-						t = xlsb.Table{Name: b.docLost.Name(string(buf))}
+						t = xlsb.Table{Name: b.docLost.Name(warn.CapName, string(buf))}
 						buf = f.String(buf[:0])
-						if display := b.docLost.Name(string(buf)); display != "" {
+						if display := b.docLost.Name(warn.CapName, string(buf)); display != "" {
 							t.Name = display
 						}
 						in = !f.Short
@@ -315,7 +318,7 @@ func (b *Book) binaryNames(names []binName, main string) {
 		if n.name == "" || len(n.rgce) == 0 {
 			continue // a name with nothing behind it: a function newer than the format
 		}
-		text, named, ok := xlsb.FormulaCounts(n.rgce, n.extra, b.wb.formulas, xlsb.Place{})
+		text, named, ok := xlsb.FormulaCounts(n.rgce, n.extra, b.wb.formulas, formula.Place{})
 		if !ok {
 			b.unreadNames++
 			continue
@@ -335,7 +338,7 @@ func (b *Book) binaryNames(names []binName, main string) {
 
 // readBinaryStyles reads a binary styles part: the number formats, the
 // fonts as far as a symbol font goes, and the cell formats.
-func readBinaryStyles(r *xlsb.Reader, lost *warn.Lost, rounded bool) *styleSheet {
+func readBinaryStyles(r *xlsb.Reader, lost *loss.Lost, rounded bool) *styleSheet {
 	codes := map[int]string{}
 	var fonts []symbol.Font
 	var xfs []xf
@@ -473,12 +476,12 @@ func (sh *sheet) relTarget(id []byte, kind string) (string, bool) {
 
 // binRect reads a rectangle of cells, and reports whether it lies on the
 // sheet.
-func binRect(f *xlsb.Fields) (rect, bool) {
+func binRect(f *xlsb.Fields) (grid.Rect, bool) {
 	r0, r1, c0, c1 := f.Range()
 	if f.Short || r0 < 0 || r1 < 0 || c0 < 0 || c1 < 0 || r0 >= maxRows || r1 >= maxRows || c0 >= maxCols || c1 >= maxCols {
-		return rect{}, false
+		return grid.Rect{}, false
 	}
-	return rect{min(r0, r1), min(c0, c1), max(r0, r1), max(c0, c1)}, true
+	return grid.Rect{R0: min(r0, r1), C0: min(c0, c1), R1: max(r0, r1), C1: max(c0, c1)}, true
 }
 
 // binFormula is a shared or array formula: written once, after the first
@@ -491,7 +494,7 @@ type binFormula struct {
 // pendingFormula is a cell whose formula is the shared formula that the
 // next record gives.
 type pendingFormula struct {
-	at    cell
+	at    grid.Cell
 	typ   byte
 	raw   []byte
 	date  bool
@@ -505,7 +508,7 @@ func (sh *sheet) readBin(r *xlsb.Reader) {
 	inData := false
 	row, col := int32(-1), int32(-1)
 	rowHidden := false
-	first := len(sh.cells)
+	first := len(sh.g.Cells)
 	var textBytes int64
 	ordered := true
 	rows := 0
@@ -516,7 +519,7 @@ func (sh *sheet) readBin(r *xlsb.Reader) {
 			return true
 		}
 		if !ordered {
-			sh.unsorted = true
+			sh.g.Unsorted = true
 		}
 		return sh.rowDone(first, row, rowHidden, textBytes)
 	}
@@ -552,7 +555,7 @@ func (sh *sheet) readBin(r *xlsb.Reader) {
 					return
 				}
 				if rows++; rows&1023 == 0 && sh.ctx.Err() != nil {
-					sh.cut = "cancelled"
+					sh.g.Cut = "cancelled"
 					return
 				}
 				rw := f.I32()
@@ -566,22 +569,22 @@ func (sh *sheet) readBin(r *xlsb.Reader) {
 				if rw >= 0 && rw < maxRows && !f.Short {
 					row = rw
 					if row < sh.nextRow {
-						sh.unsorted = true
+						sh.g.Unsorted = true
 					}
 					sh.nextRow = row + 1
 				}
 				// A hidden row, or one of no height.
 				rowHidden = flags&0x1000 != 0 || flags&0x2000 != 0 && height == 0
-				first, textBytes, ordered, col = len(sh.cells), 0, true, -1
+				first, textBytes, ordered, col = len(sh.g.Cells), 0, true, -1
 			case xlsb.ShrFmla, xlsb.ArrFmla:
 				sh.binShared(id, &f)
 			default:
 				if row < 0 {
 					continue
 				}
-				if n := len(sh.cells); sh.binCell(id, &f, row, &col) {
-					textBytes += int64(len(sh.cells[n].text))
-					if n > first && sh.cells[n].col <= sh.cells[n-1].col {
+				if n := len(sh.g.Cells); sh.binCell(id, &f, row, &col) {
+					textBytes += int64(len(sh.g.Cells[n].Text))
+					if n > first && sh.g.Cells[n].Col <= sh.g.Cells[n-1].Col {
 						ordered = false
 					}
 				}
@@ -598,13 +601,13 @@ func (sh *sheet) readBin(r *xlsb.Reader) {
 			f.I32() // style
 			flags := f.U16()
 			hidden := flags&1 != 0 || width == 0
-			if hidden && !f.Short && lo >= 0 && hi >= lo && lo < maxCols && len(sh.hiddenCols) < maxCols {
-				sh.hiddenCols = append(sh.hiddenCols, span{lo, min(hi, maxCols-1)})
+			if hidden && !f.Short && lo >= 0 && hi >= lo && lo < maxCols && len(sh.g.HiddenCols) < maxCols {
+				sh.g.HiddenCols = append(sh.g.HiddenCols, grid.Span{Lo: lo, Hi: min(hi, maxCols-1)})
 			}
 		case xlsb.MergeCell:
-			if r, ok := binRect(&f); ok && (r.r1 > r.r0 || r.c1 > r.c0) {
-				if len(sh.merges) < maxMerges {
-					sh.merges = append(sh.merges, r)
+			if r, ok := binRect(&f); ok && (r.R1 > r.R0 || r.C1 > r.C0) {
+				if len(sh.g.Merges) < maxMerges {
+					sh.g.Merges = append(sh.g.Merges, r)
 				} else {
 					sh.lost.Add(warn.CapMerges, 1)
 				}
@@ -674,7 +677,7 @@ func (sh *sheet) binCell(id int, f *xlsb.Fields, row int32, col *int32) bool {
 	case xlsb.CellReal, xlsb.ShortReal, xlsb.FmlaNum:
 		raw = appendNumber(raw, f.F64())
 	case xlsb.CellError, xlsb.ShortError, xlsb.FmlaError:
-		raw = append(raw, xlsb.ErrorText(f.U8())...)
+		raw = append(raw, formula.ErrorText(f.U8())...)
 		typ = 'e'
 	case xlsb.CellBool, xlsb.ShortBool, xlsb.FmlaBool:
 		raw = append(raw, '0'+f.U8()&1)
@@ -711,9 +714,9 @@ func (sh *sheet) binCell(id int, f *xlsb.Fields, row int32, col *int32) bool {
 	} else {
 		sh.textRead = 0
 	}
-	c := cell{text: text, row: row, col: *col, hidden: hidden, read: sh.textRead}
+	c := grid.Cell{Text: text, Row: row, Col: *col, Hidden: hidden, Read: sh.textRead}
 	if text == "" {
-		sh.giveRead(c.read) // nothing is left of it: no block gives it
+		sh.giveRead(c.Read) // nothing is left of it: no block gives it
 		// A cell that shows nothing keeps, with Options.Cells, what it
 		// holds.
 		if sh.wb.opts.Cells {
@@ -721,7 +724,7 @@ func (sh *sheet) binCell(id int, f *xlsb.Fields, row int32, col *int32) bool {
 		}
 		return false
 	}
-	sh.cells = append(sh.cells, c)
+	sh.g.Cells = append(sh.g.Cells, c)
 	if sh.wb.opts.Cells {
 		sh.binDetail(f, formula, &c, typ, raw, false)
 	}
@@ -732,8 +735,8 @@ func (sh *sheet) binCell(id int, f *xlsb.Fields, row int32, col *int32) bool {
 // record f holds if it is a formula's: keepDetail, or keepBlankDetail for
 // a cell that shows nothing (blank). A cell whose formula is a shared one
 // that the next record gives waits for it (sh.pend).
-func (sh *sheet) binDetail(f *xlsb.Fields, formula bool, c *cell, typ byte, raw []byte, blank bool) {
-	row := c.row
+func (sh *sheet) binDetail(f *xlsb.Fields, formula bool, c *grid.Cell, typ byte, raw []byte, blank bool) {
+	row := c.Row
 	ftext := ""
 	if formula {
 		f.U16() // flags
@@ -742,7 +745,7 @@ func (sh *sheet) binDetail(f *xlsb.Fields, formula bool, c *cell, typ byte, raw 
 			base := pos{exp.Row, exp.Col}
 			if s, found := sh.formulasAt[base]; found {
 				ftext = sh.sharedText(s, base, *c)
-			} else if base == (pos{row, c.col}) {
+			} else if base == (pos{row, c.Col}) {
 				// The first cell of a shared formula, which the next
 				// record gives.
 				sh.pend = &pendingFormula{at: *c, typ: typ, raw: bytes.Clone(raw), date: sh.isDate, base: base, blank: blank}
@@ -751,7 +754,7 @@ func (sh *sheet) binDetail(f *xlsb.Fields, formula bool, c *cell, typ byte, raw 
 				sh.unread[unreadFormula]++
 			}
 		} else {
-			ftext = sh.formulaAt(rgce, extra, row, c.col)
+			ftext = sh.formulaAt(rgce, extra, row, c.Col)
 		}
 	}
 	sh.keepCellDetail(c, typ, raw, ftext, sh.isDate, blank)
@@ -759,9 +762,9 @@ func (sh *sheet) binDetail(f *xlsb.Fields, formula bool, c *cell, typ byte, raw 
 
 // keepCellDetail is keepDetail, or for a cell that shows nothing
 // keepBlankDetail.
-func (sh *sheet) keepCellDetail(c *cell, typ byte, raw []byte, f string, date, blank bool) {
+func (sh *sheet) keepCellDetail(c *grid.Cell, typ byte, raw []byte, f string, date, blank bool) {
 	if blank {
-		sh.keepBlankDetail(c.row, c.col, typ, raw, f, date)
+		sh.keepBlankDetail(c.Row, c.Col, typ, raw, f, date)
 	} else {
 		sh.keepDetail(c, typ, raw, f, date)
 	}
@@ -770,7 +773,7 @@ func (sh *sheet) keepCellDetail(c *cell, typ byte, raw []byte, f string, date, b
 // formulaAt reads a cell's formula, counting one that cannot be read
 // back.
 func (sh *sheet) formulaAt(rgce, extra []byte, row, col int32) string {
-	text, named, ok := xlsb.FormulaCounts(rgce, extra, sh.wb.formulas, xlsb.Place{Row: row, Col: col})
+	text, named, ok := xlsb.FormulaCounts(rgce, extra, sh.wb.formulas, formula.Place{Row: row, Col: col})
 	if !ok {
 		sh.unread[unreadFormula]++
 		return ""
@@ -782,11 +785,11 @@ func (sh *sheet) formulaAt(rgce, extra []byte, row, col int32) string {
 
 // sharedText is the formula of cell c, which uses the shared formula s
 // whose first cell is base. An array formula is given at that cell only.
-func (sh *sheet) sharedText(s binFormula, base pos, c cell) string {
-	if s.array && (c.row != base.row || c.col != base.col) {
+func (sh *sheet) sharedText(s binFormula, base pos, c grid.Cell) string {
+	if s.array && (c.Row != base.row || c.Col != base.col) {
 		return ""
 	}
-	return sh.formulaAt(s.rgce, s.extra, c.row, c.col)
+	return sh.formulaAt(s.rgce, s.extra, c.Row, c.Col)
 }
 
 // binShared reads a shared or array formula, which follows the first
@@ -800,7 +803,7 @@ func (sh *sheet) binShared(id int, f *xlsb.Fields) {
 	if !ok || f.Short || !sh.wb.opts.Cells {
 		return
 	}
-	base := pos{at.r0, at.c0}
+	base := pos{at.R0, at.C0}
 	s := binFormula{rgce: bytes.Clone(rgce), extra: bytes.Clone(extra), array: id == xlsb.ArrFmla}
 	if sh.formulasAt == nil {
 		sh.formulasAt = map[pos]binFormula{}
@@ -866,7 +869,7 @@ func (sh *sheet) binLink(f *xlsb.Fields) {
 		href = rel.Target // cleaned when the relationships were read
 	}
 	if href == "" && len(location) > 0 {
-		href = "#" + sh.lost.Address(string(location))
+		href = "#" + sh.lost.Address(warn.CapAddress, string(location))
 	}
 	sh.addLink(at, href)
 }
@@ -903,7 +906,7 @@ func (sh *sheet) binValidation(f *xlsb.Fields) {
 		return
 	}
 	// Its relative references count from the first cell of its ranges.
-	text, named, ok := xlsb.FormulaCounts(rgce, extra, sh.wb.formulas, xlsb.Place{Row: v.ranges[0].r0, Col: v.ranges[0].c0})
+	text, named, ok := xlsb.FormulaCounts(rgce, extra, sh.wb.formulas, formula.Place{Row: v.ranges[0].R0, Col: v.ranges[0].C0})
 	if !ok {
 		sh.unread[unreadFormula]++
 		return
@@ -913,9 +916,9 @@ func (sh *sheet) binValidation(f *xlsb.Fields) {
 }
 
 // binDeclared reads a binary table part, as declared does an XML one.
-func (sh *sheet) binDeclared(target string, out []declaredTable) []declaredTable {
+func (sh *sheet) binDeclared(target string, out []grid.Declared) []grid.Declared {
 	sh.loadBin(target, func(r *xlsb.Reader) {
-		var t declaredTable
+		var t grid.Declared
 		found := false
 		var buf []byte
 		for r.Next() {
@@ -928,22 +931,16 @@ func (sh *sheet) binDeclared(target string, out []declaredTable) []declaredTable
 				}
 				f.U32() // its kind
 				f.U32() // its id
-				header, totals := f.U32(), f.U32()
-				f.Skip(32)
+				header := f.U32()
+				f.Skip(36)
 				buf = f.String(buf[:0])
-				name := sh.lost.Name(string(buf))
+				name := sh.lost.Name(warn.CapName, string(buf))
 				buf = f.String(buf[:0])
-				if display := sh.lost.Name(string(buf)); display != "" {
+				if display := sh.lost.Name(warn.CapName, string(buf)); display != "" {
 					name = display
 				}
-				t = declaredTable{at: at, headerRows: int(min(header, 1)), totalRows: int(min(totals, 1)), name: name}
+				t = grid.Declared{At: at, HeaderRows: int(min(header, 1)), Name: name}
 				found = true
-			case xlsb.TableStyleClt:
-				flags := f.U16()
-				buf = f.String(buf[:0])
-				t.style = string(buf)
-				t.firstColumn, t.lastColumn = flags&1 != 0, flags&2 != 0
-				t.rowStripes, t.columnStripes = flags&4 != 0, flags&8 != 0
 			}
 		}
 		if found {
@@ -965,7 +962,7 @@ func (sh *sheet) binComments(target string, add func(row, col int32, raw []byte,
 			switch r.ID() {
 			case xlsb.CommentAuthor:
 				if len(authors) < maxAuthors {
-					authors = append(authors, sh.lost.Name(string(f.String(nil))))
+					authors = append(authors, sh.lost.Name(warn.CapName, string(f.String(nil))))
 				} else {
 					sh.lost.Add(warn.CapCommentAuthorsSheet, 1)
 				}
@@ -973,7 +970,7 @@ func (sh *sheet) binComments(target string, add func(row, col int32, raw []byte,
 				i := f.I32()
 				at, ok := binRect(&f)
 				in = ok
-				row, col = at.r0, at.c0
+				row, col = at.R0, at.C0
 				author = ""
 				if i >= 0 && int(i) < len(authors) {
 					author = authors[i]
@@ -1052,7 +1049,7 @@ func (sh *sheet) readOwn(chunks bool) (opened bool, err error) {
 
 // binMacroCode is macroCode for a binary macro sheet: its formulas, one
 // cell to a line.
-func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code string, cleaned clean.Counts, err error) {
+func (b *Book) binMacroCode(target string, room int64, lost *loss.Lost) (code string, cleaned clean.Counts, err error) {
 	var sb strings.Builder
 	line := func(row, col int32, f string, named clean.Counts) {
 		if f == "" {
@@ -1062,7 +1059,7 @@ func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code st
 		if sb.Len() > 0 {
 			sb.WriteByte('\n')
 		}
-		sb.WriteString(cellName(row, col))
+		sb.WriteString(grid.CellName(row, col))
 		sb.WriteString("\t=")
 		f, n := verbatim([]byte(f), lost)
 		cleaned.Add(n)
@@ -1094,12 +1091,12 @@ func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code st
 				}
 				s := binFormula{rgce: bytes.Clone(rgce), extra: bytes.Clone(extra), array: id == xlsb.ArrFmla}
 				if len(shared) < maxShared {
-					shared[pos{at.r0, at.c0}] = s
+					shared[pos{at.R0, at.C0}] = s
 				} else {
 					lost.Add(warn.CapSharedFormulas, 1)
 				}
-				if pend != nil && *pend == (pos{at.r0, at.c0}) {
-					text, named, _ := xlsb.FormulaCounts(s.rgce, s.extra, b.wb.formulas, xlsb.Place{Row: pend.row, Col: pend.col})
+				if pend != nil && *pend == (pos{at.R0, at.C0}) {
+					text, named, _ := xlsb.FormulaCounts(s.rgce, s.extra, b.wb.formulas, formula.Place{Row: pend.row, Col: pend.col})
 					line(pend.row, pend.col, text, named)
 					pend = nil
 				}
@@ -1125,7 +1122,7 @@ func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code st
 						if s.array && base != (pos{row, col}) {
 							continue
 						}
-						text, named, _ := xlsb.FormulaCounts(s.rgce, s.extra, b.wb.formulas, xlsb.Place{Row: row, Col: col})
+						text, named, _ := xlsb.FormulaCounts(s.rgce, s.extra, b.wb.formulas, formula.Place{Row: row, Col: col})
 						line(row, col, text, named)
 					} else if base == (pos{row, col}) {
 						pend = &pos{row, col}
@@ -1134,7 +1131,7 @@ func (b *Book) binMacroCode(target string, room int64, lost *warn.Lost) (code st
 					}
 					continue
 				}
-				text, named, _ := xlsb.FormulaCounts(rgce, extra, b.wb.formulas, xlsb.Place{Row: row, Col: col})
+				text, named, _ := xlsb.FormulaCounts(rgce, extra, b.wb.formulas, formula.Place{Row: row, Col: col})
 				line(row, col, text, named)
 			}
 		}

@@ -6,6 +6,8 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/grid"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/formula"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
@@ -32,7 +34,7 @@ type detail struct {
 	// rectangle takes in its place gives its entry, with no text.
 	blank bool
 	// table is the number of that table, 0 while none has it
-	// (claimBlanks).
+	// (Claim).
 	table int32
 	read  int32 // what cleaning counted in its formula (readCounted), or 0
 }
@@ -68,10 +70,10 @@ func (sh *sheet) formulaOf(s *xmlscan.Scanner, row, col int32) string {
 	var twoD, rowInput bool
 	if isTable {
 		if v, ok := s.Attr(xmlscan.NoSpace, "r1"); ok {
-			r1 = sh.lost.Label(string(v))
+			r1 = sh.lost.Label(warn.CapName, string(v))
 		}
 		if v, ok := s.Attr(xmlscan.NoSpace, "r2"); ok {
-			r2 = sh.lost.Label(string(v))
+			r2 = sh.lost.Label(warn.CapName, string(v))
 		}
 		v, _ := s.Attr(xmlscan.NoSpace, "dt2D")
 		twoD = isTrue(v)
@@ -129,14 +131,14 @@ func (sh *sheet) formulaOf(s *xmlscan.Scanner, row, col int32) string {
 // not UTF-8; and cleaning can make text longer than it was read (a code
 // point from U+0080 to U+009F, two bytes, read as a windows-1252
 // character of three), so what is past the bound after cleaning is cut
-// too (warn.CleanBounded), and what cleaning did is counted of the text
+// too (loss.CleanBounded), and what cleaning did is counted of the text
 // given. A formula cut is counted once.
-func verbatim(b []byte, lost *warn.Lost) (string, clean.Counts) {
+func verbatim(b []byte, lost *loss.Lost) (string, clean.Counts) {
 	cut := len(b) > maxFormula
 	if cut {
 		b = charset.CutUTF8(b, maxFormula)
 	}
-	s, n, over := warn.CleanBounded(b, clean.Verbatim, maxFormula)
+	s, n, over := loss.CleanBounded(b, clean.Verbatim, maxFormula)
 	if cut || over > 0 {
 		lost.Add(warn.CapFormula, 1)
 	}
@@ -157,8 +159,8 @@ func (sh *sheet) formulaCounted(f string, n clean.Counts) string {
 // there is anything: its formula, and the type of what it holds with the
 // value where the text does not show it in full. What it keeps is counted
 // in sh.pending.
-func (sh *sheet) keepDetail(c *cell, typ byte, raw []byte, f string, date bool) {
-	d := detail{at: pos{c.row, c.col}, formula: f}
+func (sh *sheet) keepDetail(c *grid.Cell, typ byte, raw []byte, f string, date bool) {
+	d := detail{at: pos{c.Row, c.Col}, formula: f}
 	if f != "" {
 		d.read = sh.formulaRead
 	}
@@ -168,13 +170,13 @@ func (sh *sheet) keepDetail(c *cell, typ byte, raw []byte, f string, date bool) 
 		if date {
 			d.typ = gofastcore.CellDate
 		}
-		if v := trimNumber(raw); string(v) != c.text {
-			d.value = sh.lost.Label(string(v))
+		if v := trimNumber(raw); string(v) != c.Text {
+			d.value = sh.lost.Label(warn.CapName, string(v))
 		}
 	case 'd':
 		d.typ = gofastcore.CellDate
-		if v := clean.TrimSpaceBytes(raw); string(v) != c.text {
-			d.value = sh.lost.Label(string(v))
+		if v := clean.TrimSpaceBytes(raw); string(v) != c.Text {
+			d.value = sh.lost.Label(warn.CapName, string(v))
 		}
 	case 'b':
 		d.typ = gofastcore.CellBool
@@ -206,11 +208,11 @@ func (sh *sheet) keepDetail(c *cell, typ byte, raw []byte, f string, date bool) 
 // keepBlankDetail records, with Options.Cells, what a cell that shows
 // nothing holds: its formula, and the type and value of what it stores;
 // typ is 0 for a formula stored without a result. The cell is not among
-// the cells (blankDetails); its row is charged for it as for a cell
+// the cells (BlankDetails); its row is charged for it as for a cell
 // (rowDone).
 func (sh *sheet) keepBlankDetail(row, col int32, typ byte, raw []byte, f string, date bool) {
 	n := len(sh.details)
-	sh.keepDetail(&cell{row: row, col: col}, typ, raw, f, date)
+	sh.keepDetail(&grid.Cell{Row: row, Col: col}, typ, raw, f, date)
 	if len(sh.details) > n {
 		sh.details[n].blank = true
 		sh.blanks++
@@ -218,45 +220,45 @@ func (sh *sheet) keepBlankDetail(row, col int32, typ byte, raw []byte, f string,
 	}
 }
 
-// claimBlanks makes the entries of the cells that show nothing in r that
+// Claim makes the entries of the cells that show nothing in r that
 // are no table's yet those of the table with the given number, from 1.
 // The details are sorted.
-func (sh *sheet) claimBlanks(r rect, table int32) {
+func (sh *sheet) Claim(r grid.Rect, table int32) {
 	if sh.blanks == 0 {
 		return
 	}
-	for i := sh.detailFrom(r); i < len(sh.details) && sh.details[i].at.row <= r.r1; i++ {
-		if d := &sh.details[i]; d.blank && d.table == 0 && d.at.col >= r.c0 && d.at.col <= r.c1 {
+	for i := sh.detailFrom(r); i < len(sh.details) && sh.details[i].at.row <= r.R1; i++ {
+		if d := &sh.details[i]; d.blank && d.table == 0 && d.at.col >= r.C0 && d.at.col <= r.C1 {
 			d.table = table
 		}
 	}
 }
 
 // detailFrom is the first of the details at or after the first cell of r.
-func (sh *sheet) detailFrom(r rect) int {
-	from := pos{r.r0, r.c0}
+func (sh *sheet) detailFrom(r grid.Rect) int {
+	from := pos{r.R0, r.C0}
 	return sort.Search(len(sh.details), func(i int) bool { return !before(sh.details[i].at, from) })
 }
 
-// blankDetails appends to dst the entries in the rows and columns of r of
+// BlankDetails appends to dst the entries in the rows and columns of r of
 // the cells that show nothing and are of the table with the given number,
 // in order, placed from r's first cell, and returns what they take from
 // the text budget. give says that a block gives them: they are counted
 // then. The details are sorted.
-func (sh *sheet) blankDetails(dst []gofastcore.CellDetail, r rect, table int32, give bool) ([]gofastcore.CellDetail, int64) {
+func (sh *sheet) BlankDetails(dst []gofastcore.CellDetail, r grid.Rect, table int32, give bool) ([]gofastcore.CellDetail, int64) {
 	if sh.blanks == 0 {
 		return dst, 0
 	}
 	var bytes int64
-	for i := sh.detailFrom(r); i < len(sh.details) && sh.details[i].at.row <= r.r1; i++ {
+	for i := sh.detailFrom(r); i < len(sh.details) && sh.details[i].at.row <= r.R1; i++ {
 		d := &sh.details[i]
-		if !d.blank || d.table != table || d.at.col < r.c0 || d.at.col > r.c1 {
+		if !d.blank || d.table != table || d.at.col < r.C0 || d.at.col > r.C1 {
 			continue
 		}
 		if give {
 			sh.giveRead(d.read)
 		}
-		e, _, _ := sh.cellDetail(&cell{row: d.at.row, col: d.at.col}, int(d.at.row-r.r0), int(d.at.col-r.c0)) // with its link
+		e, _, _ := sh.Detail(&grid.Cell{Row: d.at.row, Col: d.at.col}, int(d.at.row-r.R0), int(d.at.col-r.C0)) // with its link
 		dst = append(dst, e)
 		bytes += int64(gofastcore.DetailCost + len(e.Href) + len(e.Formula) + len(e.Value))
 	}
@@ -298,7 +300,7 @@ func (sh *sheet) sortDetails() {
 // Options.Cells, with its own entry if it has one, and a place has one
 // entry at most. The cells and the details are sorted.
 func (sh *sheet) blanksApart() {
-	if sh.blanks == 0 || len(sh.cells) == 0 {
+	if sh.blanks == 0 || len(sh.g.Cells) == 0 {
 		return
 	}
 	kept := sh.details[:0]
@@ -306,10 +308,10 @@ func (sh *sheet) blanksApart() {
 	for i := range sh.details {
 		d := sh.details[i]
 		if d.blank {
-			for j < len(sh.cells) && before(pos{sh.cells[j].row, sh.cells[j].col}, d.at) {
+			for j < len(sh.g.Cells) && before(pos{sh.g.Cells[j].Row, sh.g.Cells[j].Col}, d.at) {
 				j++
 			}
-			if j < len(sh.cells) && sh.cells[j].row == d.at.row && sh.cells[j].col == d.at.col {
+			if j < len(sh.g.Cells) && sh.g.Cells[j].Row == d.at.row && sh.g.Cells[j].Col == d.at.col {
 				sh.blanks--
 				continue
 			}
@@ -330,7 +332,7 @@ func (sh *sheet) detailOf(p pos) *detail {
 
 // link is a hyperlink of a range of cells.
 type link struct {
-	at   rect
+	at   grid.Rect
 	href string
 }
 
@@ -361,18 +363,18 @@ func (sh *sheet) readLinks(s *xmlscan.Scanner) {
 			}
 		}
 		if v, ok := s.Attr(xmlscan.NoSpace, "location"); ok && href == "" && len(v) > 0 {
-			href = "#" + sh.lost.Address(string(v))
+			href = "#" + sh.lost.Address(warn.CapAddress, string(v))
 		}
 		sh.addLink(at, href)
 	}
 }
 
 // addLink records that the cells of at link to href.
-func (sh *sheet) addLink(at rect, href string) {
+func (sh *sheet) addLink(at grid.Rect, href string) {
 	if href == "" {
 		return
 	}
-	if n := int64(at.r1-at.r0+1) * int64(at.c1-at.c0+1); n > linkSpread {
+	if n := int64(at.R1-at.R0+1) * int64(at.C1-at.C0+1); n > linkSpread {
 		sh.links = append(sh.links, link{at, href})
 		return
 	}
@@ -381,8 +383,8 @@ func (sh *sheet) addLink(at rect, href string) {
 	}
 	// A cell given two links has the later: the one a file adds after
 	// another is the one it means.
-	for r := at.r0; r <= at.r1; r++ {
-		for c := at.c0; c <= at.c1; c++ {
+	for r := at.R0; r <= at.R1; r++ {
+		for c := at.C0; c <= at.C1; c++ {
 			sh.linkAt[pos{r, c}] = href
 		}
 	}
@@ -394,36 +396,23 @@ func (sh *sheet) hrefOf(row, col int32) string {
 		return h
 	}
 	for i := len(sh.links) - 1; i >= 0; i-- {
-		if l := &sh.links[i]; row >= l.at.r0 && row <= l.at.r1 && col >= l.at.c0 && col <= l.at.c1 {
+		if l := &sh.links[i]; row >= l.at.R0 && row <= l.at.R1 && col >= l.at.C0 && col <= l.at.C1 {
 			return l.href
 		}
 	}
 	return ""
 }
 
-// cellDetail returns the entry of Table.Cells for the cell c, placed at
+// Detail returns the entry of Table.Cells for the cell c (grid.Details), placed at
 // r, c of its table, what cleaning counted in its formula (giveRead), and
 // whether it has an entry.
-func (sh *sheet) cellDetail(c *cell, r, col int) (out gofastcore.CellDetail, read int32, ok bool) {
+func (sh *sheet) Detail(c *grid.Cell, r, col int) (out gofastcore.CellDetail, read int32, ok bool) {
 	out = gofastcore.CellDetail{Row: r, Col: col}
 	if sh.wb.opts.Spans && (sh.linkAt != nil || sh.links != nil) {
-		out.Href = sh.hrefOf(c.row, c.col)
+		out.Href = sh.hrefOf(c.Row, c.Col)
 	}
-	if d := sh.detailOf(pos{c.row, c.col}); d != nil {
+	if d := sh.detailOf(pos{c.Row, c.Col}); d != nil {
 		out.Formula, out.Type, out.Value, read = d.formula, d.typ, d.value, d.read
 	}
 	return out, read, out.Href != "" || out.Formula != "" || out.Type != gofastcore.CellUnset
-}
-
-// detailBytes is what the entry of a cell takes from the text budget
-// (gofastcore.DetailCost and its strings), and whether it has one.
-func (sh *sheet) detailBytes(c *cell) (int64, bool) {
-	if len(sh.details) == 0 && sh.linkAt == nil && sh.links == nil {
-		return 0, false
-	}
-	d, _, ok := sh.cellDetail(c, 0, 0)
-	if !ok {
-		return 0, false
-	}
-	return int64(gofastcore.DetailCost + len(d.Href) + len(d.Formula) + len(d.Value)), true
 }

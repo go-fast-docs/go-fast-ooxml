@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/grid"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
@@ -14,7 +15,7 @@ import (
 // choiceList is a drop-down list a sheet declares for some of its cells: a
 // data validation of type list.
 type choiceList struct {
-	ranges  []rect
+	ranges  []grid.Rect
 	source  string       // the list as written: "\"a,b,c\"", or a reference or formula
 	arrow   bool         // the drop-down arrow is shown
 	cleaned clean.Counts // what cleaning counted in names the source gives (a binary workbook), beside its text
@@ -31,7 +32,7 @@ const (
 // when a cell it is for is selected (promptTitle, prompt) and its error
 // message when what is typed is refused (errorTitle, error).
 type validationMessage struct {
-	ranges  []rect
+	ranges  []grid.Rect
 	texts   [4]string       // in the order of validationAttrs
 	cleaned [4]clean.Counts // what cleaning counted in each
 }
@@ -133,7 +134,7 @@ func (sh *sheet) readValidation(s *xmlscan.Scanner) {
 
 // appendRanges adds the ranges of a list such as "A1:B9 D4", split at
 // white space of text not yet cleaned (clean.IsSpace: a U+0085 is text).
-func (sh *sheet) appendRanges(dst []rect, sqref []byte) []rect {
+func (sh *sheet) appendRanges(dst []grid.Rect, sqref []byte) []grid.Rect {
 	for _, ref := range bytes.FieldsFunc(sqref, clean.IsSpace) {
 		if sh.listRanges >= maxChoiceRanges {
 			sh.lost.Add(warn.CapChoiceRanges, 1)
@@ -155,11 +156,11 @@ func (sh *sheet) appendRanges(dst []rect, sqref []byte) []rect {
 // hidden rows or columns, is declared hidden. A validation's messages
 // are attribute notes at its cells, declared hidden where those cells
 // all are.
-func (sh *sheet) choices() []placed {
-	var out []placed
-	var cols []span
+func (sh *sheet) choices() []grid.Placed {
+	var out []grid.Placed
+	var cols []grid.Span
 	if len(sh.lists) > 0 {
-		cols = mergedSpans(sh.hiddenCols)
+		cols = mergedSpans(sh.g.HiddenCols)
 	}
 	for i := range sh.lists {
 		v := &sh.lists[i]
@@ -175,15 +176,15 @@ func (sh *sheet) choices() []placed {
 			if k > 0 {
 				where.WriteByte(' ')
 			}
-			if r.r0 == r.r1 && r.c0 == r.c1 {
-				where.WriteString(cellName(r.r0, r.c0))
+			if r.R0 == r.R1 && r.C0 == r.C1 {
+				where.WriteString(grid.CellName(r.R0, r.C0))
 			} else {
-				where.WriteString(rangeName(r))
+				where.WriteString(grid.RangeName(r))
 			}
 		}
-		if !sh.room.Take(gofastcore.BlockCost + len(text) + where.Len()) {
-			if sh.cut == "" {
-				sh.cut = gofastcore.TextLimitMessage("")
+		if !sh.g.Room.Take(gofastcore.BlockCost + len(text) + where.Len()) {
+			if sh.g.Cut == "" {
+				sh.g.Cut = gofastcore.TextLimitMessage("")
 			}
 			break
 		}
@@ -195,11 +196,11 @@ func (sh *sheet) choices() []placed {
 		}
 		first := v.ranges[0]
 		for _, r := range v.ranges[1:] {
-			if r.r0 < first.r0 || r.r0 == first.r0 && r.c0 < first.c0 {
+			if r.R0 < first.R0 || r.R0 == first.R0 && r.C0 < first.C0 {
 				first = r
 			}
 		}
-		out = append(out, placed{row: first.r0, col: first.c0, block: b})
+		out = append(out, grid.Placed{Row: first.R0, Col: first.C0, Block: b})
 	}
 	sh.lists = nil
 	// The messages of validations: an attribute note for each text, at
@@ -208,7 +209,7 @@ func (sh *sheet) choices() []placed {
 	// a validation does: declared hidden where they are all in hidden
 	// rows or columns.
 	if len(sh.messages) > 0 && cols == nil {
-		cols = mergedSpans(sh.hiddenCols)
+		cols = mergedSpans(sh.g.HiddenCols)
 	}
 	for _, m := range sh.messages {
 		where := rangesName(m.ranges)
@@ -218,9 +219,9 @@ func (sh *sheet) choices() []placed {
 			if text == "" {
 				continue
 			}
-			if !sh.room.Take(gofastcore.BlockCost + len(text) + len(where)) {
-				if sh.cut == "" {
-					sh.cut = gofastcore.TextLimitMessage("")
+			if !sh.g.Room.Take(gofastcore.BlockCost + len(text) + len(where)) {
+				if sh.g.Cut == "" {
+					sh.g.Cut = gofastcore.TextLimitMessage("")
 				}
 				sh.messages = nil
 				return out
@@ -232,7 +233,7 @@ func (sh *sheet) choices() []placed {
 			if unseen {
 				b.SetDisplayWhole(gofastcore.DisplayHidden)
 			}
-			out = append(out, placed{row: first.r0, col: first.c0, block: b})
+			out = append(out, grid.Placed{Row: first.R0, Col: first.C0, Block: b})
 		}
 	}
 	sh.messages = nil
@@ -241,26 +242,26 @@ func (sh *sheet) choices() []placed {
 
 // rangesName writes ranges as a sheet does: a cell by its name, a range
 // as two, separated by spaces.
-func rangesName(ranges []rect) string {
+func rangesName(ranges []grid.Rect) string {
 	var where strings.Builder
 	for k, r := range ranges {
 		if k > 0 {
 			where.WriteByte(' ')
 		}
-		if r.r0 == r.r1 && r.c0 == r.c1 {
-			where.WriteString(cellName(r.r0, r.c0))
+		if r.R0 == r.R1 && r.C0 == r.C1 {
+			where.WriteString(grid.CellName(r.R0, r.C0))
 		} else {
-			where.WriteString(rangeName(r))
+			where.WriteString(grid.RangeName(r))
 		}
 	}
 	return where.String()
 }
 
 // firstOf returns the range that begins first, row by row.
-func firstOf(ranges []rect) rect {
+func firstOf(ranges []grid.Rect) grid.Rect {
 	first := ranges[0]
 	for _, r := range ranges[1:] {
-		if r.r0 < first.r0 || r.r0 == first.r0 && r.c0 < first.c0 {
+		if r.R0 < first.R0 || r.R0 == first.R0 && r.C0 < first.C0 {
 			first = r
 		}
 	}
@@ -309,9 +310,9 @@ func listText(dst []byte, source string) ([]byte, clean.Counts) {
 
 // allHidden reports whether every cell of the ranges is in a hidden row or
 // a hidden column. cols is the hidden columns, merged and in order.
-func (sh *sheet) allHidden(ranges []rect, cols []span) bool {
+func (sh *sheet) allHidden(ranges []grid.Rect, cols []grid.Span) bool {
 	for _, r := range ranges {
-		if !rowsHidden(sh.hiddenRows, r.r0, r.r1) && !colsHidden(cols, r.c0, r.c1) {
+		if !rowsHidden(sh.g.HiddenRows, r.R0, r.R1) && !colsHidden(cols, r.C0, r.C1) {
 			return false
 		}
 	}
@@ -328,20 +329,20 @@ func rowsHidden(rows []int32, lo, hi int32) bool {
 
 // colsHidden reports whether columns lo to hi are all in one of spans,
 // which are in order and do not touch.
-func colsHidden(spans []span, lo, hi int32) bool {
-	i := sort.Search(len(spans), func(i int) bool { return spans[i].hi >= lo })
-	return i < len(spans) && spans[i].lo <= lo && spans[i].hi >= hi
+func colsHidden(spans []grid.Span, lo, hi int32) bool {
+	i := sort.Search(len(spans), func(i int) bool { return spans[i].Hi >= lo })
+	return i < len(spans) && spans[i].Lo <= lo && spans[i].Hi >= hi
 }
 
 // mergedSpans returns the spans in order, those that overlap or touch
 // made one.
-func mergedSpans(spans []span) []span {
-	out := append([]span(nil), spans...)
-	sort.Slice(out, func(i, j int) bool { return out[i].lo < out[j].lo })
+func mergedSpans(spans []grid.Span) []grid.Span {
+	out := append([]grid.Span(nil), spans...)
+	sort.Slice(out, func(i, j int) bool { return out[i].Lo < out[j].Lo })
 	n := 0
 	for _, s := range out {
-		if n > 0 && s.lo <= out[n-1].hi+1 {
-			out[n-1].hi = max(out[n-1].hi, s.hi)
+		if n > 0 && s.Lo <= out[n-1].Hi+1 {
+			out[n-1].Hi = max(out[n-1].Hi, s.Hi)
 			continue
 		}
 		out[n] = s

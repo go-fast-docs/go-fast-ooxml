@@ -50,6 +50,10 @@ import (
 	"github.com/go-fast-docs/go-fast-ooxml/internal/xmlroot"
 )
 
+// heldInMemory is gofastcore.HeldOutput.InMemory: 0 for its default, and
+// less in a test.
+var heldInMemory int
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -96,7 +100,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		maxCells = flags.Int64("max-cells", 0, "cells kept from a workbook, from the tables of a presentation, or from the shape data and data recordsets of a drawing (0: the default, 20 million; -1: no limit)")
 		maxBytes = flags.Int64("max-decoded-bytes", 0, "decompressed bytes read from a file and the files embedded in it (0: the default, 2 GiB; -1: no limit)")
 		maxText  = flags.Int64("max-text-bytes", 0, "bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB and 8 times the size of the file; -1: no limit)")
-		timeout  = flags.Duration("timeout", defaultTimeout, timeoutHelp)
+		timeout  = gofastcore.AddTimeoutFlag(flags, "")
 		quiet    = flags.Bool("quiet", false, "say nothing about files that were read; failures are still reported")
 		version  = flags.Bool("version", false, "print the version and exit")
 	)
@@ -240,8 +244,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return gofastcore.NewJSONWriter(w, head, jsonOpts)
 	}
-	var held heldOutput // what is written for a file, while -timeout may still end it
-	defer held.drop()
+	held := gofastcore.HeldOutput{InMemory: heldInMemory} // what is written for a file, while -timeout may still end it
+	defer held.Drop()
 
 	written := 0
 	for _, path := range inputs {
@@ -258,7 +262,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			// held first, and to the output once the file is read whole.
 			fw := w
 			if *timeout > 0 {
-				held.drop()
+				held.Drop()
 				fw = bufio.NewWriterSize(&held, 64<<10)
 			}
 			before := *page // to go on from, where nothing is written of the file
@@ -275,7 +279,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 					fmt.Fprintf(fw, "==> %s <==\n", path)
 				}
 			}
-			fctx, timed := startFile(ctx, *timeout)
+			fctx, timed := gofastcore.StartFile(ctx, *timeout, 0)
 			warnings, started, err := streamFile(fctx, extractor, path, &o, fw, func(head *gofastcore.Document) gofastcore.PartWriter { return open(fw, head, path) }, begin, saver)
 			if err == nil && *format != "json" && *format != "html" {
 				_, err = fmt.Fprintln(fw)
@@ -301,7 +305,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 				}
 			}
 			if fw != w {
-				err = held.copyTo(w)
+				err = held.CopyTo(w)
 			}
 			if err == nil {
 				err = w.Flush()
@@ -313,7 +317,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			written++
 			continue
 		}
-		fctx, timed := startFile(ctx, *timeout)
+		fctx, timed := gofastcore.StartFile(ctx, *timeout, 0)
 		doc, err := extractor.ExtractFile(fctx, path, &o)
 		err = timed(err)
 		if err == nil {

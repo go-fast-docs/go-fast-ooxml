@@ -2,6 +2,7 @@ package sml
 
 import (
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/numfmt"
 	"github.com/go-fast-docs/go-fast-core/symbol"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -61,7 +62,7 @@ const (
 
 // readStyles reads a styles part: its number formats, the fonts as far as
 // a symbol font goes, and the cell formats that combine them.
-func readStyles(s *xmlscan.Scanner, lost *warn.Lost, rounded bool) *styleSheet {
+func readStyles(s *xmlscan.Scanner, lost *loss.Lost, rounded bool) *styleSheet {
 	codes := map[int]string{}
 	var fonts []symbol.Font
 	var xfs []xf

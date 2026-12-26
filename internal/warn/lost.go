@@ -1,216 +1,115 @@
 package warn
 
 import (
-	"slices"
 	"strconv"
-	"strings"
-	"sync"
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/cfb"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/opc"
 	"github.com/go-fast-docs/go-fast-core/vba"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/omml"
 )
 
-// Cap is a fixed bound of this library that can leave content out. Each
-// is said once per part it left something out of, as limit.exceeded with
+// The fixed bounds of this library that can leave content out. Each is
+// said once per part it left something out of, as limit.exceeded with
 // severity error, with how much it left out; a bound that only bounds
 // work loses nothing and is not here.
-type Cap uint8
-
-const (
+var (
 	// Word.
-	CapFieldCode Cap = iota
-	CapFieldDepth
-	CapListLabel
-	CapNoteSections
-	CapVariables
-	CapTableDepth
-	CapBoxDepth
-	CapRubyDepth
-	CapMathDepth
-	CapAltDepth
+	CapFieldCode    = loss.NewCap("field codes longer than "+itoa(MaxFieldCode)+" bytes were cut there", "field", "fields")
+	CapFieldDepth   = loss.NewCap("fields nested more than "+itoa(MaxFieldDepth)+" deep were read as text of the field around them; their codes were not kept", "field", "fields")
+	CapListLabel    = loss.NewCap("list labels longer than "+itoa(MaxListLabel)+" bytes were cut there", "label", "labels")
+	CapNoteSections = loss.NewCap("sections past "+itoa(MaxNoteSections)+" number their notes as the document does, not as they say", "section", "sections")
+	CapVariables    = loss.NewCap("document variables past "+itoa(MaxVariables)+" were not read", "variable", "variables")
+	CapTableDepth   = loss.NewCap("tables nested more than "+itoa(MaxNesting)+" deep in tables and text boxes were not read as tables: each paragraph in them was read as a line of the cell around them, or in a text box as a paragraph of its own", "table", "tables")
+	CapBoxDepth     = loss.NewCap("text boxes nested more than "+itoa(MaxNesting)+" deep in tables and text boxes were read as plain text, a paragraph for each of theirs, without their formatting, field codes, links, notes, pictures or what they declare hidden", "text box", "text boxes")
+	CapRubyDepth    = loss.NewCap("rubies nested more than "+itoa(MaxNesting)+" deep in rubies were read as the text of their runs in the order written, each guide before its base", "ruby", "rubies")
+	CapMathDepth    = loss.NewCap("elements of an equation inside "+itoa(MaxMathDepth)+" or more of its elements were each read, with all they hold, as the text of their runs, without their structure", "element", "elements")
+	CapAltDepth     = loss.NewCap("alternate content nested more than "+itoa(MaxNesting)+" deep in alternate content was read by every choice it holds and by none of its fallbacks", "element", "elements")
 	// PowerPoint.
-	CapSlides
-	CapSlideTableColumns
-	CapCommentDepth
-	CapCommentAuthorID
-	CapCommentDate
-	CapCommentAuthors
-	CapPlaceholders
-	CapGroupDepth
+	CapSlides            = loss.NewCap("slides past "+itoa(MaxSlides)+" were not read", "slide", "slides")
+	CapSlideTableColumns = loss.NewCap("table cells past column "+itoa(MaxTableColumns)+" were not read", "cell", "cells")
+	CapCommentDepth      = loss.NewCap("replies nested more than "+itoa(MaxCommentDepth)+" deep were read as part of the comment around them", "reply", "replies")
+	CapCommentAuthorID   = loss.NewCap("comments whose author is named by more than 64 bytes were read with no author", "comment", "comments")
+	CapCommentDate       = loss.NewCap("comment dates longer than 64 bytes were not read", "date", "dates")
+	CapCommentAuthors    = loss.NewCap("comment authors past "+itoa(MaxCommentAuthors)+" were not read; their comments have no author", "author", "authors")
+	CapPlaceholders      = loss.NewCap("placeholders of a layout or master past "+itoa(MaxPlaceholders)+" were not read; slide placeholders that would inherit from them do not", "placeholder", "placeholders")
+	CapGroupDepth        = loss.NewCap("groups and alternate content nested deeper than "+itoa(MaxGroupDepth)+" elements were read without recursion: the shapes in them placed as the group around them places its own, without the transforms of the groups in them; the actions of those groups given before their shapes, at no place; of alternate content every choice read and none of its fallbacks", "element", "elements")
 	// Visio.
-	CapPages
-	CapShapes
-	CapShapeDepth
-	CapShapeRows
-	CapShapeText
-	CapMasters
-	CapStyleSheets
-	CapBackPages
-	CapRecordsets
-	CapRecordColumns
+	CapPages         = loss.NewCap("pages past "+itoa(MaxSlides)+" were not read", "page", "pages")
+	CapShapes        = loss.NewCap("shapes of a page or master past "+itoa(MaxShapes)+" were not read", "shape", "shapes")
+	CapShapeDepth    = loss.NewCap("shapes in groups nested more than "+itoa(MaxShapeDepth)+" deep were read without recursion: placed as the group "+itoa(MaxShapeDepth)+" deep around them places its own shapes, without the transforms of the groups in it", "shape", "shapes")
+	CapShapeRows     = loss.NewCap("rows of a section of a shape past "+itoa(MaxShapeRows)+" were not read (formats of text, fields, shape data, links)", "row", "rows")
+	CapShapeText     = loss.NewCap("text of a shape past "+itoa(MaxShapeText)+" runs, fields and paragraph marks was not read", "shape", "shapes")
+	CapMasters       = loss.NewCap("masters past "+itoa(MaxShapes)+" were not read", "master", "masters")
+	CapStyleSheets   = loss.NewCap("style sheets past "+itoa(MaxShapes)+" were not read", "style sheet", "style sheets")
+	CapBackPages     = loss.NewCap("background pages behind a page past "+itoa(MaxBackPages)+" in turn, or that lead back to a page already shown, were not read", "page", "pages")
+	CapRecordsets    = loss.NewCap("data recordsets past "+itoa(MaxRecordsets)+" were not read", "recordset", "recordsets")
+	CapRecordColumns = loss.NewCap("columns of a data recordset past "+itoa(MaxRecordColumns)+" were not read", "column", "columns")
 	// Excel.
-	CapSheets
-	CapSheetRows
-	CapSheetCols
-	CapComments
-	CapCommentAuthorsSheet
-	CapLinks
-	CapChoiceLists
-	CapChoiceRanges
-	CapDrawingParts
-	CapDrawings
-	CapMerges
-	CapMergesBelow
-	CapChoices
-	CapControls
-	CapSections
-	CapChartTexts
-	CapValidationMessages
-	CapTableParts
-	CapFormula
-	CapNames
-	CapPivotCaches
-	CapPivotFields
-	CapPivotItems
-	CapCalculated
-	CapExternalLinks
-	CapSheetRefs
-	CapSharedFormulas
-	CapCellStyles
-	CapNumberFormats
-	CapPivotTables
-	CapExternalNames
-	CapExternalSheets
-	CapBookTables
-	CapTableColumns
+	CapSheets              = loss.NewCap("sheets past "+itoa(MaxSheets)+" were not read", "sheet", "sheets")
+	CapSheetRows           = loss.NewCap("rows past row "+itoa(MaxRows)+" of the sheet were not read", "row", "rows")
+	CapSheetCols           = loss.NewCap("cells past column "+itoa(MaxCols)+" of the sheet were not read", "cell", "cells")
+	CapComments            = loss.NewCap("comments of a sheet past "+itoa(MaxComments)+" were not read", "comment", "comments")
+	CapCommentAuthorsSheet = loss.NewCap("comment authors past "+itoa(MaxSheetCommentAuthors)+" were not read; their comments have no author", "author", "authors")
+	CapLinks               = loss.NewCap("hyperlinks of a sheet past "+itoa(MaxLinks)+" were not read", "hyperlink", "hyperlinks")
+	CapChoiceLists         = loss.NewCap("drop-down lists of a sheet past "+itoa(MaxChoiceLists)+" were not read", "list", "lists")
+	CapChoiceRanges        = loss.NewCap("ranges of a sheet's drop-down lists past "+itoa(MaxChoiceRanges)+" were not read", "range", "ranges")
+	CapDrawingParts        = loss.NewCap("drawing parts of a sheet past "+itoa(MaxDrawingParts)+" were not read (their charts, pictures and text boxes)", "part", "parts")
+	CapDrawings            = loss.NewCap("drawing parts of a chart sheet past "+itoa(MaxDrawings)+" charts, pictures and text boxes were not read", "part", "parts")
+	CapMerges              = loss.NewCap("merged ranges of a sheet past "+itoa(MaxMerges)+" were not read; their cells are given unmerged", "range", "ranges")
+	CapMergesBelow         = loss.NewCap("merged ranges of a SpreadsheetML 2003 sheet that reach below their rows past "+itoa(MaxMergesBelow)+" open at once were not followed; a cell with no index under one is placed as if it were not there", "range", "ranges")
+	CapChoices             = loss.NewCap("drop-down list entries past "+itoa(MaxChoices)+" in one list were not read", "entry", "entries")
+	CapControls            = loss.NewCap("form controls of a sheet past "+itoa(MaxControls)+" were not read", "control", "controls")
+	CapSections            = loss.NewCap("sections of a presentation past "+itoa(MaxSections)+" were not read", "section", "sections")
+	CapChartTexts          = loss.NewCap("data labels and text boxes of a chart past "+itoa(MaxChartTexts)+" were not read", "text", "texts")
+	CapValidationMessages  = loss.NewCap("validations with messages past "+itoa(MaxChoiceLists)+" on a sheet were not read", "validation", "validations")
+	CapTableParts          = loss.NewCap("declared tables of a sheet past "+itoa(MaxTables)+" were not read; their cells are given as cells of the sheet", "table", "tables")
+	CapFormula             = loss.NewCap("formulas longer than "+itoa(MaxFormula)+" bytes were cut there", "formula", "formulas")
+	CapNames               = loss.NewCap("defined names past "+itoa(MaxNames)+" were not read", "name", "names")
+	CapPivotCaches         = loss.NewCap("pivot caches past "+itoa(MaxPivotCaches)+" were not read", "cache", "caches")
+	CapPivotFields         = loss.NewCap("fields of a pivot cache past "+itoa(MaxPivotFields)+" were not read", "field", "fields")
+	CapPivotItems          = loss.NewCap("values of a pivot cache field past "+itoa(MaxPivotItems)+" were not read", "value", "values")
+	CapCalculated          = loss.NewCap("calculated fields of a pivot cache past "+itoa(MaxCalculated)+" were not read", "formula", "formulas")
+	CapExternalLinks       = loss.NewCap("links to other workbooks past "+itoa(MaxExternalLinks)+" were not read; formulas that use them are not read back", "link", "links")
+	CapSheetRefs           = loss.NewCap("references of the workbook's formulas to other sheets past "+itoa(MaxSheetRefs)+" were not read; formulas that use them are not read back", "reference", "references")
+	CapSharedFormulas      = loss.NewCap("shared formulas of a sheet past "+itoa(MaxSharedFormulas)+" were not kept; cells that use them give no formula", "formula", "formulas")
+	CapCellStyles          = loss.NewCap("cell formats and fonts of the workbook past "+itoa(MaxCellStyles)+" were not read; cells that use them show their values unformatted", "format", "formats")
+	CapNumberFormats       = loss.NewCap("number formats of the workbook past "+itoa(MaxNumberFormats)+" were not read; cells that use them show their values unformatted", "format", "formats")
+	CapPivotTables         = loss.NewCap("pivot tables of a sheet past "+itoa(MaxPivotTables)+" were not read as tables; their cells are given as cells of the sheet", "table", "tables")
+	CapExternalNames       = loss.NewCap("names of a linked workbook past "+itoa(MaxExternalNames)+" were not read; formulas that use them are not read back", "name", "names")
+	CapExternalSheets      = loss.NewCap("sheets of a linked workbook past "+itoa(MaxExternalNames)+" were not read; formulas that use them are not read back", "sheet", "sheets")
+	CapBookTables          = loss.NewCap("declared tables of the workbook past "+itoa(MaxBookTables)+" were not read; formulas that use them are not read back", "table", "tables")
+	CapTableColumns        = loss.NewCap("columns of a declared table past "+itoa(MaxCols)+" were not read; formulas that use them are not read back", "column", "columns")
 	// Shared.
-	CapChartSeries
-	CapChartPoints
-	CapChartLevels
-	CapChartTitle
-	CapChartValues
-	CapChartTotal
-	CapChartAxes
-	CapDiagramNodes
-	CapDiagramLinks
-	CapDiagramDepth
-	CapCustomXML
-	CapProjects
-	CapProjectSize
-	CapTrailing
-	CapModules
-	CapPropertyName
-	CapAddress
-	CapName
-	CapParaID
-	CapPropertyValue
-	CapCustomProps
-	CapObjects
-	numCaps
+	CapChartSeries   = loss.NewCap("chart series past "+itoa(MaxChartSeries)+" were not read", "series", "series")
+	CapChartPoints   = loss.NewCap("chart points at an index past "+itoa(MaxChartPoints)+" were not read", "point", "points")
+	CapChartLevels   = loss.NewCap("levels of chart categories past "+itoa(MaxChartLevels)+" were not read", "level", "levels")
+	CapChartTitle    = loss.NewCap("chart and series titles longer than "+itoa(MaxChartTitle)+" bytes were cut there", "title", "titles")
+	CapChartValues   = loss.NewCap("sets of values of a chart series past "+itoa(MaxChartValues)+" were not read", "set", "sets")
+	CapChartTotal    = loss.NewCap("charts holding more than "+itoa(MaxChartTotal)+" points were cut there", "chart", "charts")
+	CapChartAxes     = loss.NewCap("chart axes or plot types past "+itoa(MaxChartAxes)+" were not read", "axis", "axes")
+	CapDiagramNodes  = loss.NewCap("SmartArt nodes past "+itoa(MaxDiagramNodes)+" were not read", "node", "nodes")
+	CapDiagramLinks  = loss.NewCap("SmartArt connections past "+itoa(MaxDiagramLinks)+" were not read; nodes that only they place are not read", "connection", "connections")
+	CapDiagramDepth  = loss.NewCap("SmartArt nodes deeper than "+itoa(MaxDiagramDepth)+" levels were not read", "node", "nodes")
+	CapCustomXML     = loss.NewCap("custom XML parts past "+itoa(MaxCustomXML)+" were not read", "part", "parts")
+	CapProjects      = loss.NewCap("VBA projects past "+itoa(MaxProjects)+" were not read", "project", "projects")
+	CapProjectSize   = loss.NewCap("VBA projects larger than "+itoa(MaxProjectSize)+" bytes, or with more than "+itoa(cfb.MaxEntries)+" entries in their compound file or a stream over "+itoa(vba.MaxStream)+" bytes, were not read", "project", "projects")
+	CapTrailing      = loss.NewCap("data after the end of the archive past its first "+itoa(MaxTrailing)+" bytes was not read", "byte", "bytes")
+	CapModules       = loss.NewCap("VBA modules past "+itoa(MaxModules)+" were not read", "module", "modules")
+	CapPropertyName  = loss.NewCap("custom property names longer than "+itoa(MaxPropertyName)+" bytes were cut there", "name", "names")
+	CapAddress       = loss.NewCap("link addresses longer than "+itoa(MaxAddress)+" bytes were cut there", "address", "addresses")
+	CapName          = loss.NewCap("names and labels longer than "+itoa(MaxName)+" bytes (authors, names of sheets, shapes, tables, files and defined names, cell values) were cut there", "name", "names")
+	CapParaID        = loss.NewCap("paragraph identifiers longer than 32 bytes were not kept", "identifier", "identifiers")
+	CapPropertyValue = loss.NewCap("document property values longer than "+itoa(MaxPropertyValue)+" bytes were cut there", "value", "values")
+	CapCustomProps   = loss.NewCap("custom document properties past "+itoa(MaxCustomProps)+" were not read", "property", "properties")
+	CapObjects       = loss.NewCap("embedded objects past "+itoa(MaxObjects)+" were not listed", "object", "objects")
 )
 
-type capInfo struct {
-	what      string // what was left out and how, a clause
-	one, many string // the unit counted
-}
-
 func itoa(n int) string { return strconv.Itoa(n) }
-
-var caps = [numCaps]capInfo{
-	CapFieldCode:    {"field codes longer than " + itoa(MaxFieldCode) + " bytes were cut there", "field", "fields"},
-	CapFieldDepth:   {"fields nested more than " + itoa(MaxFieldDepth) + " deep were read as text of the field around them; their codes were not kept", "field", "fields"},
-	CapListLabel:    {"list labels longer than " + itoa(MaxListLabel) + " bytes were cut there", "label", "labels"},
-	CapNoteSections: {"sections past " + itoa(MaxNoteSections) + " number their notes as the document does, not as they say", "section", "sections"},
-	CapVariables:    {"document variables past " + itoa(MaxVariables) + " were not read", "variable", "variables"},
-	CapTableDepth:   {"tables nested more than " + itoa(MaxNesting) + " deep in tables and text boxes were not read as tables: each paragraph in them was read as a line of the cell around them, or in a text box as a paragraph of its own", "table", "tables"},
-	CapBoxDepth:     {"text boxes nested more than " + itoa(MaxNesting) + " deep in tables and text boxes were read as plain text, a paragraph for each of theirs, without their formatting, field codes, links, notes, pictures or what they declare hidden", "text box", "text boxes"},
-	CapRubyDepth:    {"rubies nested more than " + itoa(MaxNesting) + " deep in rubies were read as the text of their runs in the order written, each guide before its base", "ruby", "rubies"},
-	CapMathDepth:    {"elements of an equation inside " + itoa(MaxMathDepth) + " or more of its elements were each read, with all they hold, as the text of their runs, without their structure", "element", "elements"},
-	CapAltDepth:     {"alternate content nested more than " + itoa(MaxNesting) + " deep in alternate content was read by every choice it holds and by none of its fallbacks", "element", "elements"},
-
-	CapSlides:            {"slides past " + itoa(MaxSlides) + " were not read", "slide", "slides"},
-	CapSlideTableColumns: {"table cells past column " + itoa(MaxTableColumns) + " were not read", "cell", "cells"},
-	CapCommentDepth:      {"replies nested more than " + itoa(MaxCommentDepth) + " deep were read as part of the comment around them", "reply", "replies"},
-	CapCommentAuthorID:   {"comments whose author is named by more than 64 bytes were read with no author", "comment", "comments"},
-	CapCommentDate:       {"comment dates longer than 64 bytes were not read", "date", "dates"},
-	CapCommentAuthors:    {"comment authors past " + itoa(MaxCommentAuthors) + " were not read; their comments have no author", "author", "authors"},
-	CapPlaceholders:      {"placeholders of a layout or master past " + itoa(MaxPlaceholders) + " were not read; slide placeholders that would inherit from them do not", "placeholder", "placeholders"},
-	CapGroupDepth:        {"groups and alternate content nested deeper than " + itoa(MaxGroupDepth) + " elements were read without recursion: the shapes in them placed as the group around them places its own, without the transforms of the groups in them; the actions of those groups given before their shapes, at no place; of alternate content every choice read and none of its fallbacks", "element", "elements"},
-
-	CapPages:         {"pages past " + itoa(MaxSlides) + " were not read", "page", "pages"},
-	CapShapes:        {"shapes of a page or master past " + itoa(MaxShapes) + " were not read", "shape", "shapes"},
-	CapShapeDepth:    {"shapes in groups nested more than " + itoa(MaxShapeDepth) + " deep were read without recursion: placed as the group " + itoa(MaxShapeDepth) + " deep around them places its own shapes, without the transforms of the groups in it", "shape", "shapes"},
-	CapShapeRows:     {"rows of a section of a shape past " + itoa(MaxShapeRows) + " were not read (formats of text, fields, shape data, links)", "row", "rows"},
-	CapShapeText:     {"text of a shape past " + itoa(MaxShapeText) + " runs, fields and paragraph marks was not read", "shape", "shapes"},
-	CapMasters:       {"masters past " + itoa(MaxShapes) + " were not read", "master", "masters"},
-	CapStyleSheets:   {"style sheets past " + itoa(MaxShapes) + " were not read", "style sheet", "style sheets"},
-	CapBackPages:     {"background pages behind a page past " + itoa(MaxBackPages) + " in turn, or that lead back to a page already shown, were not read", "page", "pages"},
-	CapRecordsets:    {"data recordsets past " + itoa(MaxRecordsets) + " were not read", "recordset", "recordsets"},
-	CapRecordColumns: {"columns of a data recordset past " + itoa(MaxRecordColumns) + " were not read", "column", "columns"},
-
-	CapSheets:              {"sheets past " + itoa(MaxSheets) + " were not read", "sheet", "sheets"},
-	CapSheetRows:           {"rows past row " + itoa(MaxRows) + " of the sheet were not read", "row", "rows"},
-	CapSheetCols:           {"cells past column " + itoa(MaxCols) + " of the sheet were not read", "cell", "cells"},
-	CapComments:            {"comments of a sheet past " + itoa(MaxComments) + " were not read", "comment", "comments"},
-	CapCommentAuthorsSheet: {"comment authors past " + itoa(MaxSheetCommentAuthors) + " were not read; their comments have no author", "author", "authors"},
-	CapLinks:               {"hyperlinks of a sheet past " + itoa(MaxLinks) + " were not read", "hyperlink", "hyperlinks"},
-	CapChoiceLists:         {"drop-down lists of a sheet past " + itoa(MaxChoiceLists) + " were not read", "list", "lists"},
-	CapChoiceRanges:        {"ranges of a sheet's drop-down lists past " + itoa(MaxChoiceRanges) + " were not read", "range", "ranges"},
-	CapDrawingParts:        {"drawing parts of a sheet past " + itoa(MaxDrawingParts) + " were not read (their charts, pictures and text boxes)", "part", "parts"},
-	CapDrawings:            {"drawing parts of a chart sheet past " + itoa(MaxDrawings) + " charts, pictures and text boxes were not read", "part", "parts"},
-	CapMerges:              {"merged ranges of a sheet past " + itoa(MaxMerges) + " were not read; their cells are given unmerged", "range", "ranges"},
-	CapValidationMessages:  {"validations with messages past " + itoa(MaxChoiceLists) + " on a sheet were not read", "validation", "validations"},
-	CapChartTexts:          {"data labels and text boxes of a chart past " + itoa(MaxChartTexts) + " were not read", "text", "texts"},
-	CapSections:            {"sections of a presentation past " + itoa(MaxSections) + " were not read", "section", "sections"},
-	CapControls:            {"form controls of a sheet past " + itoa(MaxControls) + " were not read", "control", "controls"},
-	CapChoices:             {"drop-down list entries past " + itoa(MaxChoices) + " in one list were not read", "entry", "entries"},
-	CapMergesBelow:         {"merged ranges of a SpreadsheetML 2003 sheet that reach below their rows past " + itoa(MaxMergesBelow) + " open at once were not followed; a cell with no index under one is placed as if it were not there", "range", "ranges"},
-	CapTableParts:          {"declared tables of a sheet past " + itoa(MaxTables) + " were not read; their cells are given as cells of the sheet", "table", "tables"},
-	CapFormula:             {"formulas longer than " + itoa(MaxFormula) + " bytes were cut there", "formula", "formulas"},
-	CapNames:               {"defined names past " + itoa(MaxNames) + " were not read", "name", "names"},
-	CapPivotCaches:         {"pivot caches past " + itoa(MaxPivotCaches) + " were not read", "cache", "caches"},
-	CapPivotFields:         {"fields of a pivot cache past " + itoa(MaxPivotFields) + " were not read", "field", "fields"},
-	CapPivotItems:          {"values of a pivot cache field past " + itoa(MaxPivotItems) + " were not read", "value", "values"},
-	CapCalculated:          {"calculated fields of a pivot cache past " + itoa(MaxCalculated) + " were not read", "formula", "formulas"},
-	CapExternalLinks:       {"links to other workbooks past " + itoa(MaxExternalLinks) + " were not read; formulas that use them are not read back", "link", "links"},
-	CapSheetRefs:           {"references of the workbook's formulas to other sheets past " + itoa(MaxSheetRefs) + " were not read; formulas that use them are not read back", "reference", "references"},
-	CapSharedFormulas:      {"shared formulas of a sheet past " + itoa(MaxSharedFormulas) + " were not kept; cells that use them give no formula", "formula", "formulas"},
-	CapCellStyles:          {"cell formats and fonts of the workbook past " + itoa(MaxCellStyles) + " were not read; cells that use them show their values unformatted", "format", "formats"},
-	CapNumberFormats:       {"number formats of the workbook past " + itoa(MaxNumberFormats) + " were not read; cells that use them show their values unformatted", "format", "formats"},
-	CapPivotTables:         {"pivot tables of a sheet past " + itoa(MaxPivotTables) + " were not read as tables; their cells are given as cells of the sheet", "table", "tables"},
-	CapExternalNames:       {"names of a linked workbook past " + itoa(MaxExternalNames) + " were not read; formulas that use them are not read back", "name", "names"},
-	CapExternalSheets:      {"sheets of a linked workbook past " + itoa(MaxExternalNames) + " were not read; formulas that use them are not read back", "sheet", "sheets"},
-	CapBookTables:          {"declared tables of the workbook past " + itoa(MaxBookTables) + " were not read; formulas that use them are not read back", "table", "tables"},
-	CapTableColumns:        {"columns of a declared table past " + itoa(MaxCols) + " were not read; formulas that use them are not read back", "column", "columns"},
-
-	CapChartSeries:   {"chart series past " + itoa(MaxChartSeries) + " were not read", "series", "series"},
-	CapChartPoints:   {"chart points at an index past " + itoa(MaxChartPoints) + " were not read", "point", "points"},
-	CapChartLevels:   {"levels of chart categories past " + itoa(MaxChartLevels) + " were not read", "level", "levels"},
-	CapChartTitle:    {"chart and series titles longer than " + itoa(MaxChartTitle) + " bytes were cut there", "title", "titles"},
-	CapChartValues:   {"sets of values of a chart series past " + itoa(MaxChartValues) + " were not read", "set", "sets"},
-	CapChartTotal:    {"charts holding more than " + itoa(MaxChartTotal) + " points were cut there", "chart", "charts"},
-	CapChartAxes:     {"chart axes or plot types past " + itoa(MaxChartAxes) + " were not read", "axis", "axes"},
-	CapDiagramNodes:  {"SmartArt nodes past " + itoa(MaxDiagramNodes) + " were not read", "node", "nodes"},
-	CapDiagramLinks:  {"SmartArt connections past " + itoa(MaxDiagramLinks) + " were not read; nodes that only they place are not read", "connection", "connections"},
-	CapDiagramDepth:  {"SmartArt nodes deeper than " + itoa(MaxDiagramDepth) + " levels were not read", "node", "nodes"},
-	CapCustomXML:     {"custom XML parts past " + itoa(MaxCustomXML) + " were not read", "part", "parts"},
-	CapProjects:      {"VBA projects past " + itoa(MaxProjects) + " were not read", "project", "projects"},
-	CapProjectSize:   {"VBA projects larger than " + itoa(MaxProjectSize) + " bytes, or with more than " + itoa(cfb.MaxEntries) + " entries in their compound file or a stream over " + itoa(vba.MaxStream) + " bytes, were not read", "project", "projects"},
-	CapTrailing:      {"data after the end of the archive past its first " + itoa(MaxTrailing) + " bytes was not read", "byte", "bytes"},
-	CapModules:       {"VBA modules past " + itoa(MaxModules) + " were not read", "module", "modules"},
-	CapPropertyName:  {"custom property names longer than " + itoa(MaxPropertyName) + " bytes were cut there", "name", "names"},
-	CapAddress:       {"link addresses longer than " + itoa(MaxAddress) + " bytes were cut there", "address", "addresses"},
-	CapName:          {"names and labels longer than " + itoa(MaxName) + " bytes (authors, names of sheets, shapes, tables, files and defined names, cell values) were cut there", "name", "names"},
-	CapParaID:        {"paragraph identifiers longer than 32 bytes were not kept", "identifier", "identifiers"},
-	CapPropertyValue: {"document property values longer than " + itoa(MaxPropertyValue) + " bytes were cut there", "value", "values"},
-	CapCustomProps:   {"custom document properties past " + itoa(MaxCustomProps) + " were not read", "property", "properties"},
-	CapObjects:       {"embedded objects past " + itoa(MaxObjects) + " were not listed", "object", "objects"},
-}
 
 // The bounds, where the code that keeps to them and the messages above
 // both need them.
@@ -303,250 +202,11 @@ type Cuts interface {
 // itself holds, for the document: the addresses its relationships give
 // links, and the names of its parts put in the output.
 func Package(p Cuts) []gofastcore.Warning {
-	var l Lost
+	var l loss.Lost
 	l.Add(CapAddress, p.CutTargets())
 	n, bytes := p.CutNames()
 	l.AddCut(CapName, n, bytes)
 	return l.Warnings()
-}
-
-// Message is the text of the warning for n items a bound left out.
-func (c Cap) Message(n int64) string {
-	info := caps[c]
-	unit := info.many
-	if n == 1 {
-		unit = info.one
-	}
-	return info.what + " (" + strconv.FormatInt(n, 10) + " " + unit + ")"
-}
-
-// Lost counts what the fixed bounds left out of one part, or of the
-// document, bound by bound in the order met, so that the warnings come
-// in an order that does not vary. The zero value is ready to use, and a
-// nil *Lost counts nothing. Several goroutines may use it at once: what parts
-// share (a chart, a master) may be read by any of them.
-//
-// It also carries what cleaning counted in the names and values read
-// beside the text (Cleaned): they go where the bounds' counts go, and
-// are said with them.
-type Lost struct {
-	mu      sync.Mutex
-	n       [numCaps]int64
-	bytes   [numCaps]int64 // of a bound that cuts text: the bytes cut off
-	order   []Cap
-	cleaned clean.Counts
-}
-
-// Cleaned adds what cleaning a name or a value counted: control
-// characters removed, and code points from U+0080 to U+009F read as
-// windows-1252 characters or replaced by U+FFFD.
-func (l *Lost) Cleaned(n clean.Counts) {
-	if l == nil || n == (clean.Counts{}) {
-		return
-	}
-	l.mu.Lock()
-	l.cleaned.Add(n)
-	l.mu.Unlock()
-}
-
-// TakeCleaned returns what Cleaned counted, and forgets it: for a reader
-// that says it with what cleaning counted in its text, as one warning.
-func (l *Lost) TakeCleaned() clean.Counts {
-	if l == nil {
-		return clean.Counts{}
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	n := l.cleaned
-	l.cleaned = clean.Counts{}
-	return n
-}
-
-// Add records that the bound c left n more items out.
-func (l *Lost) Add(c Cap, n int64) {
-	if l == nil || n <= 0 {
-		return
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.n[c] == 0 {
-		l.order = append(l.order, c)
-	}
-	l.n[c] = satAdd(l.n[c], n)
-}
-
-// AddCut records that the bound c cut n more texts short, leaving bytes
-// bytes out.
-func (l *Lost) AddCut(c Cap, n, bytes int64) {
-	if l == nil || n <= 0 {
-		return
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.n[c] == 0 {
-		l.order = append(l.order, c)
-	}
-	l.n[c] = satAdd(l.n[c], n)
-	l.bytes[c] = satAdd(l.bytes[c], max(bytes, 0))
-}
-
-// Merge adds what o counted to l, and leaves o as it is.
-func (l *Lost) Merge(o *Lost) {
-	if l == nil || o == nil || l == o {
-		return
-	}
-	o.mu.Lock()
-	order := append([]Cap(nil), o.order...)
-	n, bytes, cleaned := o.n, o.bytes, o.cleaned
-	o.mu.Unlock()
-	for _, c := range order {
-		l.AddCut(c, n[c], bytes[c])
-	}
-	l.Cleaned(cleaned)
-}
-
-// Name is clean.Name, counting a name it cuts.
-func (l *Lost) Name(s string) string {
-	v, cut := clean.NameCut(s)
-	if cut {
-		l.AddCut(CapName, 1, Over(s))
-	}
-	return v
-}
-
-// Over returns how many bytes of a name the bound of Name and Label
-// leaves out, 0 if it cuts nothing: the bytes of the name as it is
-// written with no bound, less those kept. They are counted as written,
-// not as read, since cleaning can write more than it read (a code point
-// from U+0080 to U+009F, two bytes, is a character of three), and the
-// bound is on what is written: a name within the bound as read can be
-// cut, and one past it, whose bytes past the bound are control
-// characters that cleaning removes, is not.
-func Over(s string) int64 {
-	return over(s, MaxName)
-}
-
-// over is Over for a bound of limit bytes (clean.Bounded).
-func over(s string, limit int) int64 {
-	kept, cut := clean.Bounded(s, limit)
-	if !cut {
-		return 0
-	}
-	whole, _ := clean.Bounded(s, 3*len(s))
-	return int64(max(len(whole)-len(kept), 1))
-}
-
-// NameOver counts a name over the bound by over bytes (Over), where it is
-// put in the output.
-func (l *Lost) NameOver(over int64) {
-	if over > 0 {
-		l.AddCut(CapName, 1, over)
-	}
-}
-
-// Label is clean.Label, counting a label it cuts.
-func (l *Lost) Label(s string) string {
-	v, cut := clean.LabelCut(s)
-	if cut {
-		l.AddCut(CapName, 1, Over(s))
-	}
-	return v
-}
-
-// Address is clean.Address, counting an address it cuts.
-func (l *Lost) Address(s string) string {
-	v, cut := clean.AddressCut(s)
-	if cut {
-		l.AddCut(CapAddress, 1, over(s, MaxAddress))
-	}
-	return v
-}
-
-// Any reports whether anything was counted.
-func (l *Lost) Any() bool {
-	if l == nil {
-		return false
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return len(l.order) > 0 || l.cleaned != (clean.Counts{})
-}
-
-// Count returns what the bound c left out.
-func (l *Lost) Count(c Cap) int64 {
-	if l == nil {
-		return 0
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.n[c]
-}
-
-// Warnings returns the warnings, one per bound, in the order met, and
-// after them what Cleaned counted, in the words of Cleaned (cleaned.go),
-// as counted in "names and values".
-func (l *Lost) Warnings() []gofastcore.Warning {
-	if l == nil {
-		return nil
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var out []gofastcore.Warning
-	for _, c := range l.order {
-		msg := c.Message(l.n[c])
-		if b := l.bytes[c]; b > 0 {
-			msg = strings.TrimSuffix(msg, ")") + ", " + strconv.FormatInt(b, 10) + " bytes left out)"
-		}
-		out = append(out, gofastcore.Warning{Code: gofastcore.WarnLimitExceeded, Severity: gofastcore.SeverityError, Message: msg})
-	}
-	Cleaned(func(severity gofastcore.Severity, code, message string) {
-		out = append(out, gofastcore.Warning{Code: code, Severity: severity, Message: message})
-	}, l.cleaned, "names and values")
-	return out
-}
-
-// Take returns what was counted, and forgets it.
-func (l *Lost) Take() *Lost {
-	out := &Lost{}
-	if l == nil {
-		return out
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	out.n, out.bytes, out.order, out.cleaned = l.n, l.bytes, l.order, l.cleaned
-	l.n, l.bytes, l.order, l.cleaned = [numCaps]int64{}, [numCaps]int64{}, nil, clean.Counts{}
-	return out
-}
-
-// Reset forgets what was counted.
-func (l *Lost) Reset() {
-	if l == nil {
-		return
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.n, l.bytes, l.order, l.cleaned = [numCaps]int64{}, [numCaps]int64{}, nil, clean.Counts{}
-}
-
-// Say gives the warnings to p, one per bound and then what Cleaned
-// counted, forgets what was counted, and reports whether a bound left
-// anything out.
-func (l *Lost) Say(p *gofastcore.Part) bool {
-	if !l.Any() {
-		return false // the usual case, which need not copy anything
-	}
-	t := l.Take()
-	for _, w := range t.Warnings() {
-		p.Warn(w.Severity, w.Code, w.Message)
-	}
-	return len(t.order) > 0
-}
-
-func satAdd(a, b int64) int64 {
-	if a > 1<<62 || b > 1<<62 {
-		return 1 << 62
-	}
-	return min(a+b, 1<<62)
 }
 
 // The nouns of the warning that parts could not be read to their end.
@@ -554,80 +214,3 @@ const (
 	DamagedOne  = "part could not be read to its end"
 	DamagedMany = "parts could not be read to their end"
 )
-
-// Names gathers what a warning that could repeat is about (parts that
-// could not be read, references that lead nowhere), so that it is said
-// once, with how many there are and the first few. The zero value is
-// ready to use. Several goroutines may use it at once.
-type Names struct {
-	mu    sync.Mutex
-	n     int64
-	first []string
-	seen  map[string]bool
-}
-
-// shown is how many names a warning lists.
-const shown = 8
-
-// Add counts one more, named name.
-func (l *Names) Add(name string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.n = satAdd(l.n, 1)
-	l.keep(name)
-}
-
-// AddOnce counts name if it has not been counted before.
-func (l *Names) AddOnce(name string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.seen == nil {
-		l.seen = map[string]bool{}
-	}
-	if l.seen[name] {
-		return
-	}
-	l.seen[name] = true
-	l.n = satAdd(l.n, 1)
-	l.keep(name)
-}
-
-func (l *Names) keep(name string) {
-	if len(l.first) >= shown {
-		return
-	}
-	if slices.Contains(l.first, name) {
-		return
-	}
-	l.first = append(l.first, name)
-}
-
-// Len returns how many were counted.
-func (l *Names) Len() int64 {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.n
-}
-
-// Message returns "N <noun> (a, b, ..., and K more)", with one or many as
-// the noun, and forgets what was counted; "" if nothing was.
-func (l *Names) Message(one, many string) string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.n == 0 {
-		return ""
-	}
-	noun := many
-	if l.n == 1 {
-		noun = one
-	}
-	msg := strconv.FormatInt(l.n, 10) + " " + noun + " (" + strings.Join(l.first, ", ")
-	if more := l.n - int64(len(l.first)); more > 0 {
-		if len(l.first) > 0 {
-			msg += ", "
-		}
-		msg += "and " + strconv.FormatInt(more, 10) + " more"
-	}
-	l.n, l.first, l.seen = 0, nil, nil
-	return msg + ")"
-}

@@ -3,6 +3,7 @@ package sml
 import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/grid"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
@@ -220,7 +221,7 @@ type cellPicture struct {
 
 // cellPictureBlocks returns the pictures placed in the sheet's cells as
 // image blocks at their cells.
-func (sh *sheet) cellPictureBlocks() (out []placed, saw bool) {
+func (sh *sheet) cellPictureBlocks() (out []grid.Placed, saw bool) {
 	none := sh.wb.opts.Images == gofastcore.ImagesNone
 	for _, p := range sh.cellPictures {
 		// With ImagesNone its alternative text, the rich value's Text, is
@@ -228,8 +229,8 @@ func (sh *sheet) cellPictureBlocks() (out []placed, saw bool) {
 		var l look
 		var room bool
 		if out, l, room = sh.picture(out, opc.Rel{Target: p.img.target}, p.img.alt, media.AltRichValue, clean.Counts{}, "", false, p.row, p.col); !room {
-			if sh.cut == "" {
-				sh.cut = gofastcore.TextLimitMessage("")
+			if sh.g.Cut == "" {
+				sh.g.Cut = gofastcore.TextLimitMessage("")
 			}
 			break
 		}

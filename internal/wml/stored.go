@@ -95,7 +95,7 @@ func (b *Body) readStored(ctx context.Context) *unit.Result {
 					}
 					n++
 					name, _ := s.Attr(ns.Word, "name")
-					label := p.Lost.Name(string(name))
+					label := p.Lost.Name(warn.CapName, string(name))
 					val, _ := s.Attr(ns.Word, "val")
 					value, n := clean.StringCounts(val, clean.Prose)
 					if value == "" {

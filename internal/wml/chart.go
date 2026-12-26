@@ -33,7 +33,7 @@ func (p *parser) chart(name string, nameOver int64) {
 	for kind, n := range c.Unread {
 		p.r.count(kind, n)
 	}
-	p.r.lost.NameOver(nameOver) // the chart takes the drawing's name
+	p.r.lost.NameOver(warn.CapName, nameOver) // the chart takes the drawing's name
 	p.r.charts = append(p.r.charts, c.Rels...)
 	p.r.lost.Merge(&c.Lost)
 	blocks, _, cut := c.Blocks(p.r.text, name)

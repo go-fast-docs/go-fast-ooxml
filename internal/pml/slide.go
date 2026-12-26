@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/picture"
@@ -46,7 +47,7 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 	part := &res.Part
 	part.Kind, part.Number, part.Width, part.Height = gofastcore.PartSlide, index+1, p.width, p.height
 	pg.exceeded, pg.damaged, pg.cells, pg.full = false, nil, 0, false
-	pg.tableCuts = warn.TableCuts{}
+	pg.tableCuts = loss.TableCuts{}
 	// What the document may still hold of text is taken paragraph by
 	// paragraph as the slide, its notes and its comments are read.
 	room := gofastcore.TextBudgetFrom(ctx)
@@ -296,9 +297,9 @@ func (pg *page) slide(ctx context.Context, index int, ref slideRef) *unit.Result
 			part.Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "")
 		}
 	}
-	warn.Cleaned(part.Warn, cleaned, "")
+	loss.Cleaned(part.Warn, cleaned, "")
 	if unmapped > 0 {
-		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.Unmapped(unmapped))
+		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, loss.Unmapped(unmapped))
 	}
 	part.Finish()
 	res.Drawings, res.Linked = unit.Drawn(&pg.drawn), pg.linked

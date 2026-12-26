@@ -15,6 +15,8 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/grid"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/numfmt"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -123,7 +125,7 @@ type Book struct {
 	// What the fixed bounds left out: of the stored part, and of the
 	// workbook as a whole (sheets not listed, what formulas take from
 	// other workbooks).
-	lost, docLost warn.Lost
+	lost, docLost loss.Lost
 }
 
 // note records a failure to read a part the sheets share, while the
@@ -399,7 +401,7 @@ func (sh *sheet) result() *unit.Result {
 		// read names, once; and those of its drawings.
 		External: int32(sh.external + sh.places.Total(sh.rels)),
 		Actions:  int32(sh.actions),
-		Limited:  sh.budget || sh.capped || sh.cut != "" && sh.cut != "cancelled",
+		Limited:  sh.budget || sh.capped || sh.g.Cut != "" && sh.g.Cut != "cancelled",
 		Unknown:  sh.unknown,
 		Sheet:    sh.sheetCleaned(),
 	}}
@@ -417,7 +419,7 @@ func (b *Book) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	}
 	// What cleaning counted in the names of the sheets read, with the
 	// other names and values, and in the shared strings the sheets give.
-	var lost warn.Lost
+	var lost loss.Lost
 	lost.Merge(&b.docLost)
 	for _, t := range tallies {
 		if t.Sheet != nil {
@@ -463,14 +465,14 @@ func (b *Book) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputUnreadContent, msg)
 	}
 	sort.Strings(damaged)
-	var names warn.Names
+	var names loss.Names
 	for _, name := range damaged {
 		names.AddOnce(clean.Label(b.wb.pkg.Written(name)))
 	}
 	if msg := names.Message(warn.DamagedOne, warn.DamagedMany); msg != "" {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged, msg)
 	}
-	warn.Cleaned(add, b.wb.strings.given(tallies), "the shared strings")
+	loss.Cleaned(add, b.wb.strings.given(tallies), "the shared strings")
 	if w, ok := unit.UnknownSchemes(tallies); ok {
 		out = append(out, w)
 	}
@@ -499,8 +501,8 @@ func (wb *workbook) start(ctx context.Context, index int, ref sheetRef, budget b
 	sh = &sheet{wb: wb, ctx: ctx, name: ref.target, nameCleaned: ref.cleaned, budget: budget, unread: map[string]int{}}
 	sh.numbers = numfmt.NewCache(cachedNumbers)
 	sh.bin = ref.target != "" && binary(wb.pkg, ref.target)
-	sh.room = gofastcore.TextBudgetFrom(ctx)
-	sh.shapes.Budget, sh.shapes.Cost = sh.room, gofastcore.BlockCost
+	sh.g.Room = gofastcore.TextBudgetFrom(ctx)
+	sh.shapes.Budget, sh.shapes.Cost = sh.g.Room, gofastcore.BlockCost
 	part := &sh.part
 	part.Kind, part.Number, part.Name = gofastcore.PartSheet, index+1, ref.name
 	if ref.hidden {
@@ -544,12 +546,12 @@ func (sh *sheet) limits() {
 	if sh.budget {
 		sh.part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("the sheet is cut off there"))
 	}
-	if sh.cut != "" && sh.cut != "cancelled" && sh.cut != "stopped" {
+	if sh.g.Cut != "" && sh.g.Cut != "cancelled" && sh.g.Cut != "stopped" {
 		tail := "the sheet is cut off there"
-		if sh.cut == gofastcore.TextLimitMessage("") {
+		if sh.g.Cut == gofastcore.TextLimitMessage("") {
 			tail = sh.tableCuts.Message(tail)
 		}
-		sh.part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, sh.cut+"; "+tail)
+		sh.part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, sh.g.Cut+"; "+tail)
 	}
 	// What cleaning counted in names and values is said with the text's.
 	sh.cleaned.Add(sh.lost.TakeCleaned())
@@ -598,12 +600,12 @@ func (sh *sheet) close(hasText, hasImage bool) {
 	if sh.noValue > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTableFormulaNoValue, strconv.Itoa(sh.noValue)+" formulas are stored without a result; their cells are empty")
 	}
-	if sh.split > 0 {
-		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTableRegionSplit, strconv.Itoa(sh.split)+" areas too thinly filled to be tables were written a row at a time")
+	if sh.g.Split > 0 {
+		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTableRegionSplit, strconv.Itoa(sh.g.Split)+" areas too thinly filled to be tables were written a row at a time")
 	}
-	warn.Cleaned(part.Warn, sh.cleaned, "")
+	loss.Cleaned(part.Warn, sh.cleaned, "")
 	if sh.unmapped > 0 {
-		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.Unmapped(sh.unmapped))
+		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, loss.Unmapped(sh.unmapped))
 	}
 	part.Finish()
 }
@@ -628,7 +630,7 @@ func (sh *sheet) content() (sawImage bool) {
 	// The notes follow the tables of the cells that show something, as
 	// without Options.Cells: a table of cells that show nothing is added
 	// at its place and moves nothing else.
-	follow(blocks[:sh.shown], blocks[tables:])
+	grid.Follow(blocks[:sh.g.Shown], blocks[tables:])
 	for _, target := range sh.drawings {
 		var saw bool
 		blocks, saw = sh.drawing(target, blocks)
@@ -649,14 +651,14 @@ func (sh *sheet) content() (sawImage bool) {
 	sh.part.Blocks = append(sh.part.Blocks, sh.pageBlocks(gofastcore.KindFooter)...)
 	// The tables hold the text now; the list of cells is not needed while
 	// the other sheets are read.
-	sh.cells, sh.raw, sh.out = nil, nil, nil
+	sh.g.Cells, sh.raw, sh.out = nil, nil, nil
 	return sawImage
 }
 
 // chartContent reads a chart sheet: the drawing it holds, which has the
 // chart, and anything drawn beside it.
 func (sh *sheet) chartContent() (sawImage bool) {
-	var blocks []placed
+	var blocks []grid.Placed
 	for _, rel := range sh.list {
 		if rel.External || !ns.IsRel(rel.Type, ns.RelDrawing) {
 			continue
@@ -673,7 +675,7 @@ func (sh *sheet) chartContent() (sawImage bool) {
 		// Their place is the drawing part of the sheet, which holds the
 		// chart's frame and what is drawn beside it.
 		for i := first; i < len(blocks); i++ {
-			l := &blocks[i].block.Loc
+			l := &blocks[i].Block.Loc
 			if l.Range = ""; l.Path == "" && l.Length == 0 {
 				l.Path = sh.wb.pkg.PartPath(rel.Target).Path
 			}
@@ -684,111 +686,40 @@ func (sh *sheet) chartContent() (sawImage bool) {
 }
 
 // tablesOf turns the cells read so far into tables.
-func (sh *sheet) tablesOf(declared []declaredTable) []placed {
-	sh.order()
+func (sh *sheet) tablesOf(declared []grid.Declared) []grid.Placed {
+	sh.g.Order()
 	sh.sortDetails()
 	sh.blanksApart()
-	tables := sh.regions(declared)
-	if sh.textStop {
+	sh.g.Given = sh.giveRead
+	// Most sheets have no cell with an entry of its own.
+	sh.g.Details = nil
+	if len(sh.details) > 0 || sh.linkAt != nil || sh.links != nil {
+		sh.g.Details = sh
+	}
+	tables := sh.g.Regions(declared)
+	sh.nothing = len(tables) - sh.g.Shown
+	if sh.g.TextStop {
 		// The reading of the rows stopped at the text limit: what the
 		// tables left of it, less than the next row takes, is for no
 		// block after them, of this sheet or a later one.
-		sh.room.Exhaust()
+		sh.g.Room.Exhaust()
 	}
 	return tables
-}
-
-// follow puts each note on a cell of a table at the table's place, so
-// that it follows the table rather than sit among the blocks of the rows
-// the table spans (core's rules 8 and 9). The notes of a table follow it
-// in the order of their cells; at one cell, comments come before
-// drop-down lists. A note on a cell outside every table stays at its
-// cell.
-func follow(tables, notes []placed) {
-	if len(tables) == 0 || len(notes) == 0 {
-		return
-	}
-	sort.SliceStable(notes, func(i, j int) bool {
-		if notes[i].row != notes[j].row {
-			return notes[i].row < notes[j].row
-		}
-		return notes[i].col < notes[j].col
-	})
-	byRow := make([]int, len(tables))
-	for i := range byRow {
-		byRow[i] = i
-	}
-	sort.Slice(byRow, func(i, j int) bool { return tables[byRow[i]].row < tables[byRow[j]].row })
-	// A sweep down the rows: active holds the tables that have begun at
-	// or above the note's row, by their first column, and reach holds,
-	// for each, the furthest column any of them up to it reaches.
-	var active []int
-	var reach []int32
-	next, row := 0, int32(-1)
-	for n := range notes {
-		at := &notes[n]
-		if at.row != row {
-			row = at.row
-			for next < len(byRow) && tables[byRow[next]].row <= row {
-				active = append(active, byRow[next])
-				next++
-			}
-			kept := active[:0]
-			for _, t := range active {
-				if tables[t].r1 >= row {
-					kept = append(kept, t)
-				}
-			}
-			active = kept
-			sort.Slice(active, func(i, j int) bool { return tables[active[i]].col < tables[active[j]].col })
-			reach = reach[:0]
-			for i, t := range active {
-				c := tables[t].c1
-				if i > 0 {
-					c = max(c, reach[i-1])
-				}
-				reach = append(reach, c)
-			}
-		}
-		// The table that begins nearest to the note's left and covers its
-		// column; where tables overlap, that is the inner one.
-		i := sort.Search(len(active), func(i int) bool { return tables[active[i]].col > at.col }) - 1
-		for ; i >= 0 && reach[i] >= at.col; i-- {
-			if t := &tables[active[i]]; t.c1 >= at.col {
-				at.row, at.col = t.row, t.col
-				break
-			}
-		}
-	}
 }
 
 // arrange puts blocks in the order of the cells they sit at; where two
 // sit at one cell, tables first, then notes, then what floats over the
 // sheet. A note on a cell of a table sits at the table's first cell
-// (follow).
-func (sh *sheet) arrange(blocks []placed) []gofastcore.Block {
+// (grid.Follow).
+func (sh *sheet) arrange(blocks []grid.Placed) []gofastcore.Block {
+	out := grid.Arrange(nil, blocks)
 	for i := range blocks {
-		blocks[i].seq = i
-	}
-	sort.Slice(blocks, func(i, j int) bool {
-		a, b := &blocks[i], &blocks[j]
-		if a.row != b.row {
-			return a.row < b.row
-		}
-		if a.col != b.col {
-			return a.col < b.col
-		}
-		return a.seq < b.seq
-	})
-	out := make([]gofastcore.Block, len(blocks))
-	for i := range blocks {
-		out[i] = blocks[i].block
 		// The tables the text limit fell in, in the order of their
 		// blocks.
-		if n := blocks[i].cut; n > 0 {
+		if n := blocks[i].Cut; n > 0 {
 			sh.tableCuts.Cut(n)
 		}
-		if n := blocks[i].open; n > 0 {
+		if n := blocks[i].Open; n > 0 {
 			sh.tableCuts.Open(n)
 		}
 	}
@@ -818,8 +749,8 @@ func (sh *sheet) noteErr(name string, err error) {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 	case errors.Is(err, warn.ErrText):
 		// The text of a shape went over what the document may hold.
-		if sh.cut == "" {
-			sh.cut = gofastcore.TextLimitMessage("")
+		if sh.g.Cut == "" {
+			sh.g.Cut = gofastcore.TextLimitMessage("")
 		}
 	default:
 		sh.damaged = append(sh.damaged, name)

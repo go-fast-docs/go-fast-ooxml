@@ -24,6 +24,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/cfb"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/vba"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/media"
@@ -152,7 +153,7 @@ func (s Source) Properties(pkg *opc.Package, p *Part) {
 	p.Lost.AddCut(warn.CapPropertyName, c.NamesCut, c.NameBytes)
 	p.Lost.Add(warn.CapCustomProps, c.CustomPast)
 	p.Damaged = append(p.Damaged, c.Damaged...)
-	warn.Cleaned(p.Warn, c.Cleaned, "the custom properties")
+	loss.Cleaned(p.Warn, c.Cleaned, "the custom properties")
 }
 
 // Macros reads the modules of the VBA projects into the part.
@@ -214,7 +215,7 @@ func (s Source) Macros(ctx context.Context, pkg *opc.Package, p *Part) {
 			// Its place: the VBA project's part, a compound file the
 			// module is a stream of.
 			if !p.Add(gofastcore.Block{Kind: gofastcore.KindCode, Text: code, Loc: pkg.PartPath(name), Attrs: map[string]string{
-				gofastcore.AttrStored: gofastcore.StoredMacro, gofastcore.AttrName: p.Lost.Name(m.Name)}, Language: "vba"}) {
+				gofastcore.AttrStored: gofastcore.StoredMacro, gofastcore.AttrName: p.Lost.Name(warn.CapName, m.Name)}, Language: "vba"}) {
 				return
 			}
 			p.Lost.Cleaned(n)
@@ -238,7 +239,7 @@ func (s Source) XML(ctx context.Context, pkg *opc.Package, p *Part) {
 			p.Lost.Cleaned(cleaned) // nothing is left of it: no block gives it
 			continue
 		}
-		label := p.Lost.Label(path.Base(pkg.Written(name)))
+		label := p.Lost.Label(warn.CapName, path.Base(pkg.Written(name)))
 		// Its place: the part of custom XML data, whose text it is.
 		b := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Loc: pkg.PartPath(name), Attrs: map[string]string{
 			gofastcore.AttrStored: gofastcore.StoredCustomXML, gofastcore.AttrName: label}}
@@ -288,7 +289,7 @@ type Part struct {
 	Damaged []string
 
 	// Lost counts what the fixed bounds left out of it.
-	Lost warn.Lost
+	Lost loss.Lost
 	// Unread counts content of kinds not read, for
 	// input.unread_content (unit.Tally.Unread): VBA modules with no
 	// source text.
@@ -450,7 +451,7 @@ var scanOptions = &xmlscan.Options{Spaces: ns.Spaces, DeepNames: true}
 // a document library, say) gives little or nothing. At most about room
 // bytes are given; cut says there was more, and cleaned is what cleaning
 // counted in the text given.
-func customXML(pkg *opc.Package, name string, room int64, lost *warn.Lost) (text string, cleaned clean.Counts, cut bool, err error) {
+func customXML(pkg *opc.Package, name string, room int64, lost *loss.Lost) (text string, cleaned clean.Counts, cut bool, err error) {
 	var s xmlscan.Scanner
 	c, err := pkg.Scan(name, &s, scanOptions)
 	if err != nil {
@@ -473,7 +474,7 @@ func customXML(pkg *opc.Package, name string, room int64, lost *warn.Lost) (text
 					cleaned.Add(n)
 					continue
 				}
-				local := lost.Name(string(s.Local()))
+				local := lost.Name(warn.CapName, string(s.Local()))
 				if int64(sb.Len()+len(local)+len(value)+3) > room {
 					return sb.String(), cleaned, true, s.Err()
 				}
