@@ -298,6 +298,11 @@ func TestSpreadsheetMLValues(t *testing.T) {
     <Cell><ss:Data ss:Type="String" xmlns="http://www.w3.org/TR/REC-html40"><B>bold</B> and <Font html:Color="#FF0000">red</Font></ss:Data></Cell>
     <Cell ss:StyleID="sym"><Data ss:Type="String">abg</Data></Cell>
    </Row>
+   <Row>
+    <Cell><ss:Data ss:Type="String" xmlns="http://www.w3.org/TR/REC-html40">a<Font html:Face="Symbol">a<B>b</B><Font html:Face="Arial" html:Size="8">b</Font>g</Font><Font html:Color="#FF0000">g</Font></ss:Data></Cell>
+    <Cell ss:StyleID="sym"><ss:Data ss:Type="String" xmlns="http://www.w3.org/TR/REC-html40">a<Font html:Face="Arial">, a, </Font><Font html:Size="8">b</Font></ss:Data></Cell>
+    <Cell ss:StyleID="sym"><Data ss:Type="String">b</Data></Cell>
+   </Row>
   </Table>
  </Worksheet>`)
 	doc, out := readSS(t, data, nil)
@@ -307,6 +312,7 @@ func TestSpreadsheetMLValues(t *testing.T) {
 	for _, want := range []string{
 		`["text","1.50","25.00%","2026-01-31","13:30:00","2276-11-19T17:46:40",""]`,
 		`["TRUE","#DIV/0!","2.00","3.000","No","bold and red","αβγ"]`,
+		`["aαβbγg","α, a, β","β"`,
 		`"title":"Prices"`, `"authors":["A. Writer"]`, `"created":"2024-01-02T03:04:05Z"`,
 		`"last_modified_by":"B. Editor"`, `"company":"Firm"`, `"app_version":"11.9999"`,
 		`{"kind":"paragraph","text":"Project Code: X-1","attrs":{"name":"Project Code","stored":"custom_property"}}`,

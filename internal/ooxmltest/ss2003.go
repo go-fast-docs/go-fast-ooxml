@@ -18,7 +18,7 @@ import (
 
 // SpreadsheetML2003 writes an .xlsx workbook as Excel 2003 writes an XML
 // spreadsheet: its sheets' cells with their values and number formats,
-// numbers shown as dates written as dates, merged cells, hidden rows,
+// the fonts of the runs of shared strings, numbers shown as dates written as dates, merged cells, hidden rows,
 // columns and sheets. It reads the package with encoding/xml, apart from
 // the library, for the harness to hold the two readings of one workbook
 // to each other. What SpreadsheetML 2003 cannot hold, or this does not
@@ -203,7 +203,19 @@ func SpreadsheetML2003(data []byte) (xmlData []byte, ok bool) {
 						}
 					}
 				}
-				if typ != "" {
+				switch {
+				case typ == "":
+				case c.runs != nil:
+					fmt.Fprintf(&body, `<ss:Data ss:Type="%s" xmlns="http://www.w3.org/TR/REC-html40">`, typ)
+					for _, r := range c.runs {
+						if r.font == "" {
+							body.WriteString(esc(r.text))
+						} else {
+							fmt.Fprintf(&body, `<Font html:Face="%s">%s</Font>`, esc(r.font), esc(r.text))
+						}
+					}
+					body.WriteString("</ss:Data>")
+				default:
 					fmt.Fprintf(&body, `<Data ss:Type="%s">%s</Data>`, typ, esc(value))
 				}
 				body.WriteString("</Cell>")
@@ -242,7 +254,18 @@ type ssCell struct {
 	col        int
 	style      int
 	typ, value string
+	runs       []ssRun // of a shared string, if one names a font
 }
+
+// ssString is a shared string: its text and, if one of its runs names a
+// font, its runs.
+type ssString struct {
+	text string
+	runs []ssRun
+}
+
+// ssRun is text in one font, "" for the cell's.
+type ssRun struct{ font, text string }
 
 type worksheet struct {
 	rows   map[int][]ssCell
@@ -308,8 +331,10 @@ func trimFrom(b []byte, from int) []byte {
 // readSharedStrings reads the text of each shared string: its t, or the t
 // of each of its runs (r), without its phonetic runs; the white space at
 // the ends of each t kept where xml:space="preserve" is in force there.
-func readSharedStrings(part []byte) []string {
-	var strs []string
+func readSharedStrings(part []byte) []ssString {
+	var strs []ssString
+	var runs []ssRun
+	fonts, font := false, ""
 	if part == nil {
 		return nil
 	}
@@ -332,6 +357,15 @@ func readSharedStrings(part []byte) []string {
 			switch {
 			case t.Name.Local == "si" && !inSI:
 				inSI, text, names = true, text[:0], names[:0]
+				runs, fonts, font = nil, false, ""
+			case inSI && t.Name.Local == "r" && len(names) == 1:
+				font = ""
+			case inSI && t.Name.Local == "rFont" && len(names) == 3 && names[0] == "r" && names[1] == "rPr":
+				for _, a := range t.Attr {
+					if a.Name.Local == "val" && a.Name.Space == "" {
+						font, fonts = a.Value, true
+					}
+				}
 			case inSI && t.Name.Local == "t" && (len(names) == 1 || len(names) == 2 && names[0] == "r"):
 				inT, keep, from = true, in, len(text)
 			}
@@ -347,8 +381,12 @@ func readSharedStrings(part []byte) []string {
 					text = trimFrom(text, from)
 				}
 				inT = false
+				runs = append(runs, ssRun{font, unescapeX(string(text[from:]))})
 			case inSI && len(names) == 0:
-				strs = append(strs, unescapeX(string(text)))
+				if !fonts {
+					runs = nil
+				}
+				strs = append(strs, ssString{unescapeX(string(text)), runs})
 				inSI = false
 			}
 			if len(names) > 0 {
@@ -361,7 +399,7 @@ func readSharedStrings(part []byte) []string {
 
 // readWorksheet reads a worksheet's cells as SpreadsheetML 2003 types and
 // values, its hidden rows and columns and its merged ranges.
-func readWorksheet(part []byte, strs []string) (*worksheet, bool) {
+func readWorksheet(part []byte, strs []ssString) (*worksheet, bool) {
 	w := &worksheet{rows: map[int][]ssCell{}, hidden: map[int]bool{}}
 	d := xml.NewDecoder(bytes.NewReader(part))
 	row, col := -1, -1
@@ -467,7 +505,7 @@ func readWorksheet(part []byte, strs []string) (*worksheet, bool) {
 					if err != nil || i < 0 || i >= len(strs) {
 						v = ""
 					} else {
-						v = strs[i]
+						v, cur.runs = strs[i].text, strs[i].runs
 					}
 					cur.typ = "String"
 				case "inlineStr", "str":

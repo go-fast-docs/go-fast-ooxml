@@ -100,7 +100,7 @@ type sheet struct {
 	// drawings' text that are in a scheme not known (dml.Para.Unknown);
 	// nil where there is none.
 	unknown *numbering.UnknownFormats
-	runs    []fontRun     // the runs of the cell's inline string being read
+	runs    []fontRun     // the runs of the cell's own string being read
 	strRuns []xlsb.StrRun // those of a binary workbook, as the record gives them
 	pending int64         // text of the cells read and not yet in tables
 
@@ -791,7 +791,7 @@ func (sh *sheet) value(typ byte, style *cellStyle, raw []byte) (string, gofastco
 			raw = clean.TrimSpaceBytes(raw)
 		}
 		var out []byte
-		if typ == 'i' && fontsMatter(sh.runs, sh.wb.styles.hasSymbolFont()) {
+		if (typ == 'i' || typ == 't') && fontsMatter(sh.runs, sh.wb.styles.hasSymbolFont()) {
 			// A string of runs whose fonts matter: each run in its font.
 			var n clean.Counts
 			var missing int

@@ -663,6 +663,7 @@ func (sh *sheet) readSSRow(row int32, rowStyle *cellStyle, styleOf func(int32) *
 		// The value, and the comment.
 		typ := byte(0)
 		raw := sh.raw[:0]
+		sh.runs = sh.runs[:0]
 		cellDepth := s.Depth()
 		for s.Next() != xmlscan.EOF && s.Depth() >= cellDepth {
 			if s.Kind() != xmlscan.Start || s.Depth() != cellDepth+1 {
@@ -683,7 +684,7 @@ func (sh *sheet) readSSRow(row int32, rowStyle *cellStyle, styleOf func(int32) *
 				default:
 					typ = 't'
 				}
-				raw = s.AppendText(raw)
+				raw = sh.ssText(raw)
 			case s.Is(ns.SS2003, "Comment"):
 				sh.ssComment(row, this)
 			default:
@@ -792,6 +793,55 @@ func ssCover(below []ssMerge, m ssMerge) []ssMerge {
 	copy(below[i+1:], below[i:])
 	below[i] = m
 	return below
+}
+
+// ssText appends the text of a cell's ss:Data, the element whose Start
+// token is current, and keeps as sh.runs the runs its HTML Font elements
+// make, if one names a font (html:Face): text outside them is in the
+// cell's font.
+func (sh *sheet) ssText(dst []byte) []byte {
+	s := &sh.s
+	depth := s.Depth()
+	run := func(r fontRun) {
+		r.at = uint32(len(dst))
+		if n := len(sh.runs); n > 0 && sh.runs[n-1].at == r.at {
+			sh.runs[n-1] = r // the run before holds no text
+			return
+		}
+		sh.runs = append(sh.runs, r)
+	}
+	type element struct {
+		depth  int
+		around fontRun // the font that is in force again after it
+	}
+	var open []element
+	var now fontRun
+	for s.Next() != xmlscan.EOF && s.Depth() >= depth {
+		switch s.Kind() {
+		case xmlscan.Text:
+			dst = append(dst, s.Text()...)
+		case xmlscan.Start:
+			if !s.Is(ns.HTML40, "Font") {
+				continue
+			}
+			face, ok := s.Attr(ns.HTML40, "Face")
+			if !ok {
+				continue
+			}
+			if len(sh.runs) == 0 {
+				sh.runs = append(sh.runs, fontRun{}) // the text before it
+			}
+			open = append(open, element{s.Depth(), now})
+			now = fontRun{named: true, font: symbol.ByName(string(face))}
+			run(now)
+		case xmlscan.End:
+			if n := len(open); n > 0 && s.Depth() < open[n-1].depth {
+				now, open = open[n-1].around, open[:n-1]
+				run(now)
+			}
+		}
+	}
+	return dst
 }
 
 // ssComment reads a cell's Comment: its author and its text, which is in
