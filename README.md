@@ -73,17 +73,17 @@ suites ([`bench/README.md`](bench/README.md)).
 
 On Word, Excel and PowerPoint files from Common Crawl, read in one
 process against the Rust and Python libraries for these formats
-([the comparison of the series](https://github.com/go-fast-docs/go-fast/blob/main/bench/speed-2026-12-25/REPORT.md), measured with v0.19.1, in gofast v0.15.0, on 2026-12-25; an earlier batch is in
+([the comparison of the series](https://github.com/go-fast-docs/go-fast/blob/main/bench/speed-2026-12-26/REPORT.md), measured with v0.19.2, in gofast v0.16.0, on 2026-12-26; an earlier batch is in
 [`bench/batch`](bench/batch/README.md)):
 
 | Batch | Workers | This library, text | This library, Markdown | Fastest other |
 |---|---|---|---|---|
-| 500 Word files | 1 | 0.70 s, 79 MB | 0.73 s, 79 MB | kreuzberg: 1.49 s, 201 MB |
-|  | 24 | 0.15 s, 176 MB | 0.16 s, 157 MB | kreuzberg: 0.38 s, 1,501 MB |
-| 500 Excel files | 1 | 1.68 s, 215 MB | 1.79 s, 223 MB | calamine: 8.24 s, 3,276 MB |
-|  | 24 | 0.29 s, 416 MB | 0.32 s, 454 MB | kreuzberg: 2.09 s, 6,172 MB |
-| 300 PowerPoint files | 1 | 0.60 s, 100 MB | 0.62 s, 95 MB | kreuzberg: 0.52 s, 117 MB |
-|  | 24 | 0.10 s, 636 MB | 0.10 s, 582 MB | kreuzberg: 0.11 s, 1,515 MB |
+| 500 Word files | 1 | 0.71 s, 63 MB | 0.72 s, 64 MB | kreuzberg: 1.49 s, 191 MB |
+|  | 24 | 0.15 s, 152 MB | 0.16 s, 153 MB | kreuzberg: 0.38 s, 1,497 MB |
+| 500 Excel files | 1 | 1.66 s, 216 MB | 1.75 s, 218 MB | kreuzberg: 8.20 s, 4,405 MB |
+|  | 24 | 0.30 s, 438 MB | 0.31 s, 446 MB | kreuzberg: 1.93 s, 5,864 MB |
+| 300 PowerPoint files | 1 | 0.59 s, 88 MB | 0.60 s, 92 MB | kreuzberg: 0.53 s, 111 MB |
+|  | 24 | 0.10 s, 567 MB | 0.10 s, 565 MB | kreuzberg: 0.11 s, 1,520 MB |
 
 The times are those of reading all the files, the memory is the peak of the process and all it starts.
 The other tools are to be compared with the text column.
@@ -93,15 +93,15 @@ The other tools are to be compared with the text column.
 The library leaves Go's garbage collector as it is set. A program that has
 memory to spare can make the collector run less often, with the `GOGC`
 environment variable or `debug.SetGCPercent`, and bound the heap with
-`debug.SetMemoryLimit`. The 2,600 files of both sets of [the comparison of the series](https://github.com/go-fast-docs/go-fast/blob/main/bench/speed-2026-12-25/REPORT.md) (1,279 MB), each read from disk and written as Markdown by one process (its wall time and peak memory, the median of 5 runs; measured with v0.19.1, in gofast v0.15.0, on 2026-12-25):
+`debug.SetMemoryLimit`. The 2,600 files of both sets of [the comparison of the series](https://github.com/go-fast-docs/go-fast/blob/main/bench/speed-2026-12-26/REPORT.md) (1,279 MB), each read from disk and written as Markdown by one process (its wall time and peak memory, the median of 5 runs; measured with v0.19.2, in gofast v0.16.0, on 2026-12-26):
 
 | `GOGC` | One worker | Peak | 24 workers | Peak |
 |---|---|---|---|---|
-| 100 (default) | 6.46 s | 221 MB | 0.77 s | 877 MB |
-| 200 | 6.13 s | 322 MB | 0.75 s | 1,499 MB |
-| 400 | 5.93 s | 568 MB | 0.73 s | 2,627 MB |
+| 100 (default) | 6.50 s | 201 MB | 0.76 s | 888 MB |
+| 200 | 6.08 s | 325 MB | 0.69 s | 1,474 MB |
+| 400 | 5.87 s | 442 MB | 0.69 s | 2,693 MB |
 
-`GOGC=400` saves 8% of the time with one worker and 5% with 24, for 2.6 and 3
+`GOGC=400` saves 10% of the time with one worker and 8% with 24, for 2.2 and 3.0
 times the memory.
 
 ## Using it
