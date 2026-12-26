@@ -283,12 +283,10 @@ func TestPackageIsSafeForConcurrentUse(t *testing.T) {
 			t.Fatal(err)
 		}
 		var wg sync.WaitGroup
-		for g := 0; g < 8; g++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+		for g := range 8 {
+			wg.Go(func() {
 				rng := rand.New(rand.NewSource(int64(g)))
-				for i := 0; i < 200; i++ {
+				for range 200 {
 					off := rng.Intn(len(want))
 					n := 1 + rng.Intn(min(len(want)-off, 20_000))
 					buf := make([]byte, n)
@@ -297,7 +295,7 @@ func TestPackageIsSafeForConcurrentUse(t *testing.T) {
 						return
 					}
 				}
-			}()
+			})
 		}
 		wg.Wait()
 	}

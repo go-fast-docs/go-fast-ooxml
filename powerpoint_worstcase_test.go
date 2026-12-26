@@ -71,7 +71,7 @@ func groupDepthMessage(n int) string {
 func TestPowerPointRepeatedMasterText(t *testing.T) {
 	var master strings.Builder
 	const texts, slides = 3000, 400
-	for i := 0; i < texts; i++ {
+	for i := range texts {
 		master.WriteString(box(100+i, float64(i%700), float64(i%500), 20, 10, "", dpara("", plain(fmt.Sprintf("m%d", i)))))
 	}
 	list := make([]ooxmltest.Slide, slides)
@@ -121,7 +121,7 @@ func TestPowerPointNumbersThatDoNotFit(t *testing.T) {
 			`<a:chOff x="0" y="0"/><a:chExt cx="1" cy="1"/></a:xfrm></p:grpSpPr>` + inside + `</p:grpSp>`
 	}
 	nested := box(3, 10, 10, 100, 40, "", dpara("", plain("scaled out of sight")))
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		nested = group(nested)
 	}
 	doc := powerpoint(t, deck(ooxmltest.Slide{Shapes: huge(2, "999999999999999", "-999999999999999", "999999999999999", "999999999999999", "far away") +
@@ -188,7 +188,7 @@ func TestPowerPointManyCommentsDeep(t *testing.T) {
 	var sb strings.Builder
 	const depth = 5000
 	sb.WriteString(`<p188:cmLst` + ooxmltest.PresNS + `>`)
-	for i := 0; i < depth; i++ {
+	for range depth {
 		sb.WriteString(`<p188:cm id="{A}" authorId="x"><p188:replyLst><p188:reply id="{B}" authorId="x">`)
 	}
 	sb.WriteString(`<p188:txBody><a:p><a:r><a:t>the innermost</a:t></a:r></a:p></p188:txBody>`)

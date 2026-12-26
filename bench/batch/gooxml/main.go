@@ -75,9 +75,7 @@ func main() {
 	res := make([]result, len(files))
 	var wg sync.WaitGroup
 	for k := range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := k; i < len(files); i += workers {
 				b, err := os.ReadFile(files[i])
 				if err != nil {
@@ -99,7 +97,7 @@ func main() {
 				}
 				res[i] = r
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	w, _ := os.Create(filepath.Join(out, "results.jsonl"))

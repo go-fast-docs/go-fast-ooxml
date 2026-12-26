@@ -24,7 +24,7 @@ import (
 func TestExcelWorstCaseStaircase(t *testing.T) {
 	var rows strings.Builder
 	const steps = 4000
-	for i := 0; i < steps; i++ {
+	for i := range steps {
 		// A step: one cell, two rows and two columns on from the last.
 		rows.WriteString(xlRow(2*i+1, xlNum(colName(2*i)+strconv.Itoa(2*i+1), "1")))
 	}
@@ -118,7 +118,7 @@ func TestExcelWorstCaseOverlappingTables(t *testing.T) {
 	var rows, parts strings.Builder
 	for r := 1; r <= 2000; r++ {
 		cells := make([]string, 0, 100)
-		for c := 0; c < 100; c++ {
+		for c := range 100 {
 			cells = append(cells, xlNum(colName(c)+strconv.Itoa(r), "1"))
 		}
 		rows.WriteString(xlRow(r, cells...))

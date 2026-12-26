@@ -18,7 +18,7 @@ import (
 // cellName names the cell at r, c of a table whose range starts at start
 // ("B2:F40"): "C3" for 1, 1.
 func cellName(start string, r, c int) string {
-	ref := strings.SplitN(start, ":", 2)[0]
+	ref, _, _ := strings.Cut(start, ":")
 	col, row := 0, 0
 	i := 0
 	for i < len(ref) && ref[i] >= 'A' && ref[i] <= 'Z' {
@@ -362,7 +362,7 @@ func choicesOf(formula string) string {
 	f := strings.TrimSpace(formula)
 	if len(f) >= 2 && f[0] == '"' && f[len(f)-1] == '"' && !strings.Contains(strings.ReplaceAll(f[1:len(f)-1], `""`, ""), `"`) {
 		var values []string
-		for _, v := range strings.Split(strings.ReplaceAll(f[1:len(f)-1], `""`, `"`), ",") {
+		for v := range strings.SplitSeq(strings.ReplaceAll(f[1:len(f)-1], `""`, `"`), ",") {
 			if v = strings.TrimSpace(v); v != "" {
 				values = append(values, v)
 			}

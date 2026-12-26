@@ -408,7 +408,7 @@ func spun(ctx context.Context, h hash.Hash, salt []byte, password string, rounds
 	h.Write(passwordBytes(password))
 	sum := h.Sum(nil)
 	var count [4]byte
-	for i := 0; i < rounds; i++ {
+	for i := range rounds {
 		if i&0xFFF == 0 && ctx.Err() != nil {
 			return nil, ctx.Err()
 		}

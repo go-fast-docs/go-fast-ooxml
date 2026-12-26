@@ -312,13 +312,11 @@ func Warm(files [][]byte, fn func(data []byte)) {
 	work := make(chan []byte)
 	var wg sync.WaitGroup
 	for range max(runtime.GOMAXPROCS(0)/3, 1) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for data := range work {
 				fn(data)
 			}
-		}()
+		})
 	}
 	for _, data := range files {
 		work <- data

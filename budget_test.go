@@ -121,7 +121,7 @@ func TestAllocationBudgets(t *testing.T) {
 		// was 248; a slide copies about 8 blocks, and on 2026-12-10 one
 		// more slide cost 7,600 bytes, at the default GOGC, where it cost
 		// 7,472 on v0.6.4 with only v0.6.5's fix of the decompressor's
-		// pool (77 allocations both). Andrew raised the budget from 7,500
+		// pool (77 allocations both). The budget was raised from 7,500
 		// to 7,650 for it (2026-12-10). Measured with the collector held
 		// off (uncollected), 7,600 whatever GOGC is (2026-12-11).
 		// go-fast-core v0.6.6 orders the fields of Block, Span and Part to

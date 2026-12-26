@@ -273,7 +273,7 @@ func (pg *page) pic(g *group, object string, icon bool) {
 		return
 	}
 	if pg.role == roleSlide {
-		pg.add(&sh, g, first, false)
+		pg.add(&sh, first, false)
 	}
 }
 
@@ -412,7 +412,7 @@ func (pg *page) look(sh *props, g *group, shape, member string, icon bool) {
 	}
 	first := len(pg.blocks)
 	if pg.picture(sh, g, p.Rel, p.Attribute, member, icon) && pg.role == roleSlide {
-		pg.add(sh, g, first, false)
+		pg.add(sh, first, false)
 	}
 }
 
@@ -519,7 +519,7 @@ func (pg *page) frame(g *group) {
 				if pg.role == roleNotes {
 					pg.blocks[at].Loc = gofastcore.Location{} // a printed page's places are not the slide's
 				}
-				pg.add(&sh, g, at, false)
+				pg.add(&sh, at, false)
 			}
 		case s.Is(ns.Chart, "chart"), s.Is(ns.ChartEx, "chart"):
 			pg.chart(&sh, g)

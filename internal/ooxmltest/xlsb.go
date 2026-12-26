@@ -54,7 +54,7 @@ func Rec(id int, fields ...[]byte) []byte {
 	return out
 }
 
-// U8, U16, U32, I32 and F64 write fields of a record.
+// U8 writes a field of a record, as U16, U32, I32 and F64 do.
 func U8(v byte) []byte    { return []byte{v} }
 func U16(v uint16) []byte { return binary.LittleEndian.AppendUint16(nil, v) }
 func U32(v uint32) []byte { return binary.LittleEndian.AppendUint32(nil, v) }

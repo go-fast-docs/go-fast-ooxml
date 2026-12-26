@@ -284,7 +284,7 @@ func listText(dst []byte, source string) ([]byte, clean.Counts) {
 	}
 	inner := strings.ReplaceAll(source[1:len(source)-1], `""`, `"`)
 	start := len(dst)
-	for _, value := range strings.Split(inner, ",") {
+	for value := range strings.SplitSeq(inner, ",") {
 		at := len(dst)
 		if at > start {
 			dst = append(dst, '\n')

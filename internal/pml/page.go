@@ -1078,7 +1078,7 @@ func (pg *page) place(sh *props, g *group) {
 }
 
 // add records a shape that has been read.
-func (pg *page) add(sh *props, g *group, first int, title bool) {
+func (pg *page) add(sh *props, first int, title bool) {
 	pg.shapes = append(pg.shapes, shape{box: sh.box, boxed: sh.boxed, first: first, end: len(pg.blocks), unit: pg.unit, title: title})
 	if pg.anchors && len(pg.blocks) > first {
 		pg.ids = append(pg.ids, idRange{id: sh.id, first: first, end: len(pg.blocks)})
@@ -1160,7 +1160,7 @@ func (pg *page) sp(g *group) {
 			// The page's own header and footer follow its notes.
 			pg.hfBlock[0] = append(pg.hfBlock[0], first, len(pg.blocks))
 		default:
-			pg.add(&sh, g, first, false)
+			pg.add(&sh, first, false)
 		}
 		return
 	case pg.role.paper():
@@ -1181,7 +1181,7 @@ func (pg *page) sp(g *group) {
 		return
 	}
 	if len(pg.blocks) > first {
-		pg.add(&sh, g, first, title)
+		pg.add(&sh, first, title)
 	}
 }
 

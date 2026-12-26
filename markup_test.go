@@ -112,7 +112,7 @@ func TestMarkupReadsTheSame(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, line := range strings.Split(string(b), "\n") {
+		for line := range strings.SplitSeq(string(b), "\n") {
 			quoted, ok := strings.CutPrefix(line, "[]byte(")
 			if !ok {
 				continue

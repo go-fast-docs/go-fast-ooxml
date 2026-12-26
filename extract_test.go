@@ -574,9 +574,7 @@ func TestCorpus(t *testing.T) {
 		}
 	}
 	for range runtime.GOMAXPROCS(0) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for f := range work {
 				data, err := os.ReadFile(f.AbsPath(t))
 				if err != nil {
@@ -586,7 +584,7 @@ func TestCorpus(t *testing.T) {
 				doc, err := extract(t, data, nil)
 				check(f, doc, err, time.Since(start))
 			}
-		}()
+		})
 	}
 	for _, f := range files {
 		work <- f

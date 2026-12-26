@@ -285,7 +285,7 @@ func inFile(conn string) bool {
 	if conn == "Data Model Connection" {
 		return true
 	}
-	for _, part := range strings.Split(conn, ";") {
+	for part := range strings.SplitSeq(conn, ";") {
 		key, value, _ := strings.Cut(part, "=")
 		if strings.EqualFold(clean.TrimSpace(key), "Data Source") {
 			switch clean.TrimSpace(value) {

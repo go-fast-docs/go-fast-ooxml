@@ -3203,7 +3203,7 @@ func (p *parser) choice(f *formData, v []byte) string {
 // paragraph for each of its lines, to the blocks that follow the
 // paragraph the shape is anchored in.
 func (p *parser) wordArt(v []byte) {
-	for _, line := range bytes.Split(bytes.ReplaceAll(v, []byte("\r\n"), []byte("\n")), []byte("\n")) {
+	for line := range bytes.SplitSeq(bytes.ReplaceAll(v, []byte("\r\n"), []byte("\n")), []byte("\n")) {
 		text, cleaned := p.clean(line, clean.Prose)
 		if text = clean.TrimSpace(text); text == "" {
 			p.r.cleaned.Add(cleaned) // nothing is left of it

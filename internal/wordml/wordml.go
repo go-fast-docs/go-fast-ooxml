@@ -63,7 +63,7 @@ const (
 	Custom = "customdocumentproperties"
 )
 
-// ErrBudget: the pictures decoded, and the parts written, came to more
+// ErrBudget says that the pictures decoded, and the parts written, came to more
 // than the budget allows.
 var ErrBudget = errors.New("wordml: the translation is larger than the decompressed size limit")
 
@@ -623,7 +623,7 @@ func (t *translator) start(s *xmlscan.Scanner, p *part) bool {
 			t.hlink(s, p)
 			return true
 		case "footnote", "endnote":
-			t.note(s, p, local)
+			t.note(p, local)
 			return true
 		case "hdr", "ftr":
 			t.furniture(s, p, local)
@@ -838,7 +838,7 @@ func (t *translator) hlink(s *xmlscan.Scanner, p *part) {
 // note starts the translation of a footnote or endnote written where it
 // is cited: a reference there, the note in its part; it opens a frame for
 // what the note holds.
-func (t *translator) note(s *xmlscan.Scanner, p *part, kind string) {
+func (t *translator) note(p *part, kind string) {
 	notes := &t.footnotes
 	partName, contentType := "word/footnotes.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"
 	if kind == "endnote" {

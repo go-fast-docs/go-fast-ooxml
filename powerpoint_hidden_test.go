@@ -195,7 +195,7 @@ func TestPowerPointHiddenTextOnTheMaster(t *testing.T) {
 	master := testMaster() + box(20, 36, 500, 300, 20, "", dpara("", plain("Confi\u202edential"), drun("", `<a:noFill/>`, " and no ink"))) +
 		box(21, 800, 10, 100, 20, "", dpara("", plain("Beside every slide")))
 	var slides []ooxmltest.Slide
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		slides = append(slides, ooxmltest.Slide{Shapes: box(2, 10, 10, 100, 40, "", dpara("", plain(fmt.Sprintf("Slide %d", i+1))))})
 	}
 	data := ooxmltest.Pptx(slides...).Master("", master, "", testTxStyles).Bytes()

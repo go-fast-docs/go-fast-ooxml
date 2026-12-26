@@ -15,6 +15,8 @@
 package chart
 
 import (
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -276,10 +278,8 @@ func (c *Chart) kind(k string) {
 	if k == "" {
 		return
 	}
-	for _, have := range c.Kinds {
-		if have == k {
-			return
-		}
+	if slices.Contains(c.Kinds, k) {
+		return
 	}
 	if len(c.Kinds) >= maxKinds {
 		c.Lost.Add(warn.CapChartAxes, 1)
@@ -320,7 +320,8 @@ func (r *reader) value(raw, code string) string {
 // points reads the points of a cache or a literal (c:strCache, c:numCache,
 // c:lvl, c:strLit, c:numLit; cx:lvl), whose Start token is current, into
 // one level. numeric says the values are numbers, to be formatted.
-func (r *reader) points(space xmlscan.Space, numeric bool, code string) []string {
+func (r *reader) points(space xmlscan.Space, numeric bool) []string {
+	code := "" // the format code of the points that state none
 	s := &r.s
 	count := -1
 	if v, ok := s.Attr(xmlscan.NoSpace, "ptCount"); ok {
@@ -468,7 +469,7 @@ func table(group []*series, hidden bool, cut *bool) Table {
 	rows = append(rows, head)
 	for i := 0; i < n; i++ {
 		row := make([]string, cols)
-		for l := 0; l < levels; l++ {
+		for l := range levels {
 			level := cats.levels[levels-1-l] // outermost first
 			if i < len(level) {
 				row[l] = level[i]
@@ -486,7 +487,7 @@ func table(group []*series, hidden bool, cut *bool) Table {
 		rows = append(rows, row)
 	}
 	refs := make([]string, cols)
-	for l := 0; l < levels; l++ {
+	for l := range levels {
 		refs[l] = cats.ref
 	}
 	c = levels
@@ -571,9 +572,7 @@ func (c *Chart) Blocks(budget *gofastcore.TextBudget, name string) (blocks []gof
 			return blocks, taken - int64(head), true
 		}
 		b := gofastcore.Block{Kind: gofastcore.KindTable, Table: &gofastcore.Table{Rows: rows, HeaderRows: 1, ColLocs: locs}, Attrs: make(map[string]string, len(attrs))}
-		for key, v := range attrs {
-			b.Attrs[key] = v
-		}
+		maps.Copy(b.Attrs, attrs)
 		if t.Filtered {
 			b.SetDisplayWhole(gofastcore.DisplayHidden)
 		}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -183,7 +184,7 @@ func TestRepeatedNumbers(t *testing.T) {
 	// Three times over the same 483 values, three of which (-1, 0 and 1)
 	// are also on every fifth row: each in every format, 3,864 pairs.
 	var values []float64
-	for i := 0; i < 1800; i++ {
+	for i := range 1800 {
 		switch i % 5 {
 		case 0:
 			values = append(values, float64(i%3)-1) // -1, 0 and 1
@@ -226,9 +227,7 @@ func TestRepeatedNumbers(t *testing.T) {
 			cells, unseen, dates := map[cellAt]string{}, map[cellAt]bool{}, map[cellAt]bool{}
 			for i := range parts {
 				cs, us := sheetCells(t, &parts[i])
-				for at, text := range cs {
-					cells[at] = text
-				}
+				maps.Copy(cells, cs)
 				for at := range us {
 					unseen[at] = true
 				}

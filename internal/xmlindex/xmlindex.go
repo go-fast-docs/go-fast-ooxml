@@ -725,8 +725,8 @@ func (s *scope) lookup(prefix string) string {
 
 // split resolves a qualified name.
 func (s *scope) split(qname string, element bool) (uri, local string) {
-	if i := strings.IndexByte(qname, ':'); i >= 0 {
-		return s.lookup(qname[:i]), qname[i+1:]
+	if before, after, ok := strings.Cut(qname, ":"); ok {
+		return s.lookup(before), after
 	}
 	if element {
 		return s.lookup(""), qname

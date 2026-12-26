@@ -417,7 +417,7 @@ func TestXlsbDamaged(t *testing.T) {
 func TestXlsbLimitsAndBands(t *testing.T) {
 	var xml strings.Builder
 	var bin [][]byte
-	for r := 0; r < 300; r++ {
+	for r := range 300 {
 		xml.WriteString(xlRow(r+1, xlStr("A"+strconv.Itoa(r+1), "row "+strconv.Itoa(r)), xlNum("B"+strconv.Itoa(r+1), strconv.Itoa(r*3))))
 		bin = append(bin, Row(int32(r), 0, 300), Cell(XCellSt, 0, 0, WStr("row "+strconv.Itoa(r))), Cell(XCellRk, 1, 0, U32(uint32(r*3)<<2|2)))
 	}

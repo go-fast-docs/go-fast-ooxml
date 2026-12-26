@@ -13,6 +13,8 @@
 package outside
 
 import (
+	"slices"
+
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
@@ -86,12 +88,7 @@ const shortStretch = 16
 func (p *Places) isHeld(id string) bool {
 	stretch := p.log[p.held.from:p.held.to]
 	if len(stretch) <= shortStretch {
-		for _, h := range stretch {
-			if h == id {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(stretch, id)
 	}
 	if !p.setOK || p.setFor != p.held {
 		if p.set == nil {

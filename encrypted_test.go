@@ -486,10 +486,8 @@ func TestEncryptedFileThroughTheHandle(t *testing.T) {
 			t.Errorf("%+v: warnings %v", how, said)
 		}
 		var wg sync.WaitGroup
-		for g := 0; g < 6; g++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+		for g := range 6 {
+			wg.Go(func() {
 				n := 0
 				for part, err := range f.Parts(context.Background()) {
 					if err != nil || asJSON(t, part) != asJSON(t, want.Parts[n]) {
@@ -507,7 +505,7 @@ func TestEncryptedFileThroughTheHandle(t *testing.T) {
 					bands = append(bands, band)
 				}
 				sameCells(t, fmt.Sprintf("sheet %d of the encrypted file in bands", g+1), cellsOf(t, bands...), cellsOf(t, want.Parts[g]))
-			}()
+			})
 		}
 		wg.Wait()
 	}

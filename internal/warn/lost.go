@@ -1,6 +1,7 @@
 package warn
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -595,10 +596,8 @@ func (l *Names) keep(name string) {
 	if len(l.first) >= shown {
 		return
 	}
-	for _, f := range l.first {
-		if f == name {
-			return
-		}
+	if slices.Contains(l.first, name) {
+		return
 	}
 	l.first = append(l.first, name)
 }

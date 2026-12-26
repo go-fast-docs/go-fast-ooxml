@@ -161,8 +161,8 @@ func inlineXML(b []byte) ([]byte, bool) {
 			return nil, false
 		}
 		decl := rest[:end]
-		if i := bytes.Index(decl, []byte("encoding")); i >= 0 {
-			enc := strings.ToLower(strings.Trim(strings.TrimLeft(string(decl[i+8:]), " ="), `"' `))
+		if _, after, ok := bytes.Cut(decl, []byte("encoding")); ok {
+			enc := strings.ToLower(strings.Trim(strings.TrimLeft(string(after), " ="), `"' `))
 			if !strings.HasPrefix(enc, "utf-8") && !strings.HasPrefix(enc, "utf8") {
 				return nil, false
 			}

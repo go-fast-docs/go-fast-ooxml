@@ -7,6 +7,7 @@ package pml
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -503,9 +504,7 @@ func (d *Deck) readUnused() {
 				if name != "" {
 					attrs[gofastcore.AttrName] = name
 				}
-				for k, v := range b.Attrs {
-					attrs[k] = v
-				}
+				maps.Copy(attrs, b.Attrs)
 				b.Attrs = attrs
 			}
 			d.unused = append(d.unused, b)

@@ -154,7 +154,7 @@ type reader struct {
 	unread            map[string]int         // content of kinds that are not read
 }
 
-// Extract reads the Word document whose main part is named main into doc:
+// extract reads the Word document whose main part is named main into doc:
 // it appends one body part, and puts the warnings about the document and
 // the files it embeds on doc. It returns what the document holds of
 // kinds that are not read, by kind, for input.unread_content, and its
@@ -164,13 +164,10 @@ type reader struct {
 //
 // It does not return an error for a damaged or over-budget document: what
 // could be read is in the part, and warnings say what could not.
-func Extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcore.Options, doc *gofastcore.Document) (unread map[string]int, active Active, damaged []string) {
-	return extract(ctx, pkg, main, opts, doc, 0, nil, nil)
-}
-
-// extract is Extract, with the page count the document's extended
-// properties give (0 for none), which the pages of Word's last layout must
-// agree with to be given (Location.Page).
+//
+// pages is the page count the document's extended properties give (0 for
+// none), which the pages of Word's last layout must agree with to be given
+// (Location.Page).
 func extract(ctx context.Context, pkg *opc.Package, main string, opts *gofastcore.Options, doc *gofastcore.Document, pages int, marks *picture.Marks, drawings *metafile.Remarks) (unread map[string]int, active Active, damaged []string) {
 	r := &reader{drawn: dml.Palette{Map: dml.DefaultMap},
 		ctx: ctx, pkg: pkg, main: main, opts: opts, doc: doc, text: gofastcore.TextBudgetFrom(ctx),

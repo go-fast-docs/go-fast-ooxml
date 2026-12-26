@@ -62,7 +62,7 @@ var DefaultMap = ColorMap{slotLt1, slotDk1, slotLt2, slotDk2, slotAccent1, slotA
 // say stays as in DefaultMap.
 func ReadColorMap(s *xmlscan.Scanner) ColorMap {
 	m := DefaultMap
-	for i := 0; i < mapped; i++ {
+	for i := range mapped {
 		v, ok := s.Attr(xmlscan.NoSpace, slotNames[i])
 		if !ok {
 			continue

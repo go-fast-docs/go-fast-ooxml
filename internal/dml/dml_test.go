@@ -201,7 +201,7 @@ func TestGeometry(t *testing.T) {
 	// Numbers too large to be a place give none, and do not overflow.
 	huge := xfrm("", 1e9, 1e9, 1e9, 1e9, `<a:chOff x="0" y="0"/><a:chExt cx="1" cy="1"/>`)
 	m := child.Local()
-	for i := 0; i < 400; i++ {
+	for range 400 {
 		m = m.Then(huge.Children())
 	}
 	if _, _, ok := m.Bounds(60, 20); ok {
@@ -420,7 +420,7 @@ func TestTextAllocations(t *testing.T) {
 	pal := palette()
 	var body strings.Builder
 	body.WriteString(`<p:txBody xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="` + nsDraw + `"><a:bodyPr/><a:lstStyle/>`)
-	for i := 0; i < 200; i++ {
+	for range 200 {
 		body.WriteString(`<a:p><a:pPr lvl="1"/><a:r><a:rPr lang="en-US" dirty="0"/><a:t>A paragraph of ordinary text, </a:t></a:r><a:r><a:rPr lang="en-US" b="1"/><a:t>in two runs.</a:t></a:r></a:p>`)
 	}
 	body.WriteString(`</p:txBody>`)
