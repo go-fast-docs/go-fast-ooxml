@@ -128,7 +128,7 @@ func EncryptStreams(pkg []byte, password string, how Encryption) (info, encrypte
 		h.Write(salt)
 		h.Write(pw)
 		sum := h.Sum(nil)
-		for i := 0; i < rounds; i++ {
+		for i := range rounds {
 			var n [4]byte
 			le.PutUint32(n[:], uint32(i))
 			h.Reset()

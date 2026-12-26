@@ -164,9 +164,7 @@ func TestFlatOPCReadsAsItsPackage(t *testing.T) {
 	// document that meets the limit would be cut at another place.
 	opts := &gofastcore.Options{Workers: 1, Limits: gofastcore.Limits{MaxTextBytes: 256 << 20}}
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for path := range next {
 				data, err := os.ReadFile(path)
 				if err != nil || len(data) > 64<<20 {
@@ -193,7 +191,7 @@ func TestFlatOPCReadsAsItsPackage(t *testing.T) {
 				}
 				mu.Unlock()
 			}
-		}()
+		})
 	}
 	for _, p := range paths {
 		next <- p

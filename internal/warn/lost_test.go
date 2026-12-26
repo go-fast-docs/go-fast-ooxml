@@ -11,7 +11,7 @@ import (
 
 // Every bound has a message, which names the bound's number and a unit.
 func TestEveryCapHasAMessage(t *testing.T) {
-	for c := Cap(0); c < numCaps; c++ {
+	for c := range numCaps {
 		info := caps[c]
 		if info.what == "" || info.one == "" || info.many == "" {
 			t.Errorf("cap %d has no message", c)
@@ -63,13 +63,11 @@ func TestLostConcurrently(t *testing.T) {
 	var l Lost
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 1000 {
 				l.Add(CapChartSeries, 1)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if n := l.Count(CapChartSeries); n != 8000 {

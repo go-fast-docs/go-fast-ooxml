@@ -82,13 +82,13 @@ type Prop struct {
 
 // Warnings returns what the bounds left out as limit.exceeded warnings,
 // one per bound.
-func (r *Result) Warnings() []gofastcore.Warning {
+func (res *Result) Warnings() []gofastcore.Warning {
 	var l warn.Lost
-	l.AddCut(warn.CapPropertyValue, r.ValuesCut, r.ValueBytes)
-	l.AddCut(warn.CapPropertyName, r.NamesCut, r.NameBytes)
-	l.Add(warn.CapCustomProps, r.CustomPast)
+	l.AddCut(warn.CapPropertyValue, res.ValuesCut, res.ValueBytes)
+	l.AddCut(warn.CapPropertyName, res.NamesCut, res.NameBytes)
+	l.Add(warn.CapCustomProps, res.CustomPast)
 	w := l.Warnings()
-	for _, d := range r.Dates {
+	for _, d := range res.Dates {
 		w = append(w, gofastcore.Warning{Code: gofastcore.WarnInputRepaired, Severity: gofastcore.SeverityInfo,
 			Message: fmt.Sprintf("%s is not a date that can be read; it is kept as written in Metadata.Extra[%q]", d.What, d.Key)})
 	}

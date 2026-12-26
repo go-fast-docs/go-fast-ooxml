@@ -884,7 +884,7 @@ func (sh *sheet) readSSValidation() {
 		return
 	}
 	v := choiceList{arrow: arrow}
-	for _, r := range strings.Split(ranges, ",") {
+	for r := range strings.SplitSeq(ranges, ",") {
 		if sh.listRanges >= maxChoiceRanges {
 			sh.lost.Add(warn.CapChoiceRanges, 1)
 			break

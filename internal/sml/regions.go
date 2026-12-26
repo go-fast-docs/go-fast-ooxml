@@ -238,7 +238,7 @@ func (b *builder) find(g group, at *rect, declared int32) bool {
 		r = *at
 	} else {
 		r = rect{r0: cells[g.index(0)].row, r1: cells[g.index(n-1)].row, c0: maxCols, c1: -1}
-		for i := 0; i < n; i++ {
+		for i := range n {
 			c := cells[g.index(i)].col
 			r.c0, r.c1 = min(r.c0, c), max(r.c1, c)
 		}
@@ -421,7 +421,7 @@ func (b *builder) table(p *plan, declared []declaredTable) {
 		id = int32(len(b.rects))
 	}
 	var marks hiddenMarks
-	for next := 0; next < n; next++ {
+	for next := range n {
 		i := g.index(next)
 		c := &cells[i]
 		if c.row > part.r1 {

@@ -276,7 +276,7 @@ func TestExcelSparseRegions(t *testing.T) {
 	rows.Reset()
 	for i := 1; i <= 30; i++ {
 		var cells []string
-		for j := 0; j < 10; j++ {
+		for j := range 10 {
 			cells = append(cells, xlNum(colName(j)+strconv.Itoa(i), "1"))
 		}
 		rows.WriteString(xlRow(i, cells...))
@@ -327,7 +327,7 @@ func TestExcelHiddenSheetsRowsAndColumns(t *testing.T) {
 				attrs = ` ht="0" customHeight="1"`
 			}
 			fmt.Fprintf(&sb, `<row r="%d"%s>`, r, attrs)
-			for c := 0; c < 5; c++ {
+			for c := range 5 {
 				sb.WriteString(xlStr(colName(c)+strconv.Itoa(r), colName(c)+strconv.Itoa(r)))
 			}
 			sb.WriteString(`</row>`)

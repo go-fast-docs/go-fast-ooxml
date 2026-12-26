@@ -73,8 +73,8 @@ func SpreadsheetML2003(data []byte) (xmlData []byte, ok bool) {
 	target := map[string]string{}
 	for _, r := range rels.Rel {
 		t := r.Target
-		if strings.HasPrefix(t, "/") {
-			t = strings.TrimPrefix(t, "/")
+		if after, ok0 := strings.CutPrefix(t, "/"); ok0 {
+			t = after
 		} else {
 			t = path.Join("xl", t)
 		}

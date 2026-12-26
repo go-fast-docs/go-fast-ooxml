@@ -61,7 +61,7 @@ func CompareBlocks(t testing.TB, got, want *gofastcore.Document, opts CompareOpt
 		if opts.Display && g.Display != w.Display {
 			t.Errorf("part %d: display %q, want %q", w.Number, g.Display, w.Display)
 		}
-		gl, wl := describeAll(g.Blocks, w.Blocks, opts, false), describeAll(w.Blocks, w.Blocks, opts, true)
+		gl, wl := describeAll(g.Blocks, w.Blocks, opts), describeAll(w.Blocks, w.Blocks, opts)
 		for j := 0; j < len(gl) || j < len(wl); j++ {
 			var a, b string
 			if j < len(gl) {
@@ -87,7 +87,7 @@ func orNone(s string) string {
 
 // describeAll writes each block on one line. reference is the expected
 // content: where it leaves a label out, the label is left out of both.
-func describeAll(blocks, reference []gofastcore.Block, opts CompareOptions, isReference bool) []string {
+func describeAll(blocks, reference []gofastcore.Block, opts CompareOptions) []string {
 	var ref []gofastcore.Block
 	for _, b := range reference {
 		if opts.Furniture || !b.Kind.Furniture() {

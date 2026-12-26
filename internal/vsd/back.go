@@ -11,7 +11,6 @@ import (
 	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
-	"github.com/go-fast-docs/go-fast-ooxml/internal/unit"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
@@ -112,7 +111,7 @@ func (d *drawing) back(ctx context.Context, index int) *backPage {
 
 // background appends what the page's background pages put on it: the
 // one behind it, then the one behind that, in turn.
-func (pg *page) background(blocks []gofastcore.Block, ref *pageRef, part *gofastcore.Part, res *unit.Result) []gofastcore.Block {
+func (pg *page) background(blocks []gofastcore.Block, ref *pageRef) []gofastcore.Block {
 	d := pg.d
 	seen := map[int64]bool{ref.id: true}
 	for b, hops := ref.backPage, 0; b >= 0; hops++ {

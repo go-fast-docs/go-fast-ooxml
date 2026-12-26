@@ -79,8 +79,8 @@ func (g grid) shown(flipH, flipV bool, quarters int) string {
 	for range quarters {
 		turned := make([][]byte, len(rows[0]))
 		for x := range turned {
-			for y := len(rows) - 1; y >= 0; y-- {
-				turned[x] = append(turned[x], rows[y][x])
+			for _, row := range slices.Backward(rows) {
+				turned[x] = append(turned[x], row[x])
 			}
 		}
 		rows = turned

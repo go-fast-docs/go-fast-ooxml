@@ -814,9 +814,7 @@ func (f *File) pass(ctx context.Context, selected []int, window int, document bo
 	var next atomic.Int64
 	var wg sync.WaitGroup
 	for w := 0; w < min(workers, n); w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -841,7 +839,7 @@ func (f *File) pass(ctx context.Context, selected []int, window int, document bo
 				}
 				close(ready[k])
 			}
-		}()
+		})
 	}
 	finish := func() {
 		close(stop)

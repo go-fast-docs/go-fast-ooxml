@@ -346,16 +346,16 @@ func (r *reader) dim() dim {
 		}
 		switch {
 		case s.Is(ns.Chart, "strCache"), s.Is(ns.Chart, "strLit"):
-			d.levels = append(d.levels[:0], r.points(ns.Chart, false, ""))
+			d.levels = append(d.levels[:0], r.points(ns.Chart, false))
 		case s.Is(ns.Chart, "numCache"), s.Is(ns.Chart, "numLit"):
-			d.levels = append(d.levels[:0], r.points(ns.Chart, true, ""))
+			d.levels = append(d.levels[:0], r.points(ns.Chart, true))
 		case s.Is(ns.Chart, "multiLvlStrCache"):
 			d.levels = d.levels[:0]
 			md := s.Depth()
 			for s.Next() != xmlscan.EOF && s.Depth() >= md {
 				if s.Kind() == xmlscan.Start && s.Is(ns.Chart, "lvl") {
 					if len(d.levels) < maxLevels {
-						d.levels = append(d.levels, r.points(ns.Chart, false, ""))
+						d.levels = append(d.levels, r.points(ns.Chart, false))
 					} else {
 						r.lost.Add(warn.CapChartLevels, 1)
 						r.skip()
@@ -427,7 +427,7 @@ func (r *reader) newer(c *Chart) []series {
 					}
 					if s.Kind() == xmlscan.Start && s.Is(ns.ChartEx, "lvl") {
 						if len(levels) < maxLevels {
-							levels = append(levels, r.points(ns.ChartEx, numeric, ""))
+							levels = append(levels, r.points(ns.ChartEx, numeric))
 						} else {
 							r.lost.Add(warn.CapChartLevels, 1)
 							r.skip()

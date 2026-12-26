@@ -3,6 +3,7 @@ package xlsb
 import (
 	"encoding/binary"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -823,11 +824,9 @@ func (p *parser) list() {
 		p.bad = true
 		return
 	}
-	for _, c := range cols {
-		if c == "" {
-			p.bad = true
-			return
-		}
+	if slices.Contains(cols, "") {
+		p.bad = true
+		return
 	}
 	p.push(name + tableSpec(rows, cols, flags&0x80 != 0, flags&0x100 != 0))
 }

@@ -470,10 +470,8 @@ func TestFileIsSafeForConcurrentUse(t *testing.T) {
 			t.Fatal(err)
 		}
 		var wg sync.WaitGroup
-		for g := 0; g < 12; g++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+		for g := range 12 {
+			wg.Go(func() {
 				switch g % 3 {
 				case 0:
 					for n := 1; n <= f.NumParts(); n++ {
@@ -499,7 +497,7 @@ func TestFileIsSafeForConcurrentUse(t *testing.T) {
 						t.Errorf("%s: Document from goroutine %d differs (%v)", s.name, g, err)
 					}
 				}
-			}()
+			})
 		}
 		wg.Wait()
 	}
@@ -515,7 +513,7 @@ func TestPartsMemoryDoesNotGrowWithTheDocument(t *testing.T) {
 		slides := make([]ooxmltest.Slide, n)
 		for i := range slides {
 			var paras []string
-			for k := 0; k < 40; k++ {
+			for k := range 40 {
 				paras = append(paras, dpara("", plain(fmt.Sprintf("slide %d, paragraph %d: %s", i+1, k, strings.Repeat("some words of text ", 12)))))
 			}
 			slides[i].Shapes = ooxmltest.Shape(2, ph("title", -1), "", ooxmltest.TextBody(dpara("", plain(fmt.Sprintf("Slide %d", i+1))))) + box(3, 10, 100, 600, 400, "", paras...)

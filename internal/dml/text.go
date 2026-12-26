@@ -2,6 +2,7 @@ package dml
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -306,7 +307,7 @@ func (l *ActionLines) Add(action []byte, target string) (cleaned clean.Counts) {
 	act, cleaned := clean.StringCounts(action, clean.Prose)
 	verb, query, _ := strings.Cut(act, "?")
 	param := func(key string) string {
-		for _, kv := range strings.Split(query, "&") {
+		for kv := range strings.SplitSeq(query, "&") {
 			if v, ok := strings.CutPrefix(kv, key+"="); ok {
 				return v
 			}
@@ -338,10 +339,8 @@ func (l *ActionLines) Add(action []byte, target string) (cleaned clean.Counts) {
 	if line == "" {
 		return clean.Counts{}
 	}
-	for _, had := range *l {
-		if had == line {
-			return clean.Counts{} // given and counted already
-		}
+	if slices.Contains(*l, line) {
+		return clean.Counts{} // given and counted already
 	}
 	*l = append(*l, line)
 	return cleaned

@@ -3,6 +3,7 @@ package sml
 import (
 	"bytes"
 	"context"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1056,7 +1057,7 @@ func (sh *sheet) order() {
 		kept = append(kept, sh.cells[i])
 	}
 	sh.cells = kept
-	sort.Slice(sh.hiddenRows, func(i, j int) bool { return sh.hiddenRows[i] < sh.hiddenRows[j] })
+	slices.Sort(sh.hiddenRows)
 	rows := sh.hiddenRows[:0]
 	for i, r := range sh.hiddenRows {
 		if i == 0 || r != sh.hiddenRows[i-1] {

@@ -122,9 +122,7 @@ func TestSpreadsheetMLReadsAsXlsx(t *testing.T) {
 	ctx := context.Background()
 	opts := &gofastcore.Options{Workers: 1}
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for path := range next {
 				data, err := os.ReadFile(path)
 				if err != nil || len(data) > 16<<20 {
@@ -168,7 +166,7 @@ func TestSpreadsheetMLReadsAsXlsx(t *testing.T) {
 				}
 				mu.Unlock()
 			}
-		}()
+		})
 	}
 	for _, p := range paths {
 		next <- p

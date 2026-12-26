@@ -368,7 +368,7 @@ func TestSoak(t *testing.T) {
 			}
 		}
 		if hidden != 0 {
-			for _, r := range strings.Split(hidden.String(), "+") {
+			for r := range strings.SplitSeq(hidden.String(), "+") {
 				reasons[r] = true
 			}
 		}
@@ -380,13 +380,11 @@ func TestSoak(t *testing.T) {
 		}
 	}
 	for range max(2, runtime.GOMAXPROCS(0)/3) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for path := range next {
 				one(path)
 			}
-		}()
+		})
 	}
 	for _, p := range paths {
 		next <- p

@@ -66,7 +66,7 @@ func (pg *page) chart(sh *props, g *group) {
 		s.Abort(warn.ErrText)
 	}
 	if len(pg.blocks) > at {
-		pg.add(sh, g, at, false)
+		pg.add(sh, at, false)
 	}
 }
 
@@ -126,7 +126,7 @@ func (pg *page) diagram(sh *props, g *group) {
 		s.Abort(warn.ErrText)
 	}
 	if len(pg.blocks) > at {
-		pg.add(sh, g, at, false)
+		pg.add(sh, at, false)
 	}
 }
 

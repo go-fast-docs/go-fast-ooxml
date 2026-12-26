@@ -894,7 +894,7 @@ func TestPowerPointLimitsAreTheSameForAnyWorkers(t *testing.T) {
 	var slides []ooxmltest.Slide
 	for i := 1; i <= 40; i++ {
 		var rows []string
-		for r := 0; r < 5; r++ {
+		for r := range 5 {
 			rows = append(rows, trow(tc(fmt.Sprintf("slide %d row %d", i, r)), tc(strings.Repeat("x", 40*i))))
 		}
 		slides = append(slides, ooxmltest.Slide{Shapes: box(2, 10, 10, 300, 40, "", dpara("", plain(strings.Repeat("word ", 30*i)))) +

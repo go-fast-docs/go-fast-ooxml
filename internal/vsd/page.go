@@ -3,6 +3,7 @@ package vsd
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -137,7 +138,7 @@ func (pg *page) read(ctx context.Context, index int, ref *pageRef) *unit.Result 
 			blocks = pg.prompt(blocks, ref)
 		} else {
 			own := len(blocks)
-			blocks = pg.background(blocks, ref, part, res)
+			blocks = pg.background(blocks, ref)
 			blocks = pg.comments(blocks, ref.id, own)
 		}
 		part.Blocks = blocks
@@ -468,12 +469,8 @@ func (v view) namedRows(sec secID) []row {
 			continue
 		}
 		merged := row{name: r.name, ix: r.ix, cells: make(map[string]string, len(r.cells)+len(m.cells))}
-		for k, x := range r.cells {
-			merged.cells[k] = x
-		}
-		for k, x := range m.cells {
-			merged.cells[k] = x
-		}
+		maps.Copy(merged.cells, r.cells)
+		maps.Copy(merged.cells, m.cells)
 		out = append(out, merged)
 	}
 	if own != nil {
@@ -541,7 +538,7 @@ func (pg *page) hidden(v view) bool {
 		return false
 	}
 	found, shown := false, false
-	for _, f := range strings.Split(member, ";") {
+	for f := range strings.SplitSeq(member, ";") {
 		ix, err := strconv.Atoi(clean.TrimSpace(f))
 		if err != nil {
 			continue
