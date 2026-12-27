@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.21.0 (2026-12-27)
+
+- **The licence is the Apache License 2.0**, where it was MIT. Commercial use, changes and forks are free as before, and nothing you build with it has to be opened. New are a grant of patent rights, credits in `NOTICE` that stay with every copy, a note in files that somebody changed, and the plain statement that the licence gives no right to the go-fast name and logo ([TRADEMARKS.md](https://github.com/go-fast-docs/go-fast/blob/main/TRADEMARKS.md)). Releases up to v0.20.0 stay under MIT.
+- **On go-fast-core v0.19.0** (was v0.18.0), under the same licence. The code is the same.
+
 ## v0.20.0 (2026-12-27)
 
 - **A paragraph in Word's built-in style Caption is a `caption`**, where it was a `paragraph`. The text, and the Markdown written of it, are the same; in HTML it is `<p class="caption">`. In a list, a table cell, a header or a note it is what it was, and so is an equation. The four word-processing libraries change together, by the one table of style names in go-fast-core (`KindOfStyle`).
