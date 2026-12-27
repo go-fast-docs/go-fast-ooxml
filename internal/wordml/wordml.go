@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package wordml translates a WordprocessingML 2003 document (Word 2003's
 // "XML Document", root w:wordDocument) into the parts of the .docx it
 // corresponds to, so that the Word reader reads it as it reads any other.

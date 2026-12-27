@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package ooxmltest is the test harness of go-fast-ooxml: an in-memory
 // builder for Office Open XML packages, scorers, oracle wrappers, the corpus
 // manifest and the checks every extracted document must pass.

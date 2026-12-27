@@ -1,4 +1,7 @@
 #!/bin/bash
+# Copyright 2025-2026 Andrew O'Shei
+# SPDX-License-Identifier: Apache-2.0
+#
 # Run tools over a file list, each run measured by measure.py (wall time,
 # CPU time, peak resident memory of the process tree).
 #

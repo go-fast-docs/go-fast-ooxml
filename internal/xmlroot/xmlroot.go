@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package xmlroot says which of the Office formats saved as one XML file
 // an input is, by its root element: Flat OPC (a Word, Excel or PowerPoint
 // package written as XML), WordprocessingML 2003 or SpreadsheetML 2003.

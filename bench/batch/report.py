@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Andrew O'Shei
+# SPDX-License-Identifier: Apache-2.0
+
 """Summarise the runs of run_all.sh.
 
     python -I report.py RESULTS [RESULTS...]

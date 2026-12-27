@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package formula moves the references of a spreadsheet formula.
 //
 // Excel stores a formula that a range of cells share once, in the first

@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package dml reads DrawingML, the part of Office Open XML that Word,
 // Excel and PowerPoint share for what is drawn: colours and fills, where
 // a shape lies, and the text inside shapes.

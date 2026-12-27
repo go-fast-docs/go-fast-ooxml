@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Andrew O'Shei
+# SPDX-License-Identifier: Apache-2.0
+
 """Measure one comparison tool on one file, in a process of its own.
 
 Usage: one.py <tool> <file>

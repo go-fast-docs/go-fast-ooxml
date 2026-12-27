@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package ns numbers the XML namespaces and names the relationship types of
 // Office Open XML, in both forms a file may use: Transitional, which Office
 // writes by default, and ISO Strict.

@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Andrew O'Shei
+# SPDX-License-Identifier: Apache-2.0
+
 """Fetch Word, Excel and PowerPoint files found by cc_find.py out of Common
 Crawl's WARC files.
 

@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package media reads what a document carries besides its text: pictures
 // and embedded files. Word, Excel, PowerPoint and Visio packages hold both
 // the same way.

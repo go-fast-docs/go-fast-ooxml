@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package crypt opens password-protected Office Open XML files. Such a
 // file is a compound file with two streams: EncryptionInfo, which says
 // how the package was encrypted, and EncryptedPackage, which is the

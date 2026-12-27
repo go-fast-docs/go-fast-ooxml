@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package outside counts what input.external_reference counts: the places
 // in a document that refer outside it. As in every go-fast library, each
 // picture, object, field or action that refers outside the document is

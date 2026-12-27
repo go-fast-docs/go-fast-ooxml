@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package chart reads a chart part: the classic charts of DrawingML (c:)
 // and the kinds Office added in 2016 (cx:), as Word, Excel and PowerPoint
 // all store them.

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2025-2026 Andrew O'Shei
+# SPDX-License-Identifier: Apache-2.0
+
 """Compare this library with the tools people use today, on the same files.
 
   ../bench-env/.venv-ooxml/bin/python bench/compare.py            # measure, then write

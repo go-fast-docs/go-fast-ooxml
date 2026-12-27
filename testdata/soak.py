@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2025-2026 Andrew O'Shei
+# SPDX-License-Identifier: Apache-2.0
+
 """Fetch the soak set: the Office files in other projects' test suites.
 
   python3 testdata/soak.py            # fetch into testdata/corpus/soak

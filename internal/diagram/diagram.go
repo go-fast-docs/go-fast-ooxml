@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package diagram reads a SmartArt diagram: the text of its data model, in
 // the order and nesting the model declares, and, where the file carries
 // the drawing Office made of it, where each piece of text is drawn and

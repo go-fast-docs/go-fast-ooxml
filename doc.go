@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package gofastooxml extracts Word, Excel, PowerPoint and Visio files
 // (Office Open XML: .docx, .xlsx, .pptx, .vsdx and their macro and template
 // variants, Visio's stencils, Excel's binary workbooks, .xlsb, any of these

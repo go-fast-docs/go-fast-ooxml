@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package unit is what the readers of the four formats have in common
 // when a document is read a part at a time: a Word document's one body,
 // a workbook's sheets, a presentation's slides, a drawing's pages.

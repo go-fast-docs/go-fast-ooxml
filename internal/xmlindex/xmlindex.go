@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package xmlindex finds where the elements of an XML file are, to a
 // depth the caller chooses, without reading what is in the elements it
 // does not go into: those are skipped over, by where their markup begins
