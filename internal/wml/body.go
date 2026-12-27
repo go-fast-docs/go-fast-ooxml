@@ -2592,7 +2592,7 @@ const attrAttribute = "attribute"
 
 // isAttrNote reports whether b is a note of type attribute: text of an
 // attribute of an element, which carries the display reasons the file
-// declares for that element (go-fast-core's README, note types), or the
+// declares for that element (go-fast-core's documentation, note types), or the
 // text drawn in a picture, which carries those of the picture.
 func isAttrNote(b *gofastcore.Block) bool {
 	typ := b.Attrs[gofastcore.AttrNoteType]

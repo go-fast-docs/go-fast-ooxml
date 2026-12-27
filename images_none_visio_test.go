@@ -9,7 +9,7 @@ import (
 )
 
 // TestImagesNoneVisio: with ImagesNone a Visio picture gives no image
-// block, as the README says of it, and the page still says it holds only
+// block, as docs/pictures.md says of it, and the page still says it holds only
 // a picture. The reader reads no alternative text of a shape (an image
 // block of a drawing has no text), so there is no note to keep. Before,
 // the Visio reader gave the image block whatever Options.Images said.

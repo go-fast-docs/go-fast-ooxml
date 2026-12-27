@@ -12,7 +12,7 @@ import (
 // With Options.ImagesNone there are no image blocks, and a picture's
 // alternative text, text its author wrote, is kept as a note of type
 // attribute where the image block would stand, with the format's own
-// name for the text in Attrs["attribute"] (go-fast-core's README, The
+// name for the text in Attrs["attribute"] (go-fast-core's documentation, The
 // model: note types, and Options). The tests below read each document
 // with pictures and with none and hold the two against each other.
 

@@ -594,7 +594,7 @@ func TestPictureNames(t *testing.T) {
 }
 
 // TestPictureAsShownElsewhere: a picture that a sheet turns is not turned
-// in the data, as the README says: no file tried has one.
+// in the data, as docs/pictures.md says: no file tried has one.
 func TestPictureAsShownElsewhere(t *testing.T) {
 	pkg := ooxmltest.Xlsx(ooxmltest.Sheet{Name: "S", Data: xlRow(1, xlStr("A1", "cell")), Extra: `<drawing r:id="rId1"/>`})
 	pkg.Rel(firstSheet, relBase+"drawing", "../drawings/drawing1.xml")

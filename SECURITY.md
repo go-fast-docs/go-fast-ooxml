@@ -19,7 +19,7 @@ Any of the following is a bug to report, whatever the file:
 - a result that is neither a valid document nor one of the shared errors;
 - output that differs with the number of workers;
 - text the file declares hidden or drawn with no ink that comes out without
-  that reason, where the README lists the declaration for the format.
+  that reason, where [the documentation](docs/display.md) lists the declaration for the format.
 
 ## What a file cannot do
 
@@ -30,7 +30,7 @@ Any of the following is a bug to report, whatever the file:
 | **Use XML against the reader** | The XML reader is go-fast-core's `xmlscan`. A document type declaration is passed over and nothing it declares is read, so no entity is expanded but the five of XML and nothing external is fetched or included; a reference to an entity it declares is kept as written. A part with one that declares anything (an internal subset) is read again from its start, the declaration then a token passed over, and the document says so with `input.repaired`. Nesting is bounded at 512 elements. An Office file saved as XML (Flat OPC, WordprocessingML and SpreadsheetML 2003) is indexed by where its elements begin and end, the parts of the file not gone into skipped unread; each part is then read as a part of an archive is, so malformed XML in one does not reach the others |
 | **Crash the caller** | No panic on any input: every index, length and count taken from a file is checked, and every list a file can lengthen has a bound |
 | **Write what it likes into the output** | Text is valid UTF-8 with control characters removed. Names taken from the file (parts, sheets, authors, error messages) are cleaned and cut to a length before they appear in a warning or a field |
-| **Lose what it declares about display** | Text a file declares hidden or drawn with no ink, in the ways the README lists, keeps that reason. Nothing is judged from appearance, so text can be out of sight with no reason; see below |
+| **Lose what it declares about display** | Text a file declares hidden or drawn with no ink, in the ways [the documentation](docs/display.md) lists, keeps that reason. Nothing is judged from appearance, so text can be out of sight with no reason; see below |
 | **Be read two ways unnoticed** | An archive that names a member twice, or whose directory cannot be read so that its members are found by their own headers, says so (`input.ambiguous`, `input.repaired`) |
 
 ## Limits
@@ -134,7 +134,7 @@ strangers they allow more than most services want to spend:
   default is 256 MiB, some ten times the text of a workbook of two
   million cells, and 8 times the size of the file, so that a large file is
   read whole. A service that reads files from strangers sets it itself: a
-  document may take 16 times the limit in memory (go-fast-core's README,
+  document may take 16 times the limit in memory (go-fast-core's documentation,
   "How much text a file may become"). One that expects documents of a few
   megabytes can set it far lower and lose nothing.
 - **Memory.** A document is held in memory whole by `Extract`. `File.Parts`
@@ -162,8 +162,7 @@ regions). The caller can leave such text out (`RenderOptions.ExcludeDisplay`).
 Nothing is judged from appearance: not colour against the background, not
 size, not position, not what covers what. **A block with no reason says
 nothing about whether a reader can see it, or whether it is harmful.**
-Threat detection is outside this library; the README's *What the file
-declares* section lists, per format, exactly what is reported. Characters
+Threat detection is outside this library; [What the file declares](docs/display.md) lists, per format, exactly what is reported. Characters
 that display as nothing are kept in the text as they are, for whatever
 checks the caller runs.
 

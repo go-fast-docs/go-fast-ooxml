@@ -17,8 +17,8 @@
 // the file declares them to be. Everything the file holds is extracted;
 // where the file declares text not shown (hidden formatting, a hidden
 // sheet, row, column, slide or shape) or drawn with no ink, the block says
-// so (gofastcore.Display). Nothing is judged from appearance; see the
-// README.
+// so (gofastcore.Display). Nothing is judged from appearance; see
+// docs/display.md.
 //
 // Extract and ExtractFile return a whole document. Open returns a File,
 // which reads a part when it is asked for, so that a caller which handles
@@ -28,7 +28,7 @@
 //
 // A file encrypted with a password is opened with Options.Password, and
 // one whose key is also encrypted for a certificate with the certificate's
-// private key in Options.Keys; see the README for what is and is not
+// private key in Options.Keys; see docs/encrypted.md for what is and is not
 // read.
 //
 // Files are taken to come from people who are not trusted. Nothing in a

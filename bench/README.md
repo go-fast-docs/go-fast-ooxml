@@ -33,7 +33,7 @@ test whose tool is missing skips itself.
 
 | File | Produced by | Content |
 |---|---|---|
-| `comparison.json`, `comparison.md` | `python bench/compare.py` | This library against the tools in use today, on the large files and the corpus, each measured as a process. The table in the top-level README is written by the same run |
+| `comparison.json`, `comparison.md` | `python bench/compare.py` | This library against the tools in use today, on the large files and the corpus, each measured as a process. The table in [docs/speed.md](../docs/speed.md) is written by the same run |
 | `soak.json` | `go test -run TestSoak -soak-record .` | What became of each of 6,703 files: how many were read, what the rest were, how many archives whose directory cannot be read were read by their members' headers, which warnings and display reasons occur |
 | `accuracy.json` | `go test -run TestBaselineAccuracy -update .` | How well each tool recovers the known text of each fixture: precision, recall, F1 and word order, scored by the same code that scores this library |
 | `baseline.json`, `baseline.md` | `python bench/run_baseline.py` | Speed and peak memory of each tool on the large generated files and on the corpus, and how many corpus files each could not read |
@@ -55,7 +55,7 @@ python3 testdata/soak.py                                           # soak set, a
 ../bench-env/.venv-ooxml/bin/python testdata/gen/gen.py --large    # fixtures and large files
 go test -run TestBaselineAccuracy -update .
 ../bench-env/.venv-ooxml/bin/python bench/run_baseline.py          # several minutes
-../bench-env/.venv-ooxml/bin/python bench/compare.py               # several minutes; rewrites the README's table
+../bench-env/.venv-ooxml/bin/python bench/compare.py               # several minutes; rewrites the table of docs/speed.md
 go test -run TestSoak -v -soak-record .                            # under a minute
 go test -run Budgets -v -speed .                                   # allocation budgets and speed targets
 ```

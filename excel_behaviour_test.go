@@ -799,7 +799,7 @@ func TestExcelDamagedSheet(t *testing.T) {
 }
 
 // A region is one table however large: go-fast is not a chunker, and
-// nothing is cut into pieces by size (core README, Series conventions).
+// nothing is cut into pieces by size (core's documentation, Series conventions).
 // What bounds it, Extractor.MaxCells or the limit on text, cuts it off
 // with limit.exceeded; nothing continues.
 func TestExcelVeryLargeRegionIsOneTable(t *testing.T) {
