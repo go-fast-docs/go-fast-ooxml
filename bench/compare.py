@@ -13,9 +13,9 @@ from the working tree, its time counting the whole process from start to
 exit. Peak memory is the peak resident size of the process for all.
 
 Writes bench/comparison.json (the numbers), bench/comparison.md (the
-tables), and the part of README.md between the comparison markers, which
+tables), and the part of docs/speed.md between the comparison markers, which
 is the summary table of comparison.md. A test (TestReadmeComparison) fails
-if the README's table is not the one generated.
+if the table there is not the one generated.
 """
 import concurrent.futures
 import json
@@ -139,7 +139,7 @@ def seconds(s):
 
 
 def summary(report):
-    """The table that goes into the README: the large files."""
+    """The table that goes into docs/speed.md: the large files."""
     large = report["large"]
     described = {
         "large.docx": "`large.docx`: 1.5 million words",
@@ -212,14 +212,14 @@ def write(report):
             lines.append(f"| {label} | {s['files']} | 0 | {failed} | | | | |")
     with open(os.path.join(BENCH, "comparison.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
-    readme = os.path.join(ROOT, "README.md")
-    with open(readme, encoding="utf-8") as f:
+    speed = os.path.join(ROOT, "docs", "speed.md")
+    with open(speed, encoding="utf-8") as f:
         text = f.read()
     if BEGIN not in text or END not in text:
-        sys.exit("README.md has no comparison markers")
+        sys.exit("docs/speed.md has no comparison markers")
     head, rest = text.split(BEGIN, 1)
     _, tail = rest.split(END, 1)
-    with open(readme, "w", encoding="utf-8") as f:
+    with open(speed, "w", encoding="utf-8") as f:
         f.write(head + BEGIN + "\n" + "\n".join(table) + "\n" + END + tail)
 
 

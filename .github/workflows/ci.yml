@@ -17,7 +17,7 @@ jobs:
   # on the same code. gofmt and vet are steps of the test job and are
   # skipped with it, which is right: such a change touches no Go file.
   # The dependencies and wording jobs always run. Anything else runs
-  # everything, and so does a change of README.md or bench/comparison.md,
+  # everything, and so does a change of docs/speed.md or bench/comparison.md,
   # which a test reads here (see the script).
   changes:
     runs-on: ubuntu-latest

@@ -10,9 +10,9 @@
 # Anything that is not known to be a document is code, and so is a change
 # whose files cannot be listed: when in doubt, everything runs.
 #
-# Unlike the other libraries of the series, README.md and
+# Unlike the other libraries of the series, docs/speed.md and
 # bench/comparison.md are code here, and so is bench/accuracy.json: tests
-# read them (docs_test.go holds the README's comparison table to
+# read them (docs_test.go holds the comparison table of docs/speed.md to
 # bench/comparison.md, fixtures_test.go reads bench/accuracy.json), so a
 # change of one of them runs the tests.
 set -uo pipefail
@@ -27,7 +27,7 @@ if ! files=$(git diff --name-only "$base" "$head" 2>/dev/null) || [ -z "$files" 
 fi
 while IFS= read -r f; do
 	case $f in
-	README.md | bench/comparison.md)
+	docs/speed.md | bench/comparison.md)
 		echo true
 		exit 0
 		;;

@@ -433,7 +433,7 @@ const (
 // AltNote returns what is kept of a picture with Options.ImagesNone: its
 // alternative text, text its author wrote, as a note of type attribute
 // with the format's own name for the text in Attrs["attribute"] (one of
-// the names above), as go-fast-core's README has it (The model, note
+// the names above), as go-fast-core's documentation has it (The model, note
 // types; Options). The caller puts it where the image block would stand,
 // with the location the image block would have and the display reasons
 // the image block would carry (a picture declared hidden, one in hidden
@@ -441,7 +441,7 @@ const (
 // Nothing else of the picture is carried over: not where it links to,
 // its name or its size. As every attribute note it has no display reason
 // of its own and carries those the file declares for its element
-// (go-fast-core's README, note types): it stands for the picture, and
+// (go-fast-core's documentation, note types): it stands for the picture, and
 // says of it what the image block would say.
 func AltNote(alt, attribute string) gofastcore.Block {
 	return gofastcore.Block{Kind: gofastcore.KindNote, Text: alt,

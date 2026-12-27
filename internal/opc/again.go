@@ -32,7 +32,7 @@ import (
 // go-fast-core's opc reports those of the parts it reads itself.
 //
 // Every other part is read as before, by the same reading: Markup would
-// read some of them otherwise (go-fast-core's README, XML scanner, "A
+// read some of them otherwise (go-fast-core's documentation, XML scanner, "A
 // document type declaration that declares anything").
 
 // reading is the closer Scan, ScanPart and ScanChunks return: the part,
