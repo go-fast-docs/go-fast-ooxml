@@ -15,6 +15,7 @@ const (
 	roleTitle
 	roleSubtitle
 	roleQuote
+	roleCaption
 	roleCode
 )
 
@@ -241,6 +242,8 @@ func classify(name string, outline int8) (role, int8) {
 		return roleSubtitle, outline
 	case k.Kind == gofastcore.KindQuote:
 		return roleQuote, outline
+	case k.Kind == gofastcore.KindCaption:
+		return roleCaption, outline
 	case k.Kind == gofastcore.KindCode:
 		return roleCode, outline
 	case k.Kind == gofastcore.KindHeading && outline < 0 && k.Level >= 1 && k.Level <= 9:

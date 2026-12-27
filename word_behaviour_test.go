@@ -130,6 +130,8 @@ const wordStyles = `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"
 	`<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/></w:style>` +
 	`<w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/></w:style>` +
 	`<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/></w:style>` +
+	`<w:style w:type="paragraph" w:styleId="Beschriftung"><w:name w:val="caption"/><w:basedOn w:val="Normal"/></w:style>` +
+	`<w:style w:type="paragraph" w:styleId="Source"><w:name w:val="Source"/><w:basedOn w:val="Beschriftung"/></w:style>` +
 	`<w:style w:type="paragraph" w:styleId="Code"><w:name w:val="HTML Preformatted"/></w:style>` +
 	`<w:style w:type="paragraph" w:styleId="LoopA"><w:name w:val="Loop A"/><w:basedOn w:val="LoopB"/></w:style>` +
 	`<w:style w:type="paragraph" w:styleId="LoopB"><w:name w:val="Loop B"/><w:basedOn w:val="LoopA"/></w:style>` +
@@ -145,6 +147,7 @@ func TestWordHeadingsAndStyles(t *testing.T) {
 		`<w:p><w:pPr><w:outlineLvl w:val="2"/></w:pPr>` + run(text("Level set on the paragraph")) + `</w:p>` +
 		`<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:outlineLvl w:val="9"/></w:pPr>` + run(text("Body text despite the style")) + `</w:p>` +
 		ooxmltest.StyledPara("Quote", "To be, or not to be.") +
+		ooxmltest.StyledPara("Beschriftung", "Figure 1: Visitors") + ooxmltest.StyledPara("Source", "Based on it") +
 		ooxmltest.StyledPara("Code", "  if x {") + ooxmltest.StyledPara("Code", "\treturn") + ooxmltest.StyledPara("Code", "  }") +
 		ooxmltest.StyledPara("LoopA", "A style that inherits from itself") +
 		ooxmltest.StyledPara("Missing", "An unknown style") +
@@ -163,6 +166,8 @@ func TestWordHeadingsAndStyles(t *testing.T) {
 		`heading[3] "Level set on the paragraph"`,
 		`paragraph "Body text despite the style"`,
 		`quote[1] "To be, or not to be."`,
+		`caption "Figure 1: Visitors"`,
+		`caption "Based on it"`,
 		"code \"  if x {\\n\\treturn\\n  }\"",
 		`paragraph "A style that inherits from itself"`,
 		`paragraph "An unknown style"`,
@@ -1048,17 +1053,20 @@ func TestWordFieldCodes(t *testing.T) {
 
 // An equation is written in UnicodeMath, the linear form Word shows. A
 // paragraph that is a display equation and nothing else is a formula
-// block; an equation in a sentence stays in the sentence.
+// block, in the caption style too; an equation in a sentence stays in the
+// sentence.
 func TestWordEquations(t *testing.T) {
 	m := func(x string) string { return `<m:r><m:t>` + x + `</m:t></m:r>` }
 	frac := `<m:f><m:num>` + m("-b±") + `<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e><m:sSup><m:e>` + m("b") + `</m:e><m:sup>` + m("2") +
 		`</m:sup></m:sSup>` + m("-4ac") + `</m:e></m:rad></m:num><m:den>` + m("2a") + `</m:den></m:f>`
 	body := `<w:p><m:oMathPara><m:oMath>` + m("x=") + frac + `</m:oMath></m:oMathPara></w:p>` +
-		para(run(text("The area is "))+`<m:oMath>`+m("π")+`<m:sSup><m:e>`+m("r")+`</m:e><m:sup>`+m("2")+`</m:sup></m:sSup></m:oMath>`+run(text(".")))
-	doc := word(t, ooxmltest.Docx(body), nil)
+		para(run(text("The area is "))+`<m:oMath>`+m("π")+`<m:sSup><m:e>`+m("r")+`</m:e><m:sup>`+m("2")+`</m:sup></m:sSup></m:oMath>`+run(text("."))) +
+		`<w:p><w:pPr><w:pStyle w:val="Beschriftung"/></w:pPr><m:oMathPara><m:oMath>` + m("y=1") + `</m:oMath></m:oMathPara></w:p>`
+	doc := word(t, ooxmltest.Docx(body).WithStyles(wordStyles), nil)
 	expectBlocks(t, doc,
 		`formula "x=(-b±√(b^2-4ac))/(2a)" notation=unicodemath`,
 		`paragraph "The area is πr^2."`,
+		`formula "y=1" notation=unicodemath`,
 	)
 }
 

@@ -45,6 +45,7 @@ read, and the peaks above are then the whole of it.
 | `-rounded` | Numbers of a workbook's cells and of charts as the document shows them, rounded by their formats, and not with every digit they are stored with; `Options.Rounded`. Off by default |
 | `-unused-masters` | In a presentation, also read the layouts and masters no slide uses, into the stored part as `master` (see [PowerPoint](powerpoint.md)); `Options.UnusedMasters`. Off by default |
 | `-exclude-display`, `-exclude-display=hidden` | In Markdown, HTML and text, leave out text the file declares not shown or drawn with no ink: all of it (also `=true`, `=all`), or what has the reasons named (`hidden`, `no_ink`, joined by `,` or `+`); `=false` or `=` leaves nothing out. JSON always has everything |
+| `-exclude-notes[=kinds]` | in Markdown, HTML and text, leave out notes: comments, text that tracked changes removed, speaker's notes and the rest, or only the kinds named (`=comment,deletion`); JSON always has everything |
 | `-furniture`, `-part-markers` | In Markdown, HTML and text: include running headers and footers; put a line before each part saying which it is |
 | `-loc-markers` | In Markdown, HTML and text, put a line before each block saying where it is in the source (its part, then page, box, cell range, member, byte offset and length, characters, anchor), as the JSON's `loc` gives them; in HTML these are data attributes of the block's element |
 | `-fragment` | In HTML, write one `<article>` to put into another page, not a page of its own |

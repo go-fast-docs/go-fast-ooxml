@@ -66,6 +66,7 @@
   table of style names (`KindOfStyle`), the same for .docx, .doc, .rtf
   and OpenDocument: Title and Subtitle are headings of level 1 and 2
   (`Attrs["style"]` `title`, `subtitle`), Heading 1 to 9 headings,
-  Quote, Intense Quote, Quotations and Block Text quotes, Preformatted
+  Quote, Intense Quote, Quotations and Block Text quotes, Caption a
+  caption, Preformatted
   Text, HTML Preformatted, Plain Text, Source Code, Code and Macro Text
   code. A style's own outline level says more than its name.

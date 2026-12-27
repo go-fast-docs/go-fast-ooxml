@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.20.0 (2026-12-27)
+
+- **A paragraph in Word's built-in style Caption is a `caption`**, where it was a `paragraph`. The text, and the Markdown written of it, are the same; in HTML it is `<p class="caption">`. In a list, a table cell, a header or a note it is what it was, and so is an equation. The four word-processing libraries change together, by the one table of style names in go-fast-core (`KindOfStyle`).
+  - New cases in `TestWordHeadingsAndStyles`; they failed before the change.
+- **Text that a tracked change removed is struck out in Markdown** (`~~March~~`), where it stood as an ordinary paragraph; HTML had it in `<del>` already.
+- **`-exclude-notes[=kinds]`** (`RenderOptions.ExcludeNotes`, `ExcludeNoteKinds`) leaves notes out of Markdown, HTML and text: comments, deleted text, speaker's notes, or only the kinds named, as in `-exclude-notes=comment,deletion`.
+- **On go-fast-core v0.18.0** (was v0.16.0).
+
 ## v0.19.4 (2026-12-27)
 
 - **`TestFlatOPCWorstCase` and `TestSpreadsheetMLWorstCase` no longer fail on a busy machine.** They compare two times, and measure up to ten times before they fail; the bound is the same.
