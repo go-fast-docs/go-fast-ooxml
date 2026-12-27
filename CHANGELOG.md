@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.19.4 (2026-12-27)
+
+- **`TestFlatOPCWorstCase` and `TestSpreadsheetMLWorstCase` no longer fail on a busy machine.** They compare two times, and measure up to ten times before they fail; the bound is the same.
+- **Comments and names say what is so now.** Comments that named phases of the work, tests that no longer exist or people are corrected, and parameters, results and functions nothing used are gone.
+- **The code is written as Go 1.26 has it.** `go fix` was run over it (`min` and `max`, ranges over numbers and the like). Nothing it gives changes.
+- **The workflow that fuzzes is named Weekly.** It was still named Nightly, and has run once a week since 2026-12-24.
+- **Code this library had a copy of comes from go-fast-core.** The tables of a sheet (`grid`), the parts of formulas that .xlsb and .xls files share (`formula`), the counting and wording of what was left out (`loss`), equations' parentheses (`mathtext`), the words and characters of fields (`fieldcode`), the reader that keeps a read's error (`input`), and the command's `-timeout` and held output. What the library gives is the same.
+- **Office 2003 XML spreadsheets: the font of a part of a cell is read.** A run in a symbol font (`html:Face="Symbol"`) in a cell of another font gives its characters (`•` for `·`), and a run in an ordinary font in a cell whose font is a symbol font is no longer translated into Greek letters or signs.
+  - New cases in `TestSpreadsheetMLValues`; they failed before the change. The test that holds .xlsx files to the same workbooks as 2003 XML now writes the fonts of runs, and all 1,774 comparable workbooks agree.
+- **On go-fast-core v0.16.0** (was v0.15.3), which counts a reference to white space outside the root element of an XML file (`&#32;`) as text outside it.
+- **The README is short, and what it said in detail is in `docs`**, in a file for each subject: the command, the library, how each kind of file maps, the warnings, the limits, speed. The detailed text is what it was, but for its references to other sections, which are links now.
+
 ## v0.19.3 (2026-12-26)
 
 - Built on go-fast-core v0.15.3: a compound file whose container of short streams ends inside its last 64-byte sector is read; an encrypted document or an embedded object of this kind was not (go-fast-core #194). The output for the 2,600 files of the series' comparison is the same.
