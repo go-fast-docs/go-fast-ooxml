@@ -1144,8 +1144,9 @@ func (p *parser) paragraph(emit func(gofastcore.Block)) {
 	// off) is counted as its note was given.
 	p.endSimple(depth)
 	b, ok := p.block(&pp)
-	// A paragraph that is a display equation and nothing else is one.
-	if ok && b.Kind == gofastcore.KindParagraph && len(p.para.display) > 0 && b.Marker == "" &&
+	// A paragraph that is a display equation and nothing else is one, in
+	// the caption style too: Word users number equations with it.
+	if ok && (b.Kind == gofastcore.KindParagraph || b.Kind == gofastcore.KindCaption) && len(p.para.display) > 0 && b.Marker == "" &&
 		b.Text == string(clean.TrimSpaceBytes(p.para.display)) {
 		b.Kind = gofastcore.KindFormula
 		if b.Attrs == nil {
@@ -1453,6 +1454,8 @@ func (p *parser) block(pp *paraProps) (gofastcore.Block, bool) {
 		}
 	case kind == roleQuote:
 		b.Kind, b.Level = gofastcore.KindQuote, 1
+	case kind == roleCaption:
+		b.Kind = gofastcore.KindCaption
 	case p.para.verbatim:
 		b.Kind = gofastcore.KindCode
 	}
