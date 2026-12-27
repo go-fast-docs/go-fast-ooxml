@@ -13,6 +13,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/fieldcode"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/symbol"
@@ -457,7 +458,7 @@ func cutCode(f *field) {
 // windows-1252 character of three; and the code of a field written in
 // one piece (w:fldSimple) is an attribute, read whole.
 func (p *parser) fieldNote(code []byte, cut bool) {
-	text, n, over := warn.CleanBounded(code, clean.Prose, maxFieldCode)
+	text, n, over := loss.CleanBounded(code, clean.Prose, maxFieldCode)
 	p.r.cleaned.Add(n)
 	if over > 0 && !cut {
 		p.r.lost.Add(warn.CapFieldCode, 1)
@@ -633,7 +634,7 @@ func (p *parser) clean(b []byte, flags clean.Flags) (string, clean.Counts) {
 // paraCleaned returns what cleaning counted in the text of the paragraph
 // being read.
 func (p *parser) paraCleaned() clean.Counts {
-	n := warn.Since(p.para.bt, p.para.built)
+	n := loss.Since(p.para.bt, p.para.built)
 	n.Add(p.para.cleaned)
 	return n
 }
@@ -1030,7 +1031,7 @@ func (p *parser) paragraph(emit func(gofastcore.Block)) {
 	// one's state is put back when this one is done.
 	outer, outerHref, outerDepth, outerRun, outerGuide := p.para, p.href, p.hrefDepth, p.cur, p.guide
 	p.para = paraState{bt: p.builder()}
-	p.para.built = warn.Built(p.para.bt)
+	p.para.built = loss.Built(p.para.bt)
 	p.href, p.hrefDepth, p.cur, p.guide = "", 0, 0, nil
 	p.format(&pp)
 	depth := s.Depth()
@@ -1362,7 +1363,7 @@ func (p *parser) linkTarget() string {
 		}
 	}
 	if anchor, ok := s.Attr(ns.Word, "anchor"); ok && len(anchor) > 0 {
-		return "#" + p.r.lost.Address(string(anchor))
+		return "#" + p.r.lost.Address(warn.CapAddress, string(anchor))
 	}
 	return ""
 }
@@ -1800,7 +1801,7 @@ func (p *parser) fieldLink(code []byte, typ string) string {
 		case strings.HasPrefix(f, `\`):
 			// another switch, with or without a value
 		case strings.HasPrefix(f, `"`):
-			target := p.r.lost.Address(strings.Trim(f, `"`))
+			target := p.r.lost.Address(warn.CapAddress, strings.Trim(f, `"`))
 			if target == "" {
 				continue
 			}
@@ -2092,7 +2093,7 @@ func (p *parser) deletion() {
 	// The deleted text is built apart, by a builder of its own.
 	para, built, cleaned := p.para.bt, p.para.built, p.para.cleaned
 	p.para.bt = p.builder()
-	p.para.built, p.para.cleaned = warn.Built(p.para.bt), clean.Counts{}
+	p.para.built, p.para.cleaned = loss.Built(p.para.bt), clean.Counts{}
 	p.para.bt.Flags = clean.Ligatures
 	depth := s.Depth()
 	for {
@@ -2256,7 +2257,7 @@ func (p *parser) drawing(deleted bool) {
 				unseen = true
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "name"); ok {
-				name, nameOver = clean.Name(string(v)), warn.Over(string(v))
+				name, nameOver = clean.Name(string(v)), loss.Over(string(v))
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "descr"); ok && len(v) > 0 {
 				alt, altCleaned = p.clean(v, clean.Prose)
@@ -2387,7 +2388,7 @@ func (p *parser) drawing(deleted bool) {
 				line, lineUnseen = true, len(hid) > 0
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "href"); ok && own == "" && media.Links(p.r.opts) {
-				own = p.r.lost.Address(string(v))
+				own = p.r.lost.Address(warn.CapAddress, string(v))
 			}
 		case s.Is(ns.Word, "txbxContent"):
 			// A text box: its paragraphs follow the one it hangs on.
@@ -2706,7 +2707,7 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 	// out, whole, the table is given with the rows before it, and the
 	// reading ends there. A grid far larger than its cells is written as
 	// text below, and is charged for no more than a grid that is not.
-	fit := warn.RowFit{Budget: p.r.text, Sparse: 4096}
+	fit := loss.RowFit{Budget: p.r.text, Sparse: 4096}
 	cut := false
 	end := int64(-1) // where the last row kept ends, for a table that is cut
 	depth := s.Depth()
@@ -2795,7 +2796,7 @@ func (p *parser) table(emit func(gofastcore.Block)) {
 	if p.cell == nil {
 		// In no cell of a table around this one: its rows are given. One
 		// in a cell is that cell's text, and is counted with its row.
-		p.r.cleaned.Add(warn.Less(p.rowCleaned, outerRows))
+		p.r.cleaned.Add(loss.Less(p.rowCleaned, outerRows))
 		p.rowCleaned = outerRows
 	}
 
@@ -3073,7 +3074,7 @@ func (p *parser) formFieldData(f *formData) {
 		switch string(s.Local()) {
 		case "name":
 			if v, ok := s.Attr(ns.Word, "val"); ok && f.name == "" {
-				f.name = p.r.lost.Name(string(v))
+				f.name = p.r.lost.Name(warn.CapName, string(v))
 			}
 		case "ddList":
 			f.list, f.result, f.initial = true, -1, -1
@@ -3109,7 +3110,7 @@ func (p *parser) formFieldData(f *formData) {
 			f.checked = !ok || isOn(v)
 		case "entryMacro", "exitMacro":
 			if v, ok := s.Attr(ns.Word, "val"); ok && len(v) > 0 {
-				name := p.r.lost.Name(string(v))
+				name := p.r.lost.Name(warn.CapName, string(v))
 				if s.Local()[1] == 'n' {
 					f.entryMacro = name
 				} else {
@@ -3151,11 +3152,11 @@ func (p *parser) sdtProps() {
 		switch string(s.Local()) {
 		case "alias":
 			if v, ok := s.Attr(ns.Word, "val"); ok {
-				f.name = p.r.lost.Name(string(v))
+				f.name = p.r.lost.Name(warn.CapName, string(v))
 			}
 		case "tag":
 			if v, ok := s.Attr(ns.Word, "val"); ok {
-				tag = p.r.lost.Name(string(v))
+				tag = p.r.lost.Name(warn.CapName, string(v))
 			}
 		case "listItem":
 			v, ok := s.Attr(ns.Word, "displayText")

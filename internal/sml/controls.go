@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/grid"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
@@ -61,7 +62,7 @@ func (sh *sheet) readControls(s *xmlscan.Scanner) {
 				continue
 			}
 			name, _ := s.Attr(xmlscan.NoSpace, "name")
-			sh.controls = append(sh.controls, control{name: sh.lost.Name(string(name)), props: target})
+			sh.controls = append(sh.controls, control{name: sh.lost.Name(warn.CapName, string(name)), props: target})
 			cur = &sh.controls[len(sh.controls)-1]
 		case cur != nil && s.Is(ns.Sheet, "from"):
 			from = s.Depth()
@@ -93,8 +94,8 @@ func (sh *sheet) alternateControls(s *xmlscan.Scanner) {
 // controlBlocks returns the blocks of the sheet's controls: the state of a
 // ticked check box or option button, the entries of a list or combo box
 // whose range is on this sheet. The sheet's cells are read and in order.
-func (sh *sheet) controlBlocks() []placed {
-	var out []placed
+func (sh *sheet) controlBlocks() []grid.Placed {
+	var out []grid.Placed
 	for _, c := range sh.controls {
 		var kind, checked, rng string
 		sh.load(c.props, func(s *xmlscan.Scanner) {
@@ -135,14 +136,14 @@ func (sh *sheet) controlBlocks() []placed {
 		if c.name != "" {
 			b.Attrs[gofastcore.AttrField] = c.name
 		}
-		if !sh.room.Take(gofastcore.BlockCost + len(b.Text)) {
-			if sh.cut == "" {
-				sh.cut = gofastcore.TextLimitMessage("")
+		if !sh.g.Room.Take(gofastcore.BlockCost + len(b.Text)) {
+			if sh.g.Cut == "" {
+				sh.g.Cut = gofastcore.TextLimitMessage("")
 			}
 			break
 		}
-		b.Loc.Range = cellName(c.row, c.col)
-		out = append(out, placed{row: c.row, col: c.col, block: b})
+		b.Loc.Range = grid.CellName(c.row, c.col)
+		out = append(out, grid.Placed{Row: c.row, Col: c.col, Block: b})
 	}
 	return out
 }
@@ -162,16 +163,16 @@ func (sh *sheet) entries(ref string) []string {
 		return nil
 	}
 	var out []string
-	for i := range sh.cells {
-		c := &sh.cells[i]
-		if c.row < r.r0 || c.row > r.r1 || c.col < r.c0 || c.col > r.c1 || c.text == "" {
+	for i := range sh.g.Cells {
+		c := &sh.g.Cells[i]
+		if c.Row < r.R0 || c.Row > r.R1 || c.Col < r.C0 || c.Col > r.C1 || c.Text == "" {
 			continue
 		}
 		if len(out) >= warn.MaxChoices {
 			sh.lost.Add(warn.CapChoices, 1)
 			continue
 		}
-		out = append(out, clean.Label(c.text))
+		out = append(out, clean.Label(c.Text))
 	}
 	return out
 }

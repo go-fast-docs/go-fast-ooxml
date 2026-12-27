@@ -90,9 +90,9 @@ func (sh *sheet) pageBlocks(kind gofastcore.Kind) []gofastcore.Block {
 		if t.kind != kind {
 			continue
 		}
-		if !sh.room.Take(gofastcore.BlockCost + len(t.text)) {
-			if sh.cut == "" {
-				sh.cut = gofastcore.TextLimitMessage("")
+		if !sh.g.Room.Take(gofastcore.BlockCost + len(t.text)) {
+			if sh.g.Cut == "" {
+				sh.g.Cut = gofastcore.TextLimitMessage("")
 			}
 			break
 		}

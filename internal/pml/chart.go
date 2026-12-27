@@ -52,7 +52,7 @@ func (pg *page) chart(sh *props, g *group) {
 	pg.charts = append(pg.charts, c.Rels...)
 	pg.place(sh, g)
 	at := len(pg.blocks)
-	pg.lost.NameOver(sh.nameOver) // the chart takes the shape's name
+	pg.lost.NameOver(warn.CapName, sh.nameOver) // the chart takes the shape's name
 	blocks, taken, cut := c.Blocks(pg.text.Budget, sh.name)
 	pg.text.Cleaned.Add(c.Cleaned)
 	pg.text.Taken += taken

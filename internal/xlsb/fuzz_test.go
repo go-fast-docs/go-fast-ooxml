@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/go-fast-docs/go-fast-core/formula"
 )
 
 // FuzzRecords reads arbitrary bytes as the records of a part: it ends,
@@ -36,10 +38,10 @@ func FuzzRecords(f *testing.F) {
 // length, valid UTF-8, or nothing.
 func FuzzFormula(f *testing.F) {
 	book := &Book{Names: []string{"Rate", "_xlnm.Print_Area"}, Sheets: []string{"A", "My sheet"},
-		Links: []Link{{Kind: LinkSelf}, {Kind: LinkOther}, {Kind: LinkSame},
-			{Kind: LinkBook, Book: 1, Sheets: []string{"B", "C d"}, Names: []ExternName{{"N", 0}, {"M", 2}, {"L", 5}}},
-			{Kind: LinkAddin, Names: []ExternName{{"F", 0}}}},
-		XTI:    []XTI{{0, 0, 1}, {1, 0, 0}, {2, 0, 0}, {0, -1, 7}, {3, 0, 1}, {3, -2, -2}, {4, -2, -2}, {3, 1, 0}},
+		Links: []Link{{Kind: formula.LinkSelf}, {Kind: formula.LinkOther}, {Kind: formula.LinkSame},
+			{Kind: formula.LinkBook, Book: 1, Sheets: []string{"B", "C d"}, Names: []ExternName{{"N", 0}, {"M", 2}, {"L", 5}}},
+			{Kind: formula.LinkAddin, Names: []ExternName{{"F", 0}}}},
+		XTI:    xtis([][3]int32{{0, 0, 1}, {1, 0, 0}, {2, 0, 0}, {0, -1, 7}, {3, 0, 1}, {3, -2, -2}, {4, -2, -2}, {3, 1, 0}}),
 		Tables: func() map[uint32]Table { return map[uint32]Table{1: {Name: "T", Columns: []string{"a", "b[", ""}}} },
 		Fields: []string{"x", "y z"}}
 	for _, seed := range [][2][]byte{
@@ -57,12 +59,22 @@ func FuzzFormula(f *testing.F) {
 		f.Add(seed[0], seed[1], int32(3), int32(2))
 	}
 	f.Fuzz(func(t *testing.T, rgce, extra []byte, row, col int32) {
-		text, ok := Formula(rgce, extra, book, Place{Row: row, Col: col})
+		text, ok := Formula(rgce, extra, book, formula.Place{Row: row, Col: col})
 		if !ok && text != "" {
 			t.Fatalf("text %q of a formula not read", text)
 		}
-		if len(text) > maxFormula || !utf8.ValidString(text) {
+		if len(text) > formula.MaxLen || !utf8.ValidString(text) {
 			t.Fatalf("text of %d bytes, valid %v", len(text), utf8.ValidString(text))
 		}
 	})
+}
+
+// xtis is a table of sheet references: the link, and the first and last
+// sheet of each.
+func xtis(rows [][3]int32) []formula.XTI {
+	out := make([]formula.XTI, len(rows))
+	for i, r := range rows {
+		out[i] = formula.XTI{Link: r[0], First: r[1], Last: r[2]}
+	}
+	return out
 }

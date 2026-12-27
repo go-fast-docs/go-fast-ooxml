@@ -22,6 +22,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/numfmt"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
@@ -69,7 +70,7 @@ type Chart struct {
 	// windows-1252 characters or replaced by U+FFFD.
 	Cleaned clean.Counts
 	// Lost counts what the reader's fixed bounds left out.
-	Lost warn.Lost
+	Lost loss.Lost
 	// Unread counts what the chart holds of kinds that are not read, by
 	// kind.
 	Unread map[string]int
@@ -167,7 +168,7 @@ type reader struct {
 	rounded  bool // numbers as the formats show them (Options.Rounded)
 	total    int  // points held so far
 	cut      bool // points were left out
-	lost     *warn.Lost
+	lost     *loss.Lost
 	labels   []string // data labels with text of their own
 	// The places of the part that refer outside the document, and its
 	// relationships by id if any of them counts (nil if none does).
@@ -274,7 +275,7 @@ func Read(pkg *opc.Package, name string, rounded bool) (*Chart, error) {
 
 // kind adds a type of plot to the chart, once.
 func (c *Chart) kind(k string) {
-	k = strings.ToLower(c.Lost.Label(k))
+	k = strings.ToLower(c.Lost.Label(warn.CapName, k))
 	if k == "" {
 		return
 	}

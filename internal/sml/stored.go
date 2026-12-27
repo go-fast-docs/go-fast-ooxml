@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/stored"
@@ -57,7 +58,7 @@ func (b *Book) readNames(s *xmlscan.Scanner, main string) {
 			continue
 		}
 		v, _ := s.Attr(xmlscan.NoSpace, "name")
-		name := b.lost.Name(string(v))
+		name := b.lost.Name(warn.CapName, string(v))
 		local, isLocal := intAttr(s, "localSheetId")
 		b.raw = s.AppendText(b.raw[:0])
 		f, cleaned := verbatim(b.raw, &b.lost)
@@ -162,7 +163,7 @@ func (b *Book) readStored(ctx context.Context) *unit.Result {
 // ("A1\t=ECHO(FALSE)"), as Excel shows them when it shows formulas, up to
 // about room bytes. cleaned is what cleaning counted in them. err is what
 // kept the part from being read to its end.
-func (b *Book) macroCode(target string, room int64, lost *warn.Lost) (code string, cleaned clean.Counts, err error) {
+func (b *Book) macroCode(target string, room int64, lost *loss.Lost) (code string, cleaned clean.Counts, err error) {
 	if binary(b.wb.pkg, target) {
 		return b.binMacroCode(target, room, lost)
 	}
@@ -191,7 +192,7 @@ func (b *Book) macroCode(target string, room int64, lost *warn.Lost) (code strin
 					if sb.Len() > 0 {
 						sb.WriteByte('\n')
 					}
-					sb.WriteString(lost.Label(string(ref)))
+					sb.WriteString(lost.Label(warn.CapName, string(ref)))
 					sb.WriteString("\t=")
 					sb.WriteString(strings.ReplaceAll(f, "\n", " "))
 				}

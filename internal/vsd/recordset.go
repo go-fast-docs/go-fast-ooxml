@@ -154,7 +154,7 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 				keys[string(key)] = len(head)
 				h, n := clean.StringCounts(label, clean.Prose)
 				headed.Add(n)
-				head = append(head, p.Lost.Label(h))
+				head = append(head, p.Lost.Label(warn.CapName, h))
 				s.Skip()
 			case s.Is(ns.ADORow, "row"):
 				if len(head) == 0 {
@@ -213,7 +213,7 @@ func (d *drawing) recordset(set recordset, p *stored.Part) {
 	}
 	b := gofastcore.Block{Kind: gofastcore.KindTable, Table: &gofastcore.Table{HeaderRows: 1, Rows: rows},
 		Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredLinkedData}}
-	if name := p.Lost.Name(set.name); name != "" {
+	if name := p.Lost.Name(warn.CapName, set.name); name != "" {
 		b.Attrs[gofastcore.AttrName] = name
 	}
 	p.Blocks = append(p.Blocks, b)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
@@ -54,7 +55,7 @@ var spanOptions = &xmlscan.Options{Spaces: ns.Spaces, DeepNames: true, Spans: tr
 type presentation struct {
 	pkg  *opc.Package
 	opts *gofastcore.Options
-	lost warn.Lost // what the fixed bounds left out of what slides share
+	lost loss.Lost // what the fixed bounds left out of what slides share
 
 	width, height float64 // the size of a slide in points; zero if the file does not say
 	// The size of a notes page or handout, in points; zero if not said.
@@ -285,7 +286,7 @@ type Deck struct {
 	tags     int   // parts of programmable tags (p:tagLst), which are not read
 	pages    sync.Pool
 	extra    stored.Source // the VBA project and custom XML data
-	lost     warn.Lost     // what the fixed bounds left out of the list of slides
+	lost     loss.Lost     // what the fixed bounds left out of the list of slides
 	// outline holds the presentation's sections (p14:sectionLst), its
 	// own table of contents: each section's name and its first slide.
 	outline []gofastcore.OutlineItem
@@ -563,9 +564,9 @@ func (d *Deck) sections(s *xmlscan.Scanner, slideOf map[string]int) {
 			}
 			v, _ := s.Attr(xmlscan.NoSpace, "name")
 			title, n := clean.StringCounts(v, clean.Prose)
-			name := d.lost.Name(title)
+			name := d.lost.Name(warn.CapName, title)
 			if len(name) < len(title) {
-				n = warn.CleanedTo(string(v), clean.Prose, len(name))
+				n = loss.CleanedTo(string(v), clean.Prose, len(name))
 			}
 			d.lost.Cleaned(n)
 			d.outline = append(d.outline, gofastcore.OutlineItem{Title: name, Level: 1})
@@ -752,7 +753,7 @@ func (d *Deck) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputUnreadContent, msg)
 	}
 	sort.Strings(damaged)
-	var names warn.Names
+	var names loss.Names
 	for _, name := range damaged {
 		names.AddOnce(clean.Label(d.p.pkg.Written(name)))
 	}

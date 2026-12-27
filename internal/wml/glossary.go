@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
@@ -116,9 +117,9 @@ func (b *Body) buildingBlocks(ctx context.Context, p *stored.Part, res *unit.Res
 	case r.textCut || r.text.Spent():
 		p.Cut()
 	}
-	warn.Cleaned(p.Warn, r.cleaned, "the building blocks")
+	loss.Cleaned(p.Warn, r.cleaned, "the building blocks")
 	if r.unmapped > 0 {
-		p.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.Unmapped(r.unmapped))
+		p.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, loss.Unmapped(r.unmapped))
 	}
 	if msg := r.unknown.Message(); msg != "" {
 		p.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextNumberingFormatUnknown, msg)
@@ -204,7 +205,7 @@ func (p *parser) docPartProps() (name, gallery string) {
 		switch {
 		case s.Is(ns.Word, "name") && s.Depth() == depth+1:
 			if v, ok := s.Attr(ns.Word, "val"); ok {
-				name = p.r.lost.Name(string(v))
+				name = p.r.lost.Name(warn.CapName, string(v))
 			}
 		case s.Is(ns.Word, "gallery"):
 			if v, ok := s.Attr(ns.Word, "val"); ok {

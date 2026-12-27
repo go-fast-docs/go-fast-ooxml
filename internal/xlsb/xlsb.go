@@ -11,8 +11,8 @@ import (
 	"errors"
 	"io"
 	"math"
-	"unicode/utf16"
-	"unicode/utf8"
+
+	"github.com/go-fast-docs/go-fast-core/formula"
 )
 
 // Errors of a part whose records cannot be read to its end.
@@ -228,7 +228,7 @@ func (f *Fields) String(dst []byte) []byte {
 		n = uint32(len(f.b) / 2)
 		f.Short = true
 	}
-	return AppendUTF16(dst, f.take(int(n)*2))
+	return formula.AppendUTF16(dst, f.take(int(n)*2))
 }
 
 // RichString reads a string with its formatting (RichStr), appending its
@@ -266,30 +266,6 @@ func (f *Fields) RichStringRuns(dst []byte, runs []StrRun) ([]byte, []StrRun) {
 	return dst, runs
 }
 
-// AppendUTF16 appends little-endian UTF-16 text to dst as UTF-8. Half of
-// a surrogate pair is not a character, and is written as U+FFFD.
-func AppendUTF16(dst, b []byte) []byte {
-	for i := 0; i+1 < len(b); i += 2 {
-		u := rune(binary.LittleEndian.Uint16(b[i:]))
-		switch {
-		case u < 0x80:
-			dst = append(dst, byte(u))
-			continue
-		case utf16.IsSurrogate(u):
-			if u < 0xDC00 && i+3 < len(b) {
-				if lo := rune(binary.LittleEndian.Uint16(b[i+2:])); lo >= 0xDC00 && lo <= 0xDFFF {
-					dst = utf8.AppendRune(dst, utf16.DecodeRune(u, lo))
-					i += 2
-					continue
-				}
-			}
-			u = utf8.RuneError
-		}
-		dst = utf8.AppendRune(dst, u)
-	}
-	return dst
-}
-
 // Range reads a rectangle of cells (RfX, UncheckedRfX): first and last
 // row, then first and last column, from 0.
 func (f *Fields) Range() (r0, r1, c0, c1 int32) {
@@ -310,27 +286,4 @@ func RK(v uint32) float64 {
 		x /= 100
 	}
 	return x
-}
-
-// ErrorText is what a cell shows for an error code (BErr).
-func ErrorText(code byte) string {
-	switch code {
-	case 0x00:
-		return "#NULL!"
-	case 0x07:
-		return "#DIV/0!"
-	case 0x0F:
-		return "#VALUE!"
-	case 0x17:
-		return "#REF!"
-	case 0x1D:
-		return "#NAME?"
-	case 0x24:
-		return "#NUM!"
-	case 0x2A:
-		return "#N/A"
-	case 0x2B:
-		return "#GETTING_DATA"
-	}
-	return ""
 }

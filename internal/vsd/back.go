@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
@@ -26,7 +27,7 @@ type backEntry struct {
 type backPage struct {
 	blocks   []gofastcore.Block
 	bytes    int
-	lost     warn.Lost
+	lost     loss.Lost
 	damaged  []string
 	unread   map[string]int
 	sawImage bool

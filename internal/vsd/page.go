@@ -12,6 +12,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/blocktext"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/order"
 	"github.com/go-fast-docs/go-fast-core/picture"
@@ -69,8 +70,8 @@ type page struct {
 	drawn    metafile.Remarks // what there is to say of the drawings of Windows it shows
 	failure  error
 	damaged  []string
-	lost     warn.Lost
-	readLost warn.Lost // what the bounds on reading the page's shapes left out, while they are read (content)
+	lost     loss.Lost
+	readLost loss.Lost // what the bounds on reading the page's shapes left out, while they are read (content)
 	hold     hold      // what the shapes of the top-level shape being read take
 	held     bool      // the limit on text left shapes out: of a group, a master or a background page
 	unread   map[string]int
@@ -113,7 +114,7 @@ func (pg *page) read(ctx context.Context, index int, ref *pageRef) *unit.Result 
 	pg.ctx = ctx
 	defer func() { pg.ctx = nil }()
 	part.Width, part.Height = pg.width, pg.height
-	part.Name = pg.lost.Name(ref.name)
+	part.Name = pg.lost.Name(warn.CapName, ref.name)
 	if ref.hidden {
 		part.Display = gofastcore.DisplayHidden // a master the stencil does not show
 	}
@@ -194,7 +195,7 @@ func (pg *page) read(ctx context.Context, index int, ref *pageRef) *unit.Result 
 			part.Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "")
 		}
 	}
-	warn.Cleaned(part.Warn, pg.cleaned, "")
+	loss.Cleaned(part.Warn, pg.cleaned, "")
 	part.Finish()
 	res.Drawings = unit.Drawn(&pg.drawn)
 	return res
@@ -724,7 +725,7 @@ func (pg *page) picture(v view, box dml.Rect, boxed bool) {
 		// The shape's link is the picture's: where it links to, which
 		// counts as a link's address does.
 		if a := v.link(); a != "" {
-			cp.Href = pg.lost.Address(a)
+			cp.Href = pg.lost.Address(warn.CapAddress, a)
 			if !pg.room.Take(len(cp.Href)) {
 				pg.full = true
 				return

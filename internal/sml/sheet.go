@@ -3,13 +3,13 @@ package sml
 import (
 	"bytes"
 	"context"
-	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/grid"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/numfmt"
@@ -30,21 +30,6 @@ const (
 	maxCols = warn.MaxCols
 )
 
-// cell is one cell that shows something. Empty cells are not kept.
-type cell struct {
-	text   string
-	row    int32 // from 0
-	col    int32
-	hidden gofastcore.Display // what the file declares about its display, where the cell itself is the reason
-	read   int32              // what cleaning counted in its text (readCounted), or 0
-}
-
-// rect is a rectangle of cells, both corners included.
-type rect struct{ r0, c0, r1, c1 int32 }
-
-// span is a run of rows or columns, both ends included.
-type span struct{ lo, hi int32 }
-
 // sheet reads one worksheet. Each sheet is read by one goroutine and
 // shares nothing that changes with the others, apart from the workbook's
 // budgets.
@@ -61,17 +46,15 @@ type sheet struct {
 	// it is read whole as XML, for foreseeing its cells (grow); else 0.
 	partSize int64
 
-	s          xmlscan.Scanner
-	bin        bool      // the sheet's part is records (binary.go), not XML
-	preserve   bool      // xml:space="preserve" is in force in the worksheet's root
-	lost       warn.Lost // what the fixed bounds left out of the sheet
-	capped     bool      // and some was
-	cells      []cell
-	unsorted   bool
-	nextRow    int32 // the row after the last one read: a row before it is out of order
-	hiddenRows []int32
-	hiddenCols []span
-	merges     []rect
+	s        xmlscan.Scanner
+	bin      bool      // the sheet's part is records (binary.go), not XML
+	preserve bool      // xml:space="preserve" is in force in the worksheet's root
+	lost     loss.Lost // what the fixed bounds left out of the sheet
+	capped   bool      // and some was
+	// g is the cells of the sheet that show something and what it says
+	// about them, for the tables they make (go-fast-core's grid).
+	g          grid.Sheet
+	nextRow    int32          // the row after the last one read: a row before it is out of order
 	tables     []string       // parts of the tables the sheet declares
 	charts     []opc.Rel      // what the charts read embed: their workbooks
 	external   int            // places of what is drawn on the sheet that refer outside the file
@@ -96,11 +79,8 @@ type sheet struct {
 	// given in two forms is read once.
 	controlSeen map[string]bool
 
-	text   arena
-	shapes dml.Text // reads the text of the shapes on the sheet
-	// room is what the document may still hold of text: the cells' and
-	// the shapes' (gofastcore.Limits.MaxTextBytes).
-	room     *gofastcore.TextBudget
+	text     arena
+	shapes   dml.Text // reads the text of the shapes on the sheet
 	raw, out []byte
 	// numbers remembers what the formats made of the sheet's numbers of
 	// late: sheets repeat them.
@@ -120,7 +100,7 @@ type sheet struct {
 	// drawings' text that are in a scheme not known (dml.Para.Unknown);
 	// nil where there is none.
 	unknown *numbering.UnknownFormats
-	runs    []fontRun     // the runs of the cell's inline string being read
+	runs    []fontRun     // the runs of the cell's own string being read
 	strRuns []xlsb.StrRun // those of a binary workbook, as the record gives them
 	pending int64         // text of the cells read and not yet in tables
 
@@ -136,29 +116,21 @@ type sheet struct {
 	isDate          bool               // the value just read was shown as a date
 	fbuf            []byte             // for reading a formula
 	symbols         []byte             // for translating text in a symbol font
-	split           int                // regions too sparse to be a grid
 	unread          map[string]int     // content of kinds that are not read
 	damaged         []string           // parts that could not be read to their end
-	cut             string             // why reading stopped early, if it did
-	// textStop says the reading of the rows stopped at the text limit,
-	// the row being read left out; lastKept is then the last row kept,
-	// plus one. tableCuts is the tables the limit fell in, for its
-	// warning (arrange).
-	textStop  bool
-	lastKept  int32
-	tableCuts warn.TableCuts
+	// tableCuts is the tables the text limit fell in, for its warning
+	// (arrange).
+	tableCuts loss.TableCuts
 	ssNotes   []ssNote // the comments of a SpreadsheetML 2003 sheet, read with its cells
 
 	// Of the row being read: the details kept, and those of them that
 	// are of cells that show nothing, which the row is charged for as
 	// for its cells (rowDone).
 	rowDetails, rowBlanks int
-	// shown is how many of the tables regions gave are of cells that
-	// show something: they come first, and the tables of cells that
-	// show nothing (Options.Cells) after them; nothing is how many of
-	// those there are. They hold no text: whether the sheet has text is
-	// decided without them (finish).
-	shown, nothing int
+	// nothing is how many of the tables are of cells that show nothing
+	// (Options.Cells; grid.Sheet.Shown). They hold no text: whether the
+	// sheet has text is decided without them (finish).
+	nothing int
 
 	// Reading a band of rows at a time (see Rows).
 	pass   int                // which of the two passes over the part this is
@@ -237,7 +209,7 @@ func (sh *sheet) read() {
 				continue
 			}
 			sh.readData()
-			if sh.cut != "" {
+			if sh.g.Cut != "" {
 				return
 			}
 		case "cols":
@@ -255,8 +227,8 @@ func (sh *sheet) read() {
 				}
 				lo, ok1 := intAttr(s, "min")
 				hi, ok2 := intAttr(s, "max")
-				if hidden && ok1 && ok2 && lo >= 1 && hi >= lo && len(sh.hiddenCols) < maxCols {
-					sh.hiddenCols = append(sh.hiddenCols, span{int32(min(lo, maxCols) - 1), int32(min(hi, maxCols) - 1)})
+				if hidden && ok1 && ok2 && lo >= 1 && hi >= lo && len(sh.g.HiddenCols) < maxCols {
+					sh.g.HiddenCols = append(sh.g.HiddenCols, grid.Span{Lo: int32(min(lo, maxCols) - 1), Hi: int32(min(hi, maxCols) - 1)})
 				}
 			}
 		case "mergeCells":
@@ -265,13 +237,13 @@ func (sh *sheet) read() {
 				if s.Kind() != xmlscan.Start || !s.Is(ns.Sheet, "mergeCell") {
 					continue
 				}
-				if len(sh.merges) >= maxMerges {
+				if len(sh.g.Merges) >= maxMerges {
 					sh.lost.Add(warn.CapMerges, 1)
 					continue
 				}
 				if v, ok := s.Attr(xmlscan.NoSpace, "ref"); ok {
-					if r, ok := parseRange(v); ok && (r.r1 > r.r0 || r.c1 > r.c0) {
-						sh.merges = append(sh.merges, r)
+					if r, ok := parseRange(v); ok && (r.R1 > r.R0 || r.C1 > r.C0) {
+						sh.g.Merges = append(sh.g.Merges, r)
 					}
 				}
 			}
@@ -477,7 +449,7 @@ func (sh *sheet) readData() {
 			continue
 		}
 		if n&1023 == 0 && sh.ctx.Err() != nil {
-			sh.cut = "cancelled"
+			sh.g.Cut = "cancelled"
 			return
 		}
 		// A row says its number; one that does not follows the row before.
@@ -493,7 +465,7 @@ func (sh *sheet) readData() {
 			continue
 		}
 		if row < sh.nextRow {
-			sh.unsorted = true // a row before the last, or the last again
+			sh.g.Unsorted = true // a row before the last, or the last again
 		}
 		sh.nextRow = row + 1
 		hidden := false
@@ -502,7 +474,7 @@ func (sh *sheet) readData() {
 		} else if v, ok := s.Attr(xmlscan.NoSpace, "ht"); ok && isZero(v) {
 			hidden = true // a row of no height
 		}
-		first := len(sh.cells)
+		first := len(sh.g.Cells)
 		bytesBefore := sh.readRow(row, spacePreserved(s, data))
 		if !sh.rowDone(first, row, hidden, bytesBefore) {
 			return
@@ -520,19 +492,19 @@ func (sh *sheet) readData() {
 func (sh *sheet) rowDone(first int, row int32, hidden bool, textBytes int64) bool {
 	details, blanks := sh.rowDetails, sh.rowBlanks
 	sh.rowDetails, sh.rowBlanks = 0, 0
-	n := len(sh.cells) - first + blanks
+	n := len(sh.g.Cells) - first + blanks
 	if n == 0 {
 		return true
 	}
 	drop := func(why string) bool {
-		sh.cells = sh.cells[:first]
+		sh.g.Cells = sh.g.Cells[:first]
 		sh.details = sh.details[:len(sh.details)-min(details, len(sh.details))]
 		sh.blanks -= blanks
-		sh.cut = why
+		sh.g.Cut = why
 		return false
 	}
 	if hidden {
-		sh.hiddenRows = append(sh.hiddenRows, row)
+		sh.g.HiddenRows = append(sh.g.HiddenRows, row)
 	}
 	if sh.band > 0 {
 		// A band is handed on and forgotten: what is kept does not grow
@@ -540,7 +512,7 @@ func (sh *sheet) rowDone(first int, row int32, hidden bool, textBytes int64) boo
 		if sh.inBand++; sh.inBand >= sh.band {
 			sh.inBand = 0
 			if !sh.emit() {
-				sh.cut = "stopped"
+				sh.g.Cut = "stopped"
 				return false
 			}
 		}
@@ -557,11 +529,11 @@ func (sh *sheet) rowDone(first int, row int32, hidden bool, textBytes int64) boo
 	// cell is a row of one table at least), each cell's CellCost and
 	// text, and what keepDetail counted of its detail. A cell that shows
 	// nothing has its CellCost too, in the table it is given in.
-	if sh.pending += gofastcore.RowCost + textBytes + gofastcore.CellCost*int64(n); sh.pending > sh.room.Left() {
-		sh.textStop = true
+	if sh.pending += gofastcore.RowCost + textBytes + gofastcore.CellCost*int64(n); sh.pending > sh.g.Room.Left() {
+		sh.g.TextStop = true
 		return drop(gofastcore.TextLimitMessage(""))
 	}
-	sh.lastKept = max(sh.lastKept, row+1)
+	sh.g.LastKept = max(sh.g.LastKept, row+1)
 	return true
 }
 
@@ -703,16 +675,16 @@ func (sh *sheet) readRow(row int32, preserve bool) (textBytes int64) {
 		}
 		kept = col
 		textBytes += int64(len(text))
-		if len(sh.cells) == cap(sh.cells) {
+		if len(sh.g.Cells) == cap(sh.g.Cells) {
 			sh.grow()
 		}
-		sh.cells = append(sh.cells, cell{text: text, row: row, col: col, hidden: hidden, read: sh.textRead})
+		sh.g.Cells = append(sh.g.Cells, grid.Cell{Text: text, Row: row, Col: col, Hidden: hidden, Read: sh.textRead})
 		if sh.wb.opts.Cells {
-			sh.keepDetail(&sh.cells[len(sh.cells)-1], typ, raw, f, sh.isDate)
+			sh.keepDetail(&sh.g.Cells[len(sh.g.Cells)-1], typ, raw, f, sh.isDate)
 		}
 	}
 	if !ordered {
-		sh.unsorted = true
+		sh.g.Unsorted = true
 	}
 	return textBytes
 }
@@ -731,19 +703,19 @@ func (sh *sheet) readRow(row int32, preserve bool) (textBytes int64) {
 // limits bound what is reserved. A guess too small is made again at the
 // next growth.
 func (sh *sheet) grow() {
-	n := int64(len(sh.cells))
+	n := int64(len(sh.g.Cells))
 	want := n + n/4 + 256
 	if at := sh.s.Offset(); sh.partSize > 0 && n >= growFrom && at > 0 && at < sh.partSize {
 		guess := n * sh.partSize / at
 		guess += guess / 16
 		rest := min(sh.partSize-at, sh.wb.pkg.Remaining())
-		room := max(sh.room.Left()-sh.pending, 0) / (gofastcore.CellCost + 1)
+		room := max(sh.g.Room.Left()-sh.pending, 0) / (gofastcore.CellCost + 1)
 		guess = min(guess, n+rest/minCellBytes, n+max(sh.wb.cells.Load(), 0), n+room)
 		want = max(want, guess)
 	}
-	cells := make([]cell, n, want)
-	copy(cells, sh.cells)
-	sh.cells = cells
+	cells := make([]grid.Cell, n, want)
+	copy(cells, sh.g.Cells)
+	sh.g.Cells = cells
 }
 
 // Bounds on grow: the fewest cells read before the rest are foreseen,
@@ -819,7 +791,7 @@ func (sh *sheet) value(typ byte, style *cellStyle, raw []byte) (string, gofastco
 			raw = clean.TrimSpaceBytes(raw)
 		}
 		var out []byte
-		if typ == 'i' && fontsMatter(sh.runs, sh.wb.styles.hasSymbolFont()) {
+		if (typ == 'i' || typ == 't') && fontsMatter(sh.runs, sh.wb.styles.hasSymbolFont()) {
 			// A string of runs whose fonts matter: each run in its font.
 			var n clean.Counts
 			var missing int
@@ -972,48 +944,19 @@ func parseRef(b []byte) (col, row int32, ok bool) {
 }
 
 // parseRange reads a range such as "A1:C4", or a single cell.
-func parseRange(b []byte) (rect, bool) {
+func parseRange(b []byte) (grid.Rect, bool) {
 	first, second, two := bytes.Cut(b, []byte(":"))
 	c0, r0, ok := parseRef(first)
 	if !ok {
-		return rect{}, false
+		return grid.Rect{}, false
 	}
 	c1, r1 := c0, r0
 	if two {
 		if c1, r1, ok = parseRef(second); !ok {
-			return rect{}, false
+			return grid.Rect{}, false
 		}
 	}
-	return rect{min(r0, r1), min(c0, c1), max(r0, r1), max(c0, c1)}, true
-}
-
-// refName writes a cell's place as a reference: column letters and row
-// number.
-func refName(dst []byte, row, col int32) []byte {
-	var letters [3]byte
-	n := 0
-	for c := col + 1; c > 0; c = (c - 1) / 26 {
-		letters[n] = byte('A' + (c-1)%26)
-		n++
-	}
-	for n > 0 {
-		n--
-		dst = append(dst, letters[n])
-	}
-	return strconv.AppendInt(dst, int64(row)+1, 10)
-}
-
-func rangeName(r rect) string {
-	var buf [24]byte
-	b := refName(buf[:0], r.r0, r.c0)
-	b = append(b, ':')
-	b = refName(b, r.r1, r.c1)
-	return string(b)
-}
-
-func cellName(row, col int32) string {
-	var buf [12]byte
-	return string(refName(buf[:0], row, col))
+	return grid.Rect{R0: min(r0, r1), C0: min(c0, c1), R1: max(r0, r1), C1: max(c0, c1)}, true
 }
 
 // placeName is cellName for a picture, which can be at no cell: its row is
@@ -1022,49 +965,7 @@ func placeName(row, col int32) string {
 	if row >= maxRows {
 		return ""
 	}
-	return cellName(row, col)
-}
-
-// order puts the cells in reading order, by row and then by column, if
-// the file did not, and keeps the first of two cells written for one
-// place. It also puts the hidden columns in order, as runs that do not
-// touch.
-func (sh *sheet) order() {
-	if len(sh.hiddenCols) > 1 {
-		sort.Slice(sh.hiddenCols, func(i, j int) bool { return sh.hiddenCols[i].lo < sh.hiddenCols[j].lo })
-		kept := sh.hiddenCols[:1]
-		for _, c := range sh.hiddenCols[1:] {
-			if last := &kept[len(kept)-1]; c.lo <= last.hi+1 {
-				last.hi = max(last.hi, c.hi)
-			} else {
-				kept = append(kept, c)
-			}
-		}
-		sh.hiddenCols = kept
-	}
-	if !sh.unsorted {
-		return
-	}
-	sort.SliceStable(sh.cells, func(i, j int) bool {
-		a, b := &sh.cells[i], &sh.cells[j]
-		return a.row < b.row || a.row == b.row && a.col < b.col
-	})
-	kept := sh.cells[:0]
-	for i := range sh.cells {
-		if n := len(kept); n > 0 && kept[n-1].row == sh.cells[i].row && kept[n-1].col == sh.cells[i].col {
-			continue
-		}
-		kept = append(kept, sh.cells[i])
-	}
-	sh.cells = kept
-	slices.Sort(sh.hiddenRows)
-	rows := sh.hiddenRows[:0]
-	for i, r := range sh.hiddenRows {
-		if i == 0 || r != sh.hiddenRows[i-1] {
-			rows = append(rows, r)
-		}
-	}
-	sh.hiddenRows = rows
+	return grid.CellName(row, col)
 }
 
 // count notes n pieces of content of a kind that is not read.

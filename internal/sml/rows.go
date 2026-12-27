@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/grid"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/unit"
 )
@@ -50,12 +51,12 @@ func (b *Book) Rows(ctx context.Context, index, band int, yield func(gofastcore.
 	// below is where the last table handed on ends, if a table was the
 	// last block handed on: a table that begins the next band right
 	// under it, over the same columns, is the same table carried on.
-	var below rect
+	var below grid.Rect
 	open := false
 	hand := func(last bool) bool {
 		blocks := sh.arrange(sh.tablesOf(nil))
 		// The cells are in the tables now, and the band is done with.
-		sh.cells, sh.hiddenRows, sh.unsorted, sh.nextRow = sh.cells[:0], sh.hiddenRows[:0], false, 0
+		sh.g.Cells, sh.g.HiddenRows, sh.g.Unsorted, sh.nextRow = sh.g.Cells[:0], sh.g.HiddenRows[:0], false, 0
 		sh.details, sh.detailsUnsorted, sh.blanks = sh.details[:0], false, 0 // shared formulas are kept: a later band may use them
 		sh.reads, sh.once = sh.reads[:0], sh.once.list()
 		if len(blocks) == 0 && !last {
@@ -66,7 +67,7 @@ func (b *Book) Rows(ctx context.Context, index, band int, yield func(gofastcore.
 		}
 		if n := len(blocks); n > 0 {
 			first, firstOK := parseRange([]byte(blocks[0].Loc.Range))
-			if open && firstOK && first.r0 == below.r1+1 && first.c0 == below.c0 && first.c1 == below.c1 {
+			if open && firstOK && first.R0 == below.R1+1 && first.C0 == below.C0 && first.C1 == below.C1 {
 				blocks[0].Continued = true
 			}
 			below, open = parseRange([]byte(blocks[n-1].Loc.Range))
@@ -79,7 +80,7 @@ func (b *Book) Rows(ctx context.Context, index, band int, yield func(gofastcore.
 			// What was counted since the band before (a formula stored
 			// without a result gives no cell, so rows of such formulas
 			// make a band without blocks) is still to be said.
-			counted := sh.noValue > 0 || sh.split > 0 || sh.cleaned != (clean.Counts{}) || sh.unmapped > 0
+			counted := sh.noValue > 0 || sh.g.Split > 0 || sh.cleaned != (clean.Counts{}) || sh.unmapped > 0
 			if len(blocks) == 0 && emitted && len(whole.Warnings) == 0 && text && !counted {
 				return true // nothing more to hand on, and nothing to say
 			}
@@ -91,7 +92,7 @@ func (b *Book) Rows(ctx context.Context, index, band int, yield func(gofastcore.
 		// its rows were read, the last one also where it has no blocks.
 		sh.close(text || !last, false)
 		band, sh.part = sh.part, whole
-		sh.noValue, sh.split, sh.cleaned, sh.unmapped, sh.pending = 0, 0, clean.Counts{}, 0, 0
+		sh.noValue, sh.g.Split, sh.cleaned, sh.unmapped, sh.pending = 0, 0, clean.Counts{}, 0, 0
 		emitted = true
 		if !yield(band) {
 			stopped = true
@@ -117,7 +118,7 @@ func (b *Book) Rows(ctx context.Context, index, band int, yield func(gofastcore.
 				err = nil
 			}
 			sh.failed(err)
-			if err != nil || sh.budget || sh.cut != "" {
+			if err != nil || sh.budget || sh.g.Cut != "" {
 				break // what is said about it goes on the last band
 			}
 		}

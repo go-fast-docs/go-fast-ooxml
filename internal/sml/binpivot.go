@@ -9,6 +9,9 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/formula"
+	"github.com/go-fast-docs/go-fast-core/grid"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
@@ -104,7 +107,7 @@ func (b *Book) binarySource(target string) (src cacheSource, ok bool) {
 				if flags&0x100 != 0 && len(calc) < maxCalculated {
 					rgce, extra := f.Formula()
 					if !f.Short {
-						calc = append(calc, binCalc{name: b.lost.Name(name), rgce: bytes.Clone(rgce), extra: bytes.Clone(extra)})
+						calc = append(calc, binCalc{name: b.lost.Name(warn.CapName, name), rgce: bytes.Clone(rgce), extra: bytes.Clone(extra)})
 						cur = &calc[len(calc)-1]
 					}
 				}
@@ -139,7 +142,7 @@ func (b *Book) binarySource(target string) (src cacheSource, ok bool) {
 				}
 			}
 		}
-		text, ok := xlsb.Formula(c.rgce, c.extra, book, xlsb.Place{})
+		text, ok := xlsb.Formula(c.rgce, c.extra, book, formula.Place{})
 		if !ok {
 			b.unreadNames++
 			continue
@@ -168,7 +171,7 @@ type binCalc struct {
 // binaryFields is cacheFields for a definition in records: the fields,
 // with the values each takes and how a record packs its value, and the
 // records part.
-func (b *Book) binaryFields(target string, lost *warn.Lost, note func(string, error)) (fields []cacheField, recordsPart string, err error) {
+func (b *Book) binaryFields(target string, lost *loss.Lost, note func(string, error)) (fields []cacheField, recordsPart string, err error) {
 	rels, relsErr := b.wb.pkg.Rels(target)
 	note(opc.RelsName(target), relsErr)
 	byID := map[string]opc.Rel{}
@@ -282,7 +285,7 @@ func cacheItem(id int, f *xlsb.Fields) (string, bool) {
 		}
 		return "FALSE", true
 	case xlsb.PCDIError, xlsb.PCDIAError:
-		return xlsb.ErrorText(f.U8()), true
+		return formula.ErrorText(f.U8()), true
 	case xlsb.PCDIString, xlsb.PCDIAString:
 		t, _ := clean.String(f.String(nil), clean.Prose)
 		return t, true
@@ -309,7 +312,7 @@ func cacheRun(f *xlsb.Fields, n int) (out []string, more int64) {
 			t, _ := clean.String(f.String(nil), clean.Prose)
 			out = append(out, t)
 		case 0x10:
-			out = append(out, xlsb.ErrorText(f.U8()))
+			out = append(out, formula.ErrorText(f.U8()))
 		case 0x20:
 			out = append(out, cacheDate(f))
 		default:
@@ -435,15 +438,15 @@ func packedValue(f *xlsb.Fields, fd *cacheField) string {
 // binPivot reads a binary pivot table part, as pivots does an XML one:
 // its name, and the cells it fills, the rows above its first row of values
 // being its headers.
-func (sh *sheet) binPivot(target string, out []declaredTable) []declaredTable {
+func (sh *sheet) binPivot(target string, out []grid.Declared) []grid.Declared {
 	sh.loadBin(target, func(r *xlsb.Reader) {
-		t := declaredTable{role: gofastcore.RolePivot}
+		t := grid.Declared{Role: gofastcore.RolePivot}
 		for r.Next() {
 			f := xlsb.NewFields(r.Data())
 			switch r.ID() {
 			case xlsb.BeginSXView:
 				f.Skip(32) // flags, the data field's place, versions, format, cache
-				t.name = sh.lost.Name(string(f.String(nil)))
+				t.Name = sh.lost.Name(warn.CapName, string(f.String(nil)))
 			case xlsb.BeginSXLocation:
 				at, ok := binRect(&f)
 				if !ok {
@@ -451,9 +454,9 @@ func (sh *sheet) binPivot(target string, out []declaredTable) []declaredTable {
 				}
 				f.I32() // the first row of headers
 				first := f.I32()
-				t.at = at
-				if n := int64(first) - int64(at.r0); !f.Short && n > 0 {
-					t.headerRows = int(min(n, int64(at.r1-at.r0+1)))
+				t.At = at
+				if n := int64(first) - int64(at.R0); !f.Short && n > 0 {
+					t.HeaderRows = int(min(n, int64(at.R1-at.R0+1)))
 				}
 				out = append(out, t)
 				return

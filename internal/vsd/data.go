@@ -6,6 +6,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/dml"
+	"github.com/go-fast-docs/go-fast-ooxml/internal/warn"
 )
 
 // Shape data is what Visio's Shape Data window shows of a shape: a label
@@ -87,7 +88,7 @@ func (pg *page) shapeData(v view, box dml.Rect, boxed bool) {
 	if name == "" && v.base != nil {
 		name = v.base.name
 	}
-	if name = pg.lost.Name(name); name != "" {
+	if name = pg.lost.Name(warn.CapName, name); name != "" {
 		b.Attrs[gofastcore.AttrName] = name
 	}
 	pg.blocks = append(pg.blocks, b)

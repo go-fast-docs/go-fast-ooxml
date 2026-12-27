@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/loss"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/ns"
 	"github.com/go-fast-docs/go-fast-ooxml/internal/opc"
@@ -351,7 +352,7 @@ func (b *Book) xmlSource(target string) (src cacheSource, ok bool) {
 					case len(b.calculated) >= maxCalculated:
 						b.lost.Add(warn.CapCalculated, 1)
 					default:
-						b.calculated = append(b.calculated, calcField{name: b.lost.Name(string(n)), formula: strings.TrimPrefix(formula, "="), cleaned: cleaned})
+						b.calculated = append(b.calculated, calcField{name: b.lost.Name(warn.CapName, string(n)), formula: strings.TrimPrefix(formula, "="), cleaned: cleaned})
 					}
 				}
 				s.Skip()
@@ -468,7 +469,7 @@ func (f *cacheField) give(i int) clean.Counts {
 // anyCacheFields is cacheFields for a definition in XML or in records.
 // note notes what stopped the definition's relationships being read to
 // their end.
-func (b *Book) anyCacheFields(target string, lost *warn.Lost, note func(string, error)) ([]cacheField, string, error) {
+func (b *Book) anyCacheFields(target string, lost *loss.Lost, note func(string, error)) ([]cacheField, string, error) {
 	if binary(b.wb.pkg, target) {
 		return b.binaryFields(target, lost, note)
 	}
@@ -481,7 +482,7 @@ func (b *Book) anyCacheFields(target string, lost *warn.Lost, note func(string, 
 // field takes, a column each. cut reports that the budget ran out. note
 // notes what stopped the definition's relationships being read to their
 // end.
-func (b *Book) cacheTable(c pivotCache, room *gofastcore.TextBudget, lost *warn.Lost, note func(string, error)) (block gofastcore.Block, ok, cut bool, err error) {
+func (b *Book) cacheTable(c pivotCache, room *gofastcore.TextBudget, lost *loss.Lost, note func(string, error)) (block gofastcore.Block, ok, cut bool, err error) {
 	fields, records, err := b.anyCacheFields(c.target, lost, note)
 	if len(fields) == 0 {
 		return block, false, false, err
@@ -553,7 +554,7 @@ func (b *Book) cacheTable(c pivotCache, room *gofastcore.TextBudget, lost *warn.
 
 // cacheFields reads the fields of a cache's definition, and names its
 // records part.
-func (b *Book) cacheFields(target string, lost *warn.Lost, note func(string, error)) (fields []cacheField, records string, err error) {
+func (b *Book) cacheFields(target string, lost *loss.Lost, note func(string, error)) (fields []cacheField, records string, err error) {
 	rels, relsErr := b.wb.pkg.Rels(target)
 	note(opc.RelsName(target), relsErr)
 	byID := map[string]opc.Rel{}
@@ -625,7 +626,7 @@ func (b *Book) cacheFields(target string, lost *warn.Lost, note func(string, err
 
 // cacheValue reads a value of a cache (s, n, b, d, e, m), whose Start
 // token is current, as text, with what cleaning counted in it.
-func (b *Book) cacheValue(s *xmlscan.Scanner, lost *warn.Lost) (text string, cleaned clean.Counts) {
+func (b *Book) cacheValue(s *xmlscan.Scanner, lost *loss.Lost) (text string, cleaned clean.Counts) {
 	v, _ := s.Attr(xmlscan.NoSpace, "v")
 	switch string(s.Local()) {
 	case "m":
@@ -642,14 +643,14 @@ func (b *Book) cacheValue(s *xmlscan.Scanner, lost *warn.Lost) (text string, cle
 		}
 	case "d":
 		// ISO 8601 already; a date at midnight is a date.
-		return strings.TrimSuffix(lost.Label(string(v)), "T00:00:00"), cleaned
+		return strings.TrimSuffix(lost.Label(warn.CapName, string(v)), "T00:00:00"), cleaned
 	}
 	return clean.StringCounts(v, clean.Prose)
 }
 
 // cacheRecords reads a records part, handing each record to add as a
 // row, until add reports false. cut reports that it did.
-func (b *Book) cacheRecords(target string, fields []cacheField, add func([]string) bool, lost *warn.Lost) (cut bool, err error) {
+func (b *Book) cacheRecords(target string, fields []cacheField, add func([]string) bool, lost *loss.Lost) (cut bool, err error) {
 	var s xmlscan.Scanner
 	closer, err := b.wb.pkg.Scan(target, &s, scanOptions)
 	if err != nil {
