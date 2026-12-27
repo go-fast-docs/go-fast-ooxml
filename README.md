@@ -2,7 +2,7 @@
 
 Reads Word, Excel, PowerPoint and Visio files into structured documents: headings, lists, tables, slides, notes, charts and pictures, each block traced to its source. No Office is needed. The library uses the standard library and go-fast-core only.
 
-**Status: v0.19.3 (2026-12-26), on go-fast-core v0.15.3 (schema 0.5).** The module is before v1.0: a minor version may change the Go API. What changed in each release is in [CHANGELOG.md](CHANGELOG.md), and what is not yet released in [`changelog.d`](changelog.d).
+**Status: v0.19.4 (2026-12-27), on go-fast-core v0.16.0 (schema 0.5).** The module is before v1.0: a minor version may change the Go API. What changed in each release is in [CHANGELOG.md](CHANGELOG.md), and what is not yet released in [`changelog.d`](changelog.d).
 
 ## What it reads
 
