@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package vsd reads Visio drawings (Visio 2013 and later: .vsdx, .vsdm,
 // templates and stencils) into the shared document model: one part per
 // page, and per master of a stencil, with what each shape says as

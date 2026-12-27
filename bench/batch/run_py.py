@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Andrew O'Shei
+# SPDX-License-Identifier: Apache-2.0
+
 """Extract the text of every file in a list with one Python tool, for
 the batch comparison (bench/batch/README.md).
 

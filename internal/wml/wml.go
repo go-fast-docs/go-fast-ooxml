@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package wml reads WordprocessingML, the format of Word documents, into
 // the blocks of the shared document model.
 package wml

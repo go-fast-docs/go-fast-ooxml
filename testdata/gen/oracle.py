@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Andrew O'Shei
+# SPDX-License-Identifier: Apache-2.0
+
 """Run one comparison tool on one file and print the result as JSON.
 
 Usage: oracle.py <tool> <file>

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2025-2026 Andrew O'Shei
+# SPDX-License-Identifier: Apache-2.0
+
 """Download the test corpus of go-fast-ooxml.
 
 The corpus is real Word, Excel and PowerPoint files from public sources. The

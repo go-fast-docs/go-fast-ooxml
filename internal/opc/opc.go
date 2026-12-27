@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package opc is what is Office's own about a package, on go-fast-core's
 // opc, which reads the container (the zip archive, the content types, the
 // relationships, the limits on decompression): which part is the document

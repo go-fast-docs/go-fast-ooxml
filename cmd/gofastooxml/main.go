@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Command gofastooxml extracts Word, Excel, PowerPoint and Visio files into the
 // shared document model of the go-fast libraries and prints them as JSON,
 // Markdown or plain text.

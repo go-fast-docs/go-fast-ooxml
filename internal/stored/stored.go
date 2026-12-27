@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package stored reads what an Office package of any of the four formats
 // keeps for the file as a whole and shows on no page: the code of its VBA
 // project, its custom XML data, and data that follows the end of the zip

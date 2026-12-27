@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Andrew O'Shei
+# SPDX-License-Identifier: Apache-2.0
+
 """Find Word, Excel and PowerPoint files in Common Crawl's columnar index.
 
     python -I cc_find.py PATHS_GZ OUTDIR PREFIX...

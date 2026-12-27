@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Andrew O'Shei
+# SPDX-License-Identifier: Apache-2.0
+
 """Text extraction with the tools people use today, one adapter per tool.
 
 Shared by oracle.py (one file, for the Go tests) and bench/run_baseline.py

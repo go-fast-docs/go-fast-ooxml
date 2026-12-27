@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package warn holds what the readers share in saying what a document
 // lost: the library's fixed bounds and the limit.exceeded warnings that
 // say what they left out, the end of a reading at the text limit

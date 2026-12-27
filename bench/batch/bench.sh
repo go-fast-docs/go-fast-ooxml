@@ -1,4 +1,7 @@
 #!/bin/bash
+# Copyright 2025-2026 Andrew O'Shei
+# SPDX-License-Identifier: Apache-2.0
+#
 # The whole comparison, for each worker count in WORKERS (default "1 24"):
 # the mixed batch with every tool that reads all three formats, then each
 # format with its own tools. DATA is the directory of the lists (default

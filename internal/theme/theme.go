@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package theme reads the colour scheme of an Office theme, which Word,
 // Excel and PowerPoint files all refer to: a file names a colour as
 // "accent1" or as theme colour 4, and the theme part says what that is.

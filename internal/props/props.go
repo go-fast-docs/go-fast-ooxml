@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package props reads the document properties of an Office Open XML
 // package into the shared model's Metadata.
 package props

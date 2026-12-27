@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package pml reads PowerPoint presentations (PresentationML) into the
 // shared document model: one part per slide, with what each shape says as
 // headings, paragraphs, list items, tables and pictures, each with the

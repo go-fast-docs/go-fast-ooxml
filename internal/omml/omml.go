@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package omml writes Office Math (OMML), the equations of Word and
 // PowerPoint, in UnicodeMath: the linear form Word itself shows when an
 // equation is switched to "linear" (Unicode Technical Note 28). A fraction

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2025-2026 Andrew O'Shei
+# SPDX-License-Identifier: Apache-2.0
+
 """Measure the tools people use today: the speed and memory baseline.
 
   ../bench-env/.venv-ooxml/bin/python bench/run_baseline.py

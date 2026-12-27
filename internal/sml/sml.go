@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package sml reads Excel workbooks (SpreadsheetML) into the shared
 // document model: one part per sheet, the cells as tables, with what each
 // cell displays rather than what it stores.

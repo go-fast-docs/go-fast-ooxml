@@ -1,3 +1,6 @@
+# Copyright 2025-2026 Andrew O'Shei
+# SPDX-License-Identifier: Apache-2.0
+
 """Generate the test fixtures of go-fast-ooxml.
 
 Each fixture is built from content defined in this file, so what the file
